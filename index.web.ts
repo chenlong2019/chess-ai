@@ -58,7 +58,7 @@ function Root() {
       { style: styles.center },
       React.createElement(ActivityIndicator, {
         size: 'large',
-        color: '#6B4423',
+        color: '#0663C7',
       }),
       React.createElement(Text, { style: styles.loading }, '正在加载棋盘…'),
     );
@@ -72,15 +72,15 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F3EAD8',
+    backgroundColor: '#F2F2F7',
   },
   loading: {
     marginTop: 12,
-    color: '#8A6D4B',
+    color: '#62636B',
     fontSize: 14,
   },
   error: {
-    color: '#B81C22',
+    color: '#A52C33',
     fontSize: 14,
     paddingHorizontal: 24,
     textAlign: 'center',

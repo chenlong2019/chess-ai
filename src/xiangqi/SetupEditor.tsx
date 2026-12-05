@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { chrome, SectionTitle, Tool, Toolbar, ui } from '../ui/game-chrome';
 import { Board } from './render/Board';
 import { pieceImages } from './render/PieceLayer';
 import { facingKings, placementError } from './setup';
@@ -9,12 +11,6 @@ import type { GridPoint, Piece, PieceColor, PieceKind } from './types';
 
 const trayKinds = ['pawn','cannon','horse','rook','elephant','advisor'] as const;
 const rotate = ({col,row}:GridPoint) => ({col:8-col,row:9-row});
-function Control({label,onPress,primary=false}:{label:string;onPress:()=>void;primary?:boolean}) {
-  return <Pressable accessibilityRole="button" onPress={onPress} style={[styles.control,primary && styles.primary]}>
-    <Text style={primary ? styles.light : styles.ink}>{label}</Text>
-  </Pressable>;
-}
-
 export function SetupEditor({initial,side,onSave,onCancel}:{initial:Piece[];side:PieceColor;
   onSave:(pieces:Piece[],turn:PieceColor)=>void;onCancel:()=>void}) {
   const [pieces,setPieces]=useState(initial);
@@ -70,33 +66,43 @@ export function SetupEditor({initial,side,onSave,onCancel}:{initial:Piece[];side
       p.color==='black'?{...p,at:{col:3,row:0}}:p));
   }
   const top=flipped?'red':'black';
-  return <View style={styles.page}>
-    <View style={styles.header}><Control label="返回" onPress={onCancel}/><Text accessibilityRole="header" style={styles.title}>摆设棋局</Text><View style={styles.spacer}/></View>
-    <ScrollView contentContainerStyle={styles.content}>
-      <View style={{width:boardWidth}}>
+  const nativeHeader = process.env.EXPO_OS === 'ios';
+  return <SafeAreaView style={chrome.screen} edges={nativeHeader ? ['left', 'right'] : ['top', 'left', 'right']}>
+    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+      <View style={{ width: boardWidth, gap: 8 }}>
+        {!nativeHeader && <View style={styles.header}>
+          <Text accessibilityRole="header" style={chrome.title}>摆设棋局</Text>
+          <Pressable accessibilityRole="button" onPress={onCancel} style={styles.link}><Text style={styles.linkText}>返回</Text></Pressable>
+        </View>}
+        <SectionTitle>{top === 'red' ? '红方备选' : '黑方备选'}</SectionTitle>
         {tray(top)}
         <Board maxWidth={boardWidth} state={{pieces:flipped?pieces.map(p=>({...p,at:rotate(p.at)})):pieces,turn,
           selected:selected?(flipped?rotate(selected.at):selected.at):null,legalTargets:[]}} onPressPoint={press} exactHit />
+        <SectionTitle>{top === 'red' ? '黑方备选' : '红方备选'}</SectionTitle>
         {tray(flipped?'black':'red')}
-        <View style={styles.message}><Text accessibilityLiveRegion="polite" style={error?styles.error:styles.hint}>
-          {error || (selected?'点目标位置移子':brush?'点棋盘交叉点摆子':'点备选棋子摆子，点盘上棋子移子')}</Text>
-          {selected && selected.kind!=='king' && <Control label="移除" onPress={()=>{const rest=pieces.filter(p=>p!==selected);if(facingKings(rest)){setError('将帅之间需要隔子');return;}setPieces(rest);clearTools();}}/>}
+        <View style={styles.message}>
+          <Text accessibilityLiveRegion="polite" style={[error ? chrome.error : chrome.note, styles.hint]}>
+            {error || (selected?'点目标位置移子':brush?'点棋盘交叉点摆子':'点备选棋子摆子，点盘上棋子移子')}</Text>
+          {selected && selected.kind!=='king' && <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{
+            const rest=pieces.filter(p=>p!==selected);if(facingKings(rest)){setError('将帅之间需要隔子');return;}setPieces(rest);clearTools();
+          }}><Text style={styles.remove}>移除</Text></Pressable>}
         </View>
       </View>
     </ScrollView>
-    <View style={styles.bar}><Control label={pieces.length===2?'摆满棋盘':'清空棋盘'} onPress={reset}/>
-      <Control label="翻转" onPress={()=>flip(!flipped)}/>
-      <Control label={turn==='red'?'红先':'黑先'} onPress={()=>{setTurn(turn==='red'?'black':'red');setError('');}}/>
-      <Control label="完成" primary onPress={()=>{try {onSave(pieces,turn);} catch(e){setError((e as Error).message);}}}/>
-    </View>
-  </View>;
+    <Toolbar>
+      <Tool icon="clear" label={pieces.length===2?'摆满棋盘':'清空棋盘'} onPress={reset}/>
+      <Tool icon="flip" label="翻转" onPress={()=>flip(!flipped)}/>
+      <Tool icon="turn" label={turn==='red'?'红先':'黑先'} onPress={()=>{setTurn(turn==='red'?'black':'red');setError('');}}/>
+      <Tool icon="done" label="完成" onPress={()=>{try {onSave(pieces,turn);} catch(e){setError((e as Error).message);}}}/>
+    </Toolbar>
+  </SafeAreaView>;
 }
 const styles=StyleSheet.create({
-  page:{flex:1,backgroundColor:'#f5f3eb'},header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:12,borderBottomWidth:1,borderColor:'#d9d4c7'},
-  title:{fontSize:20,fontWeight:'600',color:'#33352f'},spacer:{width:52},content:{flexGrow:1,alignItems:'center',justifyContent:'center',paddingVertical:8},
-  tray:{flexDirection:'row',justifyContent:'space-between',paddingVertical:5},slot:{height:46,minWidth:44,alignItems:'center',justifyContent:'center',borderRadius:8},
+  header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
+  content:{flexGrow:1,alignItems:'center',paddingHorizontal:16,paddingTop:10,paddingBottom:15},
+  tray:{flexDirection:'row',justifyContent:'space-between',paddingVertical:5,backgroundColor:ui.surface,borderRadius:16,borderCurve:'continuous'},
+  slot:{height:46,minWidth:44,alignItems:'center',justifyContent:'center',borderRadius:8},
   stone:{width:44,height:44},empty:{opacity:.32},active:{backgroundColor:'#d6dfce'},count:{position:'absolute',right:0,top:0,fontSize:11,minWidth:16,textAlign:'center',color:'white',backgroundColor:'#864429',borderRadius:8},
-  message:{minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8},hint:{color:'#55574e'},error:{color:'#9c3021',flexShrink:1},
-  bar:{flexDirection:'row',justifyContent:'space-evenly',paddingVertical:6,borderTopWidth:1,borderColor:'#d9d4c7',backgroundColor:'#faf9f4'},
-  control:{minWidth:52,minHeight:44,paddingHorizontal:10,alignItems:'center',justifyContent:'center',borderRadius:8},primary:{backgroundColor:'#394d40'},light:{color:'white',fontWeight:'600'},ink:{color:'#34392f',fontSize:16},
+  message:{minHeight:44,flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:3},hint:{flex:1},
+  link:{minHeight:44,minWidth:44,alignItems:'center',justifyContent:'center'},linkText:{fontSize:16,color:ui.tint},remove:{fontSize:16,color:ui.warning},
 });

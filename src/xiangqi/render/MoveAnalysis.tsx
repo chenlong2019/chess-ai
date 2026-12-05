@@ -1,4 +1,5 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { chrome, SectionTitle, ui } from '../../ui/game-chrome';
 import { forcedWinDistance } from '../engine/chess-ai';
 import type { PieceColor } from '../types';
 
@@ -16,27 +17,25 @@ export function formatScore(score: number, turn: PieceColor) {
 
 export function MoveAnalysis({ moves, turn, finished }: Props) {
   return <View style={styles.panel}>
-    <Text style={styles.title}>{turn === 'red' ? '红方' : '黑方'}候选着法{moves.length ? `（${moves.length}）` : ''}</Text>
-    <Text style={styles.caption}>按行棋方优先级排序 · 正分红优，负分黑优</Text>
-    <View style={styles.row}><Text style={styles.move}>着法</Text><Text style={styles.score}>评分</Text><Text style={styles.depth}>深度</Text></View>
-    <ScrollView key={turn} nestedScrollEnabled style={styles.list}>
-      {moves.map((move, i) => <View style={styles.row} key={i}>
-        <Text style={styles.move}>{move.name}</Text>
-        <Text style={styles.score}>{formatScore(move.score, turn)}</Text>
-        <Text style={styles.depth}>{move.depth} 层</Text>
+    <SectionTitle detail={moves.length ? `${moves.length} 着` : undefined}>{`${turn === 'red' ? '红方' : '黑方'}候选着法`}</SectionTitle>
+    <View style={[chrome.card, styles.table]}>
+      <View style={styles.row}><Text style={[chrome.note, styles.move]}>着法</Text>
+        <Text style={[chrome.note, styles.score]}>评分</Text><Text style={[chrome.note, styles.depth]}>深度</Text></View>
+      {moves.map((move, i) => <View style={[styles.row, styles.dataRow]} key={i}>
+        <Text style={[chrome.body, styles.move]}>{move.name}</Text>
+        <Text style={[chrome.body, styles.score]}>{formatScore(move.score, turn)}</Text>
+        <Text style={[chrome.note, styles.depth]}>{move.depth} 层</Text>
       </View>)}
-      {!moves.length && <Text>{finished ? '无合法着法' : '正在计算候选着法…'}</Text>}
-    </ScrollView>
+      {!moves.length && <Text style={[chrome.note, styles.empty]}>{finished ? '无合法着法' : '正在计算候选着法…'}</Text>}
+    </View>
+    <Text style={chrome.note}>按行棋方优先级排序 · 正分红优，负分黑优</Text>
   </View>;
 }
 
 const styles = StyleSheet.create({
-  panel: { padding: 14, gap: 8, backgroundColor: '#F5F4EF', borderRadius: 8 },
-  title: { fontSize: 16, fontWeight: '600' },
-  caption: { color: '#565B57', fontSize: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 28 },
-  move: { flex: 1 },
-  score: { width: 85, textAlign: 'right', fontVariant: ['tabular-nums'] },
-  depth: { width: 52, textAlign: 'right' },
-  list: { height: 168, flexGrow: 0 },
+  panel: { gap: 8 }, table: { paddingHorizontal: 16, paddingVertical: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36 },
+  dataRow: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: ui.line },
+  move: { flex: 1 }, score: { flex: 1, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  depth: { width: 50, textAlign: 'right', fontVariant: ['tabular-nums'] }, empty: { paddingVertical: 9 },
 });
