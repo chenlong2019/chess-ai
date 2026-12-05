@@ -1,0 +1,36 @@
+import { chineseChessAI, rankMoves } from './engine/chess-ai';
+
+export interface SearchEvaluation { score: number; depth: number }
+export type OnIteration = (evaluation: SearchEvaluation) => void;
+
+export interface SearchTiming {
+  path: 'worker' | 'sync' | 'cpp';
+  budget: number;
+  searchMs: number;
+  sixthMs?: number;
+  workers?: number;
+  graph?: { distance: number | null; cached: boolean; positions: number };
+}
+export interface Jobs {
+  move: { best: ReturnType<typeof chineseChessAI>; timing: SearchTiming };
+  hints: ReturnType<typeof rankMoves>;
+}
+export interface Input { reversible?: { origin: string; first: 'red'|'black'; moves: string[] }; board: number[][]; red: boolean; history?: bigint[]; banned?: number[]; moveDeadline?: number; deepSearch?: boolean; timeMs?: 5000 | 60000; parallel?: boolean; rootHalf?: number; cppThreads?: 'auto' | 1 | 2 }
+
+export function compute<K extends keyof Jobs>(kind: K, { board, red, history, banned, moveDeadline, deepSearch, timeMs, rootHalf }: Input, background = false, onIteration?: OnIteration): Jobs[K] {
+  if (kind === 'hints') return rankMoves(board, red, background ? 250 : 50, banned) as Jobs[K];
+  const timeLeft = moveDeadline === undefined ? 200 : moveDeadline - Date.now();
+
+  // Long searches belong on the worker. Synchronous fallback shares the input thread.
+  const timeLimit = Math.max(0, Math.min(timeLeft, background ? (timeMs ?? 5000) : 200));
+  const start = performance.now();
+  let sixthMs: number | undefined;
+  const best = timeLimit < 50 ? null : chineseChessAI(board, red, { maxDepth: 32, timeLimit, nullMove: true,
+    rootHalf, exchangeReview: rootHalf === undefined, softTimeLimit: deepSearch ? 56000 : 4200,
+    aspiration: timeLimit >= 3000, history, banned, onIteration: (info: SearchEvaluation) => {
+      if (info.depth === 6) sixthMs = Math.round(performance.now() - start);
+      onIteration?.(info);
+    } });
+  return { best, timing: { path: background ? 'worker' : 'sync', budget: timeLimit,
+    searchMs: Math.round(performance.now() - start), sixthMs } } as Jobs[K];
+}

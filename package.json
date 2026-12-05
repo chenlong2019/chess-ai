@@ -1,22 +1,45 @@
 {
   "name": "mobile",
   "version": "1.0.0",
-  "main": "index.ts",
+  "main": "index",
   "dependencies": {
+    "@expo/metro-runtime": "~58.0.18",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "@shopify/react-native-skia": "2.14.0",
     "expo": "~58.1.1",
+    "expo-constants": "~58.0.16",
+    "expo-document-picker": "~58.0.5",
+    "expo-file-system": "~58.0.16",
+    "expo-linking": "~58.0.17",
+    "expo-router": "~58.0.34",
+    "expo-sharing": "~58.0.24",
     "expo-status-bar": "~58.0.5",
     "react": "19.3.0",
-    "react-native": "0.88.1"
+    "react-dom": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.30.1",
+    "react-native-web": "^0.21.4"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
+    "playwright-core": "^1.64.1",
     "typescript": "~6.0.3"
   },
   "scripts": {
+    "engine:serve": "node scripts/serve-chess-cpp.mjs",
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "web:lan": "node scripts/start-web.mjs",
+    "verify:render": "node scripts/verify-render.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "expo lint",
+    "engine:build": "cmake -S modules/xiangqi-engine -B modules/xiangqi-engine/build/release -DCMAKE_BUILD_TYPE=Release && cmake --build modules/xiangqi-engine/build/release --config Release",
+    "engine:test": "ctest --test-dir modules/xiangqi-engine/build/release -C Release --output-on-failure"
   },
   "private": true
 }

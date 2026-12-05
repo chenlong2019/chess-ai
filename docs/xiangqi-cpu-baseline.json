@@ -1,0 +1,298 @@
+{
+    "cache":  {
+                  "value":  [
+                                {
+                                    "id":  "line-1-ply-3",
+                                    "pass":  0,
+                                    "normal":  1058,
+                                    "large":  1058
+                                },
+                                {
+                                    "id":  "line-2-ply-3",
+                                    "pass":  0,
+                                    "large":  418,
+                                    "normal":  466
+                                },
+                                {
+                                    "id":  "line-3-ply-3",
+                                    "pass":  0,
+                                    "normal":  1625,
+                                    "large":  1699
+                                },
+                                {
+                                    "id":  "line-1-ply-3",
+                                    "pass":  1,
+                                    "large":  1309,
+                                    "normal":  1256
+                                },
+                                {
+                                    "id":  "line-2-ply-3",
+                                    "pass":  1,
+                                    "normal":  585,
+                                    "large":  641
+                                },
+                                {
+                                    "id":  "line-3-ply-3",
+                                    "pass":  1,
+                                    "large":  1702,
+                                    "normal":  1428
+                                },
+                                {
+                                    "id":  "line-1-ply-3",
+                                    "pass":  2,
+                                    "normal":  1229,
+                                    "large":  1293
+                                },
+                                {
+                                    "id":  "line-2-ply-3",
+                                    "pass":  2,
+                                    "large":  519,
+                                    "normal":  529
+                                },
+                                {
+                                    "id":  "line-3-ply-3",
+                                    "pass":  2,
+                                    "normal":  1825,
+                                    "large":  1553
+                                }
+                            ],
+                  "Count":  9
+              },
+    "search":  {
+                   "searchMs":  20337,
+                   "functions":  [
+                                     {
+                                         "name":  "buildPositionState",
+                                         "selfPct":  31.5,
+                                         "inclusivePct":  31.5
+                                     },
+                                     {
+                                         "name":  "isSquareAttacked",
+                                         "selfPct":  11.8,
+                                         "inclusivePct":  11.9
+                                     },
+                                     {
+                                         "name":  "orderMoves",
+                                         "selfPct":  10.3,
+                                         "inclusivePct":  11.4
+                                     },
+                                     {
+                                         "name":  "generatePseudoMovesForPiece",
+                                         "selfPct":  9.9,
+                                         "inclusivePct":  10.1
+                                     },
+                                     {
+                                         "name":  "evaluateBoard",
+                                         "selfPct":  8.5,
+                                         "inclusivePct":  47.6
+                                     },
+                                     {
+                                         "name":  "quiescence",
+                                         "selfPct":  8,
+                                         "inclusivePct":  67.8
+                                     },
+                                     {
+                                         "name":  "tacticalTerms",
+                                         "selfPct":  7.6,
+                                         "inclusivePct":  7.6
+                                     },
+                                     {
+                                         "name":  "negamax",
+                                         "selfPct":  5.7,
+                                         "inclusivePct":  100
+                                     },
+                                     {
+                                         "name":  "generatePseudoMoves",
+                                         "selfPct":  1.6,
+                                         "inclusivePct":  11.6
+                                     },
+                                     {
+                                         "name":  "",
+                                         "selfPct":  1.1,
+                                         "inclusivePct":  100
+                                     },
+                                     {
+                                         "name":  "probeTT",
+                                         "selfPct":  0.8,
+                                         "inclusivePct":  0.8
+                                     },
+                                     {
+                                         "name":  "updateZobristMake",
+                                         "selfPct":  0.7,
+                                         "inclusivePct":  0.7
+                                     },
+                                     {
+                                         "name":  "undoMoveSafe",
+                                         "selfPct":  0.7,
+                                         "inclusivePct":  0.7
+                                     },
+                                     {
+                                         "name":  "storeTT",
+                                         "selfPct":  0.4,
+                                         "inclusivePct":  0.4
+                                     },
+                                     {
+                                         "name":  "hasLegalMove",
+                                         "selfPct":  0.2,
+                                         "inclusivePct":  0.7
+                                     }
+                                 ]
+               },
+    "web":  {
+                "searchMs":  3833,
+                "functions":  [
+                                  {
+                                      "name":  "buildPositionState",
+                                      "selfPct":  39.3,
+                                      "inclusivePct":  39.3
+                                  },
+                                  {
+                                      "name":  "generatePseudoMovesForPiece",
+                                      "selfPct":  9.2,
+                                      "inclusivePct":  10.7
+                                  },
+                                  {
+                                      "name":  "isSquareAttacked",
+                                      "selfPct":  9.2,
+                                      "inclusivePct":  9.4
+                                  },
+                                  {
+                                      "name":  "tacticalTerms",
+                                      "selfPct":  8.3,
+                                      "inclusivePct":  8.3
+                                  },
+                                  {
+                                      "name":  "evaluateBoard",
+                                      "selfPct":  8.1,
+                                      "inclusivePct":  56.4
+                                  },
+                                  {
+                                      "name":  "orderMoves",
+                                      "selfPct":  7.6,
+                                      "inclusivePct":  11.2
+                                  },
+                                  {
+                                      "name":  "quiescence",
+                                      "selfPct":  3.5,
+                                      "inclusivePct":  72
+                                  },
+                                  {
+                                      "name":  "negamax",
+                                      "selfPct":  2.4,
+                                      "inclusivePct":  100
+                                  },
+                                  {
+                                      "name":  "generatePseudoMoves",
+                                      "selfPct":  1.5,
+                                      "inclusivePct":  12.2
+                                  },
+                                  {
+                                      "name":  "updateZobristMake",
+                                      "selfPct":  1.5,
+                                      "inclusivePct":  1.5
+                                  },
+                                  {
+                                      "name":  "scoreMove",
+                                      "selfPct":  1.4,
+                                      "inclusivePct":  2.6
+                                  },
+                                  {
+                                      "name":  "moveEqual",
+                                      "selfPct":  1.1,
+                                      "inclusivePct":  1.1
+                                  },
+                                  {
+                                      "name":  "createMove",
+                                      "selfPct":  1,
+                                      "inclusivePct":  1
+                                  },
+                                  {
+                                      "name":  "",
+                                      "selfPct":  1,
+                                      "inclusivePct":  1
+                                  },
+                                  {
+                                      "name":  "probeTT",
+                                      "selfPct":  0.6,
+                                      "inclusivePct":  0.6
+                                  }
+                              ]
+            },
+    "replay":  {
+                   "value":  [
+                                 {
+                                     "id":  "line-1-ply-3",
+                                     "pass":  0,
+                                     "normal":  550,
+                                     "replay":  270
+                                 },
+                                 {
+                                     "id":  "line-1-ply-3",
+                                     "pass":  1,
+                                     "replay":  280,
+                                     "normal":  507
+                                 },
+                                 {
+                                     "id":  "line-1-ply-3",
+                                     "pass":  2,
+                                     "normal":  537,
+                                     "replay":  267
+                                 },
+                                 {
+                                     "id":  "line-1-ply-3",
+                                     "pass":  3,
+                                     "replay":  272,
+                                     "normal":  504
+                                 },
+                                 {
+                                     "id":  "line-2-ply-3",
+                                     "pass":  0,
+                                     "normal":  198,
+                                     "replay":  102
+                                 },
+                                 {
+                                     "id":  "line-2-ply-3",
+                                     "pass":  1,
+                                     "replay":  104,
+                                     "normal":  189
+                                 },
+                                 {
+                                     "id":  "line-2-ply-3",
+                                     "pass":  2,
+                                     "normal":  197,
+                                     "replay":  104
+                                 },
+                                 {
+                                     "id":  "line-2-ply-3",
+                                     "pass":  3,
+                                     "replay":  102,
+                                     "normal":  191
+                                 },
+                                 {
+                                     "id":  "line-3-ply-3",
+                                     "pass":  0,
+                                     "normal":  351,
+                                     "replay":  167
+                                 },
+                                 {
+                                     "id":  "line-3-ply-3",
+                                     "pass":  1,
+                                     "replay":  168,
+                                     "normal":  347
+                                 },
+                                 {
+                                     "id":  "line-3-ply-3",
+                                     "pass":  2,
+                                     "normal":  372,
+                                     "replay":  184
+                                 },
+                                 {
+                                     "id":  "line-3-ply-3",
+                                     "pass":  3,
+                                     "replay":  164,
+                                     "normal":  360
+                                 }
+                             ],
+                   "Count":  12
+               }
+}

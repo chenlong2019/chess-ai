@@ -1,0 +1,86 @@
+#import "XQEngineBridge.h"
+#include "../src/endgame.hpp"
+#include <algorithm>
+#include <chrono>
+#include <mutex>
+#include <stdexcept>
+
+using namespace xiangqi;
+using Clock = std::chrono::steady_clock;
+
+@implementation XQEngineBridge {
+    std::unique_ptr<EndgameSolver> _solver;
+    std::mutex _serial;
+    std::atomic<NSInteger> _generation;
+    std::mutex _requests;
+    std::shared_ptr<std::atomic<bool>> _active;
+}
+- (instancetype)init {
+    if ((self = [super init])) {
+        _generation.store(0);
+        _solver=std::make_unique<EndgameSolver>(true);
+    }
+    return self;
+}
+- (NSInteger)beginRequest {
+    std::lock_guard<std::mutex> lock(_requests);
+    if (_active) _active->store(true);
+    return ++_generation;
+}
+- (void)cancelAll { [self beginRequest]; }
+- (void)clearCache {
+    std::lock_guard<std::mutex> lock(_serial);
+    _solver.reset();
+}
+- (void)cancelRequest:(NSInteger)request {
+    std::lock_guard<std::mutex> lock(_requests);
+    if (_generation.load() == request) {
+        ++_generation;
+        if (_active) _active->store(true);
+    }
+}
+- (NSDictionary *)search:(NSDictionary *)input request:(NSInteger)request {
+    std::lock_guard<std::mutex> serial(_serial);
+    try {
+        auto cancel = std::make_shared<std::atomic<bool>>(false);
+        {
+            std::lock_guard<std::mutex> lock(_requests);
+            if (request != _generation.load()) return @{@"error":@"cancelled"};
+            _active = cancel;
+        }
+        const auto start = Clock::now();
+        auto elapsed = [&] { return int(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-start).count()); };
+        Position p=Position::parse([input[@"board"] UTF8String], [input[@"black"] boolValue]);
+        Options o;
+        int budget=std::clamp([input[@"timeMs"] intValue],1,60000);
+        o.threads=std::clamp([input[@"threads"] intValue],1,2);
+        o.cancel=cancel.get();
+        for (NSNumber *key in input[@"banned"]) {
+            int v=key.intValue;
+            if(v<0 || v>=8100) throw std::invalid_argument("invalid banned move");
+            o.banned.push_back({v/90,v%90});
+        }
+        for (NSString *h in input[@"history"]) o.history.push_back(std::stoull(h.UTF8String,nullptr,16));
+        NSDictionary *suffix=input[@"reversible"];
+        if ([suffix isKindOfClass:[NSDictionary class]] &&
+            std::count_if(p.cells.begin(),p.cells.end(),[](int k){return k!=0;})<=4) {
+            Position origin=Position::parse([suffix[@"origin"] UTF8String],[suffix[@"first"] isEqual:@"black"]);
+            auto history=reversibleHistory(origin,p,[[suffix[@"moves"] componentsJoinedByString:@""] UTF8String]);
+            if (!_solver) _solver=std::make_unique<EndgameSolver>(true);
+            auto graph=_solver->solve(p,history,o.banned,std::max(1,budget*7/10),cancel.get());
+            if (graph && !cancel->load()) {
+                int score=((graph->score>0)-(graph->score<0))*(998999-std::min(graph->distance,95));
+                return @{@"move":@(graph->move.code().c_str()),@"score":@(score),@"depth":@0,@"threads":@1,
+                    @"elapsedMs":@(elapsed()),@"graph":@{@"distance":graph->score ? @(graph->distance) : NSNull.null,
+                    @"positions":@(graph->positions),@"cached":@(graph->cached)}};
+            }
+        }
+        if(cancel->load()) return @{@"error":@"cancelled"};
+        o.milliseconds=std::max(1,budget-elapsed());
+        auto result=search(p,o);
+        if(cancel->load()) return @{@"error":@"cancelled"};
+        return @{@"move":@(result.best.code().c_str()),@"score":@(result.score),@"depth":@(result.depth),
+            @"threads":@(result.workers),@"elapsedMs":@(elapsed())};
+    } catch(const std::exception& e) {return @{@"error":@(e.what())};}
+}
+@end

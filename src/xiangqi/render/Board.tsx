@@ -1,0 +1,89 @@
+import { useMemo } from 'react';
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { INITIAL_BOARD_STATE } from '../initialPosition';
+import { createBoardMetrics, pixelToPoint } from '../layout';
+import type { BoardState, GridPoint } from '../types';
+import { BoardCanvas } from './BoardCanvas';
+import { RiverLabels } from './RiverLabels';
+import { PieceLayer } from './PieceLayer';
+
+interface Props {
+  maxWidth?: number;
+  prediction?: {from:GridPoint;to:GridPoint;name:string}|null;
+  exactHit?: boolean;
+  /** 不传则使用初始摆放；后续接入规则时由外部状态驱动 */
+  state?: BoardState;
+  /** 点击交叉点回调：本阶段只提供输入通道，不含任何规则判断 */
+  onPressPoint?: (point: GridPoint) => void;
+}
+
+function PredictionArrow({from,to,cell,name}:{from:{x:number;y:number};to:{x:number;y:number};cell:number;name:string}) {
+  const dx=to.x-from.x, dy=to.y-from.y;
+  const length=Math.hypot(dx,dy);
+  if (!length) return null;
+  const head=cell*0.28, shaft=cell*0.11, color='#138348';
+  // Leave the moving piece visible; anchor the tip at the destination.
+  const width=length-cell*0.21;
+  const centerX=to.x-dx/length*width/2, centerY=to.y-dy/length*width/2;
+  return <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel={'预测着法：'+name}
+    style={{position:'absolute',left:centerX-width/2,top:centerY-head*0.7,
+      width,height:head*1.4,flexDirection:'row',alignItems:'center',opacity:0.9,
+      transform:[{rotate:`${Math.atan2(dy,dx)}rad`}]}}>
+    <View style={{width:width-head,height:shaft,backgroundColor:color,borderRadius:shaft/2}}/>
+    <View style={{width:0,height:0,borderLeftWidth:head,borderLeftColor:color,borderTopWidth:head*0.7,
+      borderBottomWidth:head*0.7,borderTopColor:'transparent',borderBottomColor:'transparent'}}/>
+  </View>;
+}
+
+/** 棋盘对外唯一入口：负责尺寸计算与三层组合（Canvas / 文字 / 输入） */
+export function Board({ state = INITIAL_BOARD_STATE, onPressPoint, prediction, exactHit = false, maxWidth = 560 }: Props) {
+  const { width: screenWidth } = useWindowDimensions();
+  const availableWidth = Math.min(screenWidth - 32, maxWidth);
+  const metrics = useMemo(() => createBoardMetrics(availableWidth), [availableWidth]);
+  const actionable = useMemo(() => [
+    ...state.legalTargets,
+    ...state.pieces.filter(piece => piece.color === state.turn).map(piece => piece.at),
+  ], [state.legalTargets, state.pieces, state.turn]);
+
+  return (
+    <View style={[styles.container, { width: metrics.width, height: metrics.height }]}>
+      <BoardCanvas metrics={metrics} state={state} />
+      <RiverLabels metrics={metrics} />
+      <PieceLayer metrics={metrics} state={state} />
+      {prediction && <PredictionArrow from={metrics.point(prediction.from)} to={metrics.point(prediction.to)}
+        cell={metrics.cell} name={prediction.name}/>}
+      {onPressPoint ? (
+        <Pressable
+          style={styles.inputLayer}
+          onPress={(event) => {
+            let { locationX, locationY } = event.nativeEvent;
+            if (Platform.OS === 'web') {
+              const bounds = (event.currentTarget as unknown as HTMLElement).getBoundingClientRect();
+              const input = event.nativeEvent as unknown as MouseEvent & Partial<TouchEvent>;
+              const pointer = input.changedTouches?.[0] ?? input;
+              if (Number.isFinite(pointer.clientX) && Number.isFinite(pointer.clientY) && bounds.width && bounds.height) {
+                locationX = (pointer.clientX - bounds.left) * metrics.width / bounds.width;
+                locationY = (pointer.clientY - bounds.top) * metrics.height / bounds.height;
+              }
+            }
+            const hit = pixelToPoint(metrics, locationX, locationY, exactHit ? [] : actionable);
+            if (hit) onPressPoint(hit);
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    alignSelf: 'center',
+  },
+  inputLayer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+});

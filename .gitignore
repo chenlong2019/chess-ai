@@ -22,6 +22,7 @@ expo-env.d.ts
 .metro-health-check*
 
 # debug
+/logs/
 npm-debug.*
 yarn-debug.*
 yarn-error.*
@@ -39,3 +40,11 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# setup-skia-web 误判为 Webpack 时会生成该目录；Metro 项目只用 public/
+/web/
+
+# Playwright 渲染验证产物（截图 / JSON 报告）
+/screenshots/
+
+/modules/xiangqi-engine/build/
