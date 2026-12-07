@@ -1,6 +1,7 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { forcedWinDistance } from '../engine/chess-ai';
 import type { PieceColor } from '../types';
+import { useAppearance } from '../appearance';
 
 interface Props {
   moves: { name: string; score: number; depth: number }[];
@@ -15,28 +16,48 @@ export function formatScore(score: number, turn: PieceColor) {
 }
 
 export function MoveAnalysis({ moves, turn, finished }: Props) {
-  return <View style={styles.panel}>
-    <Text style={styles.title}>{turn === 'red' ? '红方' : '黑方'}候选着法{moves.length ? `（${moves.length}）` : ''}</Text>
-    <Text style={styles.caption}>按行棋方优先级排序 · 正分红优，负分黑优</Text>
-    <View style={styles.row}><Text style={styles.move}>着法</Text><Text style={styles.score}>评分</Text><Text style={styles.depth}>深度</Text></View>
+  const palette = useAppearance();
+  const ink = {color:palette.text};
+  const muted = {color:palette.secondaryText};
+  return <View style={[styles.panel,{backgroundColor:palette.surface}]}>
+    <View style={styles.header}>
+      <Text accessibilityRole="header" style={[styles.title,ink]}>{turn === 'red' ? '红方' : '黑方'}候选着法</Text>
+      {!!moves.length && <Text style={[styles.total,muted]}>{moves.length} 种</Text>}
+    </View>
+    <Text style={[styles.caption,muted]}>按推荐顺序排列，正分红优，负分黑优</Text>
+    <View style={[styles.row,styles.columns,{borderColor:palette.separator}]}>
+      <Text style={[styles.move,styles.caption,muted]}>着法</Text>
+      <Text style={[styles.score,styles.caption,muted]}>评分</Text>
+      <Text style={[styles.depth,styles.caption,muted]}>深度</Text>
+    </View>
     <ScrollView key={turn} nestedScrollEnabled style={styles.list}>
-      {moves.map((move, i) => <View style={styles.row} key={i}>
-        <Text style={styles.move}>{move.name}</Text>
-        <Text style={styles.score}>{formatScore(move.score, turn)}</Text>
-        <Text style={styles.depth}>{move.depth} 层</Text>
-      </View>)}
-      {!moves.length && <Text>{finished ? '无合法着法' : '正在计算候选着法…'}</Text>}
+      {moves.map((move, i) => {
+        const score=formatScore(move.score,turn);
+        return <View accessible accessibilityLabel={`${move.name}，评分 ${score}，深度 ${move.depth} 层`}
+          style={[styles.row,styles.entry,{borderColor:palette.separator}]} key={i}>
+          <Text style={[styles.move,ink,i===0 && styles.first]}>{move.name}</Text>
+          <Text style={[styles.score,ink]}>{score}</Text>
+          <Text style={[styles.depth,muted]}>{move.depth} 层</Text>
+        </View>;
+      })}
+      {!moves.length && <Text accessibilityLiveRegion="polite" style={[styles.empty,muted]}>{finished ? '对局已结束' : '正在计算候选着法…'}</Text>}
     </ScrollView>
   </View>;
 }
 
 const styles = StyleSheet.create({
-  panel: { padding: 14, gap: 8, backgroundColor: '#F5F4EF', borderRadius: 8 },
-  title: { fontSize: 16, fontWeight: '600' },
-  caption: { color: '#565B57', fontSize: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 28 },
-  move: { flex: 1 },
-  score: { width: 85, textAlign: 'right', fontVariant: ['tabular-nums'] },
-  depth: { width: 52, textAlign: 'right' },
-  list: { height: 168, flexGrow: 0 },
+  panel: { padding:16, gap:6, borderRadius:16 },
+  header: { flexDirection:'row',justifyContent:'space-between',alignItems:'baseline',gap:8 },
+  title: { fontSize:17,fontWeight:'600',flexShrink:1 },
+  caption: { fontSize:13 },
+  total: { fontSize:13,fontVariant:['tabular-nums'] },
+  row: { flexDirection:'row',alignItems:'center',minHeight:34,gap:8 },
+  columns: { borderBottomWidth:StyleSheet.hairlineWidth },
+  entry: { paddingVertical:4,borderBottomWidth:StyleSheet.hairlineWidth },
+  move: { flex:1,fontSize:15 },
+  score: { minWidth:82,textAlign:'right',fontSize:15,fontVariant:['tabular-nums'] },
+  depth: { width:50,textAlign:'right',fontSize:14,fontVariant:['tabular-nums'] },
+  first: { fontWeight:'600' },
+  list: { height:168,flexGrow:0 },
+  empty: { fontSize:14,paddingVertical:10 },
 });

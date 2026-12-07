@@ -1,1 +1,1 @@
-export { default } from '../../App';
+export { HomeScreen as default } from '../../App';

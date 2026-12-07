@@ -6,6 +6,27 @@ export const usesCpp = true;
 
 export async function requestCpp(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
   const endpoint = process.env.EXPO_PUBLIC_CHESS_CPP_URL ?? `http://${window.location.hostname}:8787`;
+  const remote = new AbortController();
+  const cancel = () => remote.abort();
+  if (signal.aborted) throw Error('Search cancelled');
+  signal.addEventListener('abort', cancel, { once: true });
+  let timeout = setTimeout(cancel, 750);
+  try {
+    const health = await fetch(endpoint + '/health', { signal: remote.signal });
+    if (!health.ok || (await health.json()).engine !== 'chess-cpp') throw Error('Engine unavailable');
+    clearTimeout(timeout);
+    timeout = setTimeout(cancel, Math.max(1, (input.moveDeadline ?? Date.now() + 5000) - Date.now() + 500));
+    return await searchService(endpoint, input, remote.signal);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return requestAnalysis('move', { ...input, moveDeadline: Math.max(input.moveDeadline ?? 0, Date.now() + 200) }, undefined, signal);
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+async function searchService(endpoint: string, input: Input, signal: AbortSignal): Promise<Jobs['move']> {
   const budget = input.timeMs ?? 5000;
   const workers = input.cppThreads ?? 'auto';
   const response = await fetch(endpoint + '/api/search', {method:'POST', headers:{'Content-Type':'application/json'},
@@ -38,7 +59,7 @@ export function requestAnalysis<K extends keyof Jobs>(kind: K, input: Input, onI
   return new Promise(resolve => {
     const retry = () => resolve(compute(kind, input, false, onIteration));
     if (unavailable) { retry(); return; }
-    if (kind === 'move' && input.deepSearch) {
+    if (kind === 'move' && input.moveDeadline !== undefined) {
       const count = input.parallel && navigator.hardwareConcurrency >= 4 ? 2 : 1;
       type Best = NonNullable<Jobs['move']['best']>;
       const pool: Worker[] = [];

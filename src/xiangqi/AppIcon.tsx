@@ -1,0 +1,27 @@
+import Svg, { Path } from 'react-native-svg';
+
+const paths = {
+  home: 'M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z',
+  book: 'M12 6c-2-2-6-2.5-9-1.5V20c3-1 7-.5 9 1 2-1.5 6-2 9-1V4.5C18 3.5 14 4 12 6zm0 0v15',
+  person: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM4 21v-2a8 7 0 0 1 16 0v2z',
+  users: 'M14 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zM3 20v-1c0-3.6 3.2-6 7.5-6s7.5 2.4 7.5 6v1M17 4.7a3.5 3.5 0 0 1 0 6.6M18 14c2.4.8 3.5 2.6 3.5 5',
+  sliders: 'M3 6h7m5 0h6M3 12h11m5 0h2M3 18h3m5 0h10M10 3.5v5M14 9.5v5M7 15.5v5',
+  cpu: 'M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2 4h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
+  history: 'M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v5l3 2',
+  play: 'M7 4.5 20 12 7 19.5z',
+  chevron: 'm9 5 7 7-7 7',
+  back: 'm15 5-7 7 7 7',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  undo: 'm8 4-5 5 5 5M4 9h10a6 6 0 0 1 0 12',
+  hint: 'M9 18h6m-5 3h4M8 15c0-2-3-3-3-7a7 7 0 1 1 14 0c0 4-3 5-3 7l-.5 1h-7z',
+  volume: 'M3 10h4l5-5v14l-5-5H3zm12-2a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
+  music: 'M9 17V5l10-2v12m-10 2a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0zm10-2a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0z',
+  target: 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0zm-5 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  flip: 'm3 7 4-4 4 4M7 3v16m14-2-4 4-4-4m4 4V5',
+};
+
+export function AppIcon({name, size = 22, color}: {name: keyof typeof paths; size?: number; color: string}) {
+  return <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessible={false} aria-hidden>
+    <Path d={paths[name]} stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"/>
+  </Svg>;
+}

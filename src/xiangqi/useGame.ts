@@ -1,7 +1,7 @@
 import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useMemo, useState } from 'react';
-import { canMove, isCheck } from './engine/ChessPieceRule';
+import { basicCanMove, canMove, isCheck } from './engine/ChessPieceRule';
 import { moveToString, positionHash } from './engine/chess-ai';
 import { drawReason } from './engine/draw';
 import { moveKey, repetitionBans } from './engine/repetition';
@@ -11,6 +11,7 @@ import { INITIAL_PIECES } from './initialPosition';
 import type { GridPoint, Piece, PieceColor } from './types';
 
 import { decodeSetup, encode, validateSetup } from './setup';
+import { useGameAudio, type MoveSound } from './useGameAudio';
 
 function same(a: GridPoint, b: GridPoint) {
   return a.col === b.col && a.row === b.row;
@@ -28,13 +29,19 @@ function targets(board: number[][], from: GridPoint, bans: Map<number, string>) 
 }
 
 export interface Settings {
-  moveTimeMs: 5000 | 60000;
+  level?: number;
+  defaultLevel?: number;
+  showTargets?: boolean;
+  flipped?: boolean;
+  moveTimeMs: number;
   cppThreads: 'auto' | 1 | 2;
   red: 'human' | 'ai';
   black: 'human' | 'ai';
   hints: boolean;
   candidatePanel: boolean;
   predictionArrow: boolean;
+  music: boolean;
+  soundEffects: boolean;
 }
 
 interface Position {
@@ -49,6 +56,13 @@ interface Sample {
 interface AIReport { sample: Sample; name: string; turn: PieceColor; evaluation?: SearchEvaluation }
 
 interface Game extends Position {
+  resigned?: PieceColor;
+  started?: number;
+  updated?: number;
+  created?: boolean;
+  archived?: boolean;
+  id: string;
+  sound?: { kind: MoveSound };
   samples: Sample[];
   settings: Settings;
   history: (Position & { computer: boolean; aiReport?: AIReport; hash: bigint; move: { from: GridPoint; to: GridPoint }; before: number[][]; after: number[][] })[];
@@ -56,7 +70,7 @@ interface Game extends Position {
 }
 
 function initialGame(settings: Settings, turn: PieceColor): Game {
-  return { pieces: INITIAL_PIECES, turn, selected: null, settings, history: [], samples: [] };
+  return { started: Date.now(), id: Date.now().toString(36) + Math.random().toString(36).slice(2), pieces: INITIAL_PIECES, turn, selected: null, settings, history: [], samples: [] };
 }
 
 function move(game: Game, from: GridPoint, to: GridPoint, aiReport?: AIReport): Game {
@@ -68,7 +82,11 @@ function move(game: Game, from: GridPoint, to: GridPoint, aiReport?: AIReport): 
     hash: positionHash(before, game.turn === 'red'), after: board, computer: game.settings[game.turn] === 'ai' };
   const samples = aiReport && aiReport.sample.source !== 'book' && aiReport.sample.source !== 'forced'
     ? [...game.samples.slice(-29), aiReport.sample] : game.samples;
-  return { ...game, samples, history: [...game.history, snapshot], pieces, selected: null, turn: game.turn === 'red' ? 'black' : 'red' };
+  const capture = Boolean(before[to.row][to.col]);
+  const check = game.settings.soundEffects && isCheck(board.slice().reverse(), game.turn === 'black');
+  return { ...game, updated:Date.now(), samples, history: [...game.history, snapshot], pieces, selected: null,
+    sound: { kind: check ? 'check' : (capture ? 'capture' : 'move') },
+    turn: game.turn === 'red' ? 'black' : 'red' };
 }
 
 function findMove(pieces: Piece[], rules: number[][], turn: PieceColor, bans: Map<number, string>) {
@@ -86,27 +104,81 @@ function findMove(pieces: Piece[], rules: number[][], turn: PieceColor, bans: Ma
 
 function undoIndex({ history, settings }: Game) {
   const last = history.length - 1;
-  if (last > 0 && settings.red !== settings.black && history[last].computer &&
-      !history[last - 1].computer) return last - 1;
+  if (settings.red !== settings.black) return last > 0 && history[last].computer && !history[last-1].computer ? last-1 : -1;
   return last;
 }
 
+function serializeRecord(line: Game, cursor: number | null) {
+    const origin = line.history[0] ?? line;
+    const setup = origin.pieces === INITIAL_PIECES ? undefined :
+      encode(origin.pieces).map(row=>row.map(n=>n.toString(16)).join('')).join('/');
+    return JSON.stringify({ setup, initialTurn: origin.turn, format: 'xiangqi-record', version: 1, cursor: cursor ?? line.history.length,
+      turn: line.turn, moves: line.history.map(({ turn, move: { from, to } }) =>
+        [turn, from.col, from.row, to.col, to.row]) });
+  }
+
+export function readGameRecord(text: string, settings: Settings) {
+  if (text.length > 512000) throw new Error('棋谱文件过大');
+  let data;
+  try { data = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { throw new Error('棋谱不是有效的 JSON 文件'); }
+  if (data?.format !== 'xiangqi-record' || data.version !== 1 || !Array.isArray(data.moves) ||
+    data.moves.length > 4096 || !['red','black'].includes(data.turn) || !Number.isInteger(data.cursor) ||
+    data.cursor < 0 || data.cursor > data.moves.length) throw new Error('棋谱格式或步数无效');
+  const first = data.initialTurn ?? data.moves[0]?.[0] ?? data.turn;
+  if (first !== 'red' && first !== 'black') throw Error('先行方无效');
+  let restored = initialGame(settings, first);
+  if (data.setup !== undefined) {
+    restored.pieces = decodeSetup(data.setup);
+    validateSetup(restored.pieces, first);
+  }
+  for (const [i, entry] of data.moves.entries()) {
+    const error = () => new Error(`第 ${i + 1} 手无效`);
+    if (!Array.isArray(entry) || entry.length !== 5) throw error();
+    const [side, x, y, tx, ty] = entry;
+    if ((side !== 'red' && side !== 'black') || ![x,y,tx,ty].every(Number.isInteger) ||
+      x < 0 || x > 8 || tx < 0 || tx > 8 || y < 0 || y > 9 || ty < 0 || ty > 9) throw error();
+    const board = encode(restored.pieces);
+    const bans = repetitionBans(restored.history, restored.pieces, board, side);
+    if (!restored.pieces.some(p => p.color === side && p.kind === 'king') ||
+      !board[y][x] || (board[y][x] < 8) !== (side === 'red') ||
+      bans.has(moveKey(x,y,tx,ty)) || !canMove(board.slice().reverse(),9-y,x,9-ty,tx)) throw error();
+    restored = move({ ...restored, turn: side }, { col:x, row:y }, { col:tx, row:ty });
+  }
+  return { restored: { ...restored, turn: data.turn as PieceColor }, cursor: data.cursor as number };
+}
+
 export function useGame(externallyPaused: boolean) {
-  const [line, setGame] = useState(() => initialGame({ red: 'human', black: 'ai', hints: false, candidatePanel: false, predictionArrow: false, moveTimeMs: 5000, cppThreads: 'auto' }, 'red'));
+  const [line, setGame] = useState(() => initialGame({ red: 'human', black: 'ai', hints: false, candidatePanel: false, predictionArrow: false, music: false, soundEffects: true, moveTimeMs: 5000, cppThreads: 'auto' }, 'red'));
+  const [ready, setReady] = useState(false);
+  const [storageError, setStorageError] = useState('');
   useEffect(() => {
-    let mounted=true;
-    AsyncStorage.getItem('xiangqi.candidate-panel').then(value=>{
-      if(mounted && value==='on') setGame(g=>({...g,settings:{...g.settings,candidatePanel:true}}));
-    }).catch(()=>{});
-    AsyncStorage.getItem('xiangqi.prediction-arrow').then(value=>{
-      if(mounted && value==='on') setGame(g=>({...g,settings:{...g.settings,predictionArrow:true}}));
-    }).catch(()=>{});
-    return ()=>{mounted=false;};
+    let active = true;
+    async function restore() {
+      const keys = ['xiangqi.session.v1','xiangqi.preferences','xiangqi.music','xiangqi.soundEffects','xiangqi.candidate-panel','xiangqi.prediction-arrow'];
+      const [raw,prefs,music,sounds,panel,arrow] = await Promise.all(keys.map(key=>AsyncStorage.getItem(key)));
+      const session = raw ? JSON.parse(raw) : null;
+      const preferences = prefs ? JSON.parse(prefs) : {};
+      const base = { red:'human', black:'ai', hints:false, candidatePanel:panel==='on', predictionArrow:arrow==='on',
+        music:music==='on', soundEffects:sounds!=='off', moveTimeMs:5000, cppThreads:'auto', ...preferences };
+      const restored = session ? readGameRecord(session.body,{...base,...session.settings}).restored : initialGame(base,'red');
+      if (active) setGame(session ? {...restored,id:session.id,started:session.started,updated:session.updated,created:session.created,archived:session.archived,resigned:session.resigned,sound:undefined} : restored);
+    }
+    restore().catch(()=>{if(active)setStorageError('读取上次对局失败');}).finally(()=>{if(active)setReady(true);});
+    return ()=>{active=false;};
   },[]);
+  const body = useMemo(()=>serializeRecord(line,null),[line.history,line.pieces,line.turn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{
+    if(!ready) return;
+    const value = JSON.stringify({body,id:line.id,started:line.started,updated:line.updated,created:line.created,archived:line.archived,resigned:line.resigned,settings:line.settings});
+    AsyncStorage.setItem('xiangqi.session.v1',value).catch(()=>setStorageError('自动保存失败'));
+  },[ready,body,line.id,line.started,line.updated,line.created,line.archived,line.resigned,line.settings]);
+  useEffect(()=>{
+    if(ready) void AsyncStorage.setItem('xiangqi.preferences',JSON.stringify(line.settings)).catch(()=>setStorageError('设置保存失败'));
+  },[ready,line.settings]);
   const [cursor, setCursor] = useState<number | null>(null);
   const game = useMemo(() => {
     const step = cursor === null ? undefined : line.history[cursor];
-    return step && cursor !== null ? { ...line, pieces: step.pieces, turn: step.turn,
+    return step && cursor !== null ? { ...line, resigned:undefined, pieces: step.pieces, turn: step.turn,
       history: line.history.slice(0, cursor), selected: null } : line;
   }, [line, cursor]);
   const [background, setBackground] = useState(false);
@@ -117,7 +189,7 @@ export function useGame(externallyPaused: boolean) {
     sync(AppState.currentState ?? null);
     return () => subscription.remove();
   }, []);
-  const paused = externallyPaused || cursor !== null || background;
+  const paused = !ready || externallyPaused || cursor !== null || background;
   const { pieces, selected, turn } = game;
   const board = useMemo(() => encode(pieces), [pieces]);
   const rules = useMemo(() => board.slice().reverse(), [board]);
@@ -128,11 +200,12 @@ export function useGame(externallyPaused: boolean) {
   const legalMove = useMemo(() => findMove(pieces, rules, turn, bans), [pieces, rules, turn, bans]);
 
   const draw = useMemo(() => legalMove && drawReason(board, turn, game.history), [legalMove, board, turn, game.history]);
-  const firstMove = draw ? null : legalMove;
+  const firstMove = game.resigned || draw ? null : legalMove;
   const computer = game.settings[turn] === 'ai';
-  const showHints = game.settings.hints && !computer && !!firstMove;
+  const [hintBoard,setHintBoard] = useState<number[][] | null>(null);
+  const showHints = (game.settings.hints || hintBoard===board) && !computer && !!firstMove;
   const [analysis, setAnalysis] = useState<{
-    board: number[][]; turn: PieceColor; moves: { name: string; score: number; depth: number }[];
+    board: number[][]; turn: PieceColor; moves: { name: string; score: number; depth: number; from:GridPoint; to:GridPoint }[];
   } | null>(null);
   useEffect(() => {
     if (paused || !firstMove || !(game.settings.candidatePanel || showHints)) return;
@@ -154,7 +227,7 @@ export function useGame(externallyPaused: boolean) {
     if (paused || !firstMove || (!computer && !game.settings.predictionArrow)) return;
     let active = true;
     const started = performance.now();
-    const budget = computer && game.settings.moveTimeMs === 60000 ? 60000 : 5000;
+    const budget = computer ? game.settings.moveTimeMs : 5000;
     const deepSearch = budget === 60000;
     const deadline = Date.now() + budget + 250;
     const controller = new AbortController();
@@ -208,7 +281,7 @@ export function useGame(externallyPaused: boolean) {
             evaluation = { score: best.score, depth: best.depth };
           }
         }
-        if (cpp && !evaluation) throw Error('C++ 返回的着法未通过棋规校验');
+        if (timing.path === 'cpp' && !evaluation) throw Error('C++ 返回的着法未通过棋规校验');
         publish(reply, evaluation, timing, evaluation ? (timing.graph ? 'graph' : best.book ? 'book' : best.depth ? 'search' : 'static') : 'backup');
       } catch (error) {
         if (active && !cpp && computer) publish(firstMove);
@@ -232,69 +305,58 @@ export function useGame(externallyPaused: boolean) {
     return () => clearTimeout(timer);
   }, [board, computer, firstMove, forecast, game, paused, turn]);
 
+  const [invalidMove,setInvalidMove]=useState<{board:number[][]}|null>(null);
+  useEffect(()=>{
+    if(!invalidMove)return;
+    const timer=setTimeout(()=>setInvalidMove(null),1400);
+    return ()=>clearTimeout(timer);
+  },[invalidMove]);
   function press(at: GridPoint) {
     if (paused || computer || !firstMove) return;
     const own = pieces.some(p => p.color === turn && same(p.at, at));
+    if(selected && !own && !legalTargets.some(p=>same(p,at))) setInvalidMove({board});
+    else setInvalidMove(null);
     setGame(current => {
       if (current !== game) return current;
       if (own) return { ...game, selected: selected && same(selected, at) ? null : at };
       if (selected && legalTargets.some(p => same(p, at))) return move(game, selected, at);
+      if (selected && inCheck && game.settings.soundEffects) {
+        const fromRow = 9 - selected.row;
+        const toRow = 9 - at.row;
+        if (basicCanMove(rules, fromRow, selected.col, toRow, at.col) &&
+            !canMove(rules, fromRow, selected.col, toRow, at.col)) {
+          return { ...current, sound: { kind: 'mustRespond' } };
+        }
+      }
       return game;
     });
   }
 
+  function flipBoard() {
+    setGame(current => ({ ...current, settings: { ...current.settings, flipped: !current.settings.flipped } }));
+  }
   function apply(settings: Settings, side: PieceColor, fresh: boolean) {
+    for (const key of ['music', 'soundEffects'] as const) {
+      if (settings[key] !== line.settings[key])
+        void AsyncStorage.setItem('xiangqi.' + key, settings[key] ? 'on' : 'off').catch(() => {});
+    }
     if(settings.predictionArrow!==line.settings.predictionArrow)
       void AsyncStorage.setItem('xiangqi.prediction-arrow',settings.predictionArrow?'on':'off').catch(()=>{});
     if(settings.candidatePanel!==line.settings.candidatePanel)
       void AsyncStorage.setItem('xiangqi.candidate-panel',settings.candidatePanel?'on':'off').catch(()=>{});
     setCursor(null);
-    setGame(current => fresh ? { ...initialGame(settings, side), samples: current.samples } :
+    setGame(current => fresh ? { ...initialGame(settings, side), created:true, samples: current.samples } :
       { ...current, selected: null, turn: side, settings });
   }
 
-  function exportRecord() {
-    const origin = line.history[0] ?? line;
-    const setup = origin.pieces === INITIAL_PIECES ? undefined :
-      encode(origin.pieces).map(row=>row.map(n=>n.toString(16)).join('')).join('/');
-    return JSON.stringify({ setup, initialTurn: origin.turn, format: 'xiangqi-record', version: 1, cursor: cursor ?? line.history.length,
-      turn: line.turn, moves: line.history.map(({ turn, move: { from, to } }) =>
-        [turn, from.col, from.row, to.col, to.row]) });
-  }
-
+  function exportRecord() { return serializeRecord(line, cursor); }
   function importRecord(text: string) {
-    if (text.length > 512000) throw new Error('棋谱文件过大');
-    let data;
-    try { data = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { throw new Error('棋谱不是有效的 JSON 文件'); }
-    if (data?.format !== 'xiangqi-record' || data.version !== 1 || !Array.isArray(data.moves) ||
-      data.moves.length > 4096 || !['red','black'].includes(data.turn) || !Number.isInteger(data.cursor) ||
-      data.cursor < 0 || data.cursor > data.moves.length) throw new Error('棋谱格式或步数无效');
-    const first = data.initialTurn ?? data.moves[0]?.[0] ?? data.turn;
-    if (first !== 'red' && first !== 'black') throw Error('先行方无效');
-    let restored = initialGame(line.settings, first);
-    if (data.setup !== undefined) {
-      restored.pieces = decodeSetup(data.setup);
-      validateSetup(restored.pieces, first);
-    }
-    for (const [i, entry] of data.moves.entries()) {
-      const error = () => new Error(`第 ${i + 1} 手无效`);
-      if (!Array.isArray(entry) || entry.length !== 5) throw error();
-      const [side, x, y, tx, ty] = entry;
-      if ((side !== 'red' && side !== 'black') || ![x,y,tx,ty].every(Number.isInteger) ||
-        x < 0 || x > 8 || tx < 0 || tx > 8 || y < 0 || y > 9 || ty < 0 || ty > 9) throw error();
-      const board = encode(restored.pieces);
-      const bans = repetitionBans(restored.history, restored.pieces, board, side);
-      if (!restored.pieces.some(p => p.color === side && p.kind === 'king') ||
-        !board[y][x] || (board[y][x] < 8) !== (side === 'red') ||
-        bans.has(moveKey(x,y,tx,ty)) || !canMove(board.slice().reverse(),9-y,x,9-ty,tx)) throw error();
-      restored = move({ ...restored, turn: side }, { col:x, row:y }, { col:tx, row:ty });
-    }
-    setGame({ ...restored, turn: data.turn });
-    setCursor(data.cursor);
+    const { restored, cursor } = readGameRecord(text, line.settings);
+    setGame({ ...restored, sound: undefined });
+    setCursor(cursor);
   }
-
   function continueHere() {
-    setGame({ ...game, selected: null });
+    setGame({ ...game, ...(cursor!==null && cursor<line.history.length ? {id:initialGame(game.settings,game.turn).id,archived:false} : {}), resigned: cursor !== null && cursor < line.history.length ? undefined : game.resigned, selected: null });
     setCursor(null);
   }
 
@@ -316,7 +378,8 @@ export function useGame(externallyPaused: boolean) {
     if (bans.size && findMove(pieces, rules, turn, new Map())) return null;
     return inCheck ? '绝杀' as const : '困毙' as const;
   }, [draw, legalMove, inCheck, pieces, turn, bans, rules]);
-  const status = draw ? '和棋 · ' + ({threefold:'三次重复局面','60 non-capture plies':'连续60手未吃子','no attacking material':'双方均无攻击子力'}[draw]) : !firstMove ? (turn === 'red' ? '黑方胜' : '红方胜') + (checkNotice ? ' · ' + side + '被' + checkNotice : '')
+  useGameAudio(line.settings.music, line.settings.soundEffects, line.sound, cursor === null && checkNotice === '绝杀');
+  const status = game.resigned ? (game.resigned==='red'?'黑方胜 · 红方认输':'红方胜 · 黑方认输') : draw ? '和棋 · ' + ({threefold:'三次重复局面','60 non-capture plies':'连续60手未吃子','no attacking material':'双方均无攻击子力'}[draw]) : !firstMove ? (turn === 'red' ? '黑方胜' : '红方胜') + (checkNotice ? ' · ' + side + '被' + checkNotice : '')
     : computer ? side + '思考中…' : inCheck ? side + '被将军，请应将' : side + '走棋';
   const candidates = analysis?.board === board && analysis.turn === turn ? analysis.moves : [];
   const previous = game.history[undoIndex(game)];
@@ -332,17 +395,18 @@ export function useGame(externallyPaused: boolean) {
       throw Error(isCheck(rules, side === 'red') ? '先行方已被绝杀，请调整局面' : '先行方已被困毙，请调整局面');
     }
     setCursor(null);
-    setGame({...initialGame(line.settings, side), pieces});
+    setGame({...initialGame(line.settings, side), created:true, pieces});
   }
-  return { state, checkNotice, startSetup, press, exportRecord, importRecord, continueHere, cursor, setCursor,
+  return { archived:line.archived, markArchived:(id:string)=>setGame(g=>g.id===id?{...g,archived:true}:g), hasSession:Boolean(line.created || line.history.length), ready, storageError, body, started:line.started, updated:line.updated, resign:(side:PieceColor)=>setGame(g=>({...g,resigned:side,updated:Date.now()})), id: line.id, state, checkNotice, startSetup, press, exportRecord, importRecord, continueHere, cursor, setCursor,
     engineError: computer && !paused && failure?.board === board && failure.turn === turn ? failure.message : null,
     retry: () => { setFailure(null); setAttempt(n => n+1); },
     length: line.history.length, notation, lastName: notation[game.history.length - 1]?.name,
-    status: bans.size ? status + ' · ' + [...new Set(bans.values())].join('/') + '须变着' : status, apply, undo,
+    status: invalidMove?.board===board && firstMove ? (inCheck?'请先应将':'不符合走棋规则') :
+      bans.size ? status + ' · ' + [...new Set(bans.values())].join('/') + '须变着' : status, apply, undo, flipBoard,
     liveEvaluation: computer && !paused && progress?.board === board && progress.turn === turn ? progress.evaluation : null,
     lastAI: game.history.slice().reverse().find(step => step.computer)?.aiReport,
     samples: game.samples, candidates, finished: !firstMove,
-    prediction: game.settings.predictionArrow && !paused && firstMove && forecast?.board === board && forecast.turn === turn ? forecast : null,
+    prediction: hintBoard===board && candidates.length && !paused ? candidates[0] : game.settings.predictionArrow && !paused && firstMove && forecast?.board === board && forecast.turn === turn ? forecast : null,
     undoReturnsToAI: !!previous && game.settings[previous.turn] === 'ai',
-    canUndo: game.history.length > 0, settings: game.settings, turn, showHints };
+    requestHint:()=>setHintBoard(board), canUndo: !game.resigned && !!previous, settings: game.settings, turn, showHints };
 }

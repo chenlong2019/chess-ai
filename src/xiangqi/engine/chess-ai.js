@@ -1867,7 +1867,8 @@ export function rankMoves(position, redTurn, timeLimit = 200, banned = []) {
         const others = entries.filter(entry => !leaderSet.has(entry))
         entries.splice(0, entries.length, ...leaders, ...others)
     }
-    return entries.map(({ name, score, depth }) => ({ name, score, depth }))
+    return entries.map(({ name, score, depth, move }) => ({ name, score, depth,
+        from: { col: move.fx, row: move.fy }, to: { col: move.tx, row: move.ty } }))
 }
 
 export function positionScore(position, redTurn) {

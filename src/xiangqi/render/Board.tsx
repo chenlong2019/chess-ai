@@ -8,6 +8,8 @@ import { RiverLabels } from './RiverLabels';
 import { PieceLayer } from './PieceLayer';
 
 interface Props {
+  flipped?: boolean;
+  showTargets?: boolean;
   maxWidth?: number;
   prediction?: {from:GridPoint;to:GridPoint;name:string}|null;
   exactHit?: boolean;
@@ -16,6 +18,8 @@ interface Props {
   /** 点击交叉点回调：本阶段只提供输入通道，不含任何规则判断 */
   onPressPoint?: (point: GridPoint) => void;
 }
+
+function rotate(p: GridPoint) { return {col:8-p.col,row:9-p.row}; }
 
 function PredictionArrow({from,to,cell,name}:{from:{x:number;y:number};to:{x:number;y:number};cell:number;name:string}) {
   const dx=to.x-from.x, dy=to.y-from.y;
@@ -36,7 +40,13 @@ function PredictionArrow({from,to,cell,name}:{from:{x:number;y:number};to:{x:num
 }
 
 /** 棋盘对外唯一入口：负责尺寸计算与三层组合（Canvas / 文字 / 输入） */
-export function Board({ state = INITIAL_BOARD_STATE, onPressPoint, prediction, exactHit = false, maxWidth = 560 }: Props) {
+export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, prediction, flipped=false, showTargets=true, exactHit = false, maxWidth = 560 }: Props) {
+  const state=useMemo(()=>flipped ? {...original,
+    pieces:original.pieces.map(p=>({...p,at:rotate(p.at)})),
+    selected:original.selected && rotate(original.selected),
+    legalTargets:original.legalTargets.map(rotate),
+    lastMove:original.lastMove && {from:rotate(original.lastMove.from),to:rotate(original.lastMove.to)}
+  } : original,[original,flipped]);
   const { width: screenWidth } = useWindowDimensions();
   const availableWidth = Math.min(screenWidth - 32, maxWidth);
   const metrics = useMemo(() => createBoardMetrics(availableWidth), [availableWidth]);
@@ -47,10 +57,10 @@ export function Board({ state = INITIAL_BOARD_STATE, onPressPoint, prediction, e
 
   return (
     <View style={[styles.container, { width: metrics.width, height: metrics.height }]}>
-      <BoardCanvas metrics={metrics} state={state} />
+      <BoardCanvas metrics={metrics} state={showTargets ? state : {...state,legalTargets:[]}} />
       <RiverLabels metrics={metrics} />
-      <PieceLayer metrics={metrics} state={state} />
-      {prediction && <PredictionArrow from={metrics.point(prediction.from)} to={metrics.point(prediction.to)}
+      <PieceLayer key={flipped?'black-bottom':'red-bottom'} metrics={metrics} state={state} />
+      {prediction && <PredictionArrow from={metrics.point(flipped?rotate(prediction.from):prediction.from)} to={metrics.point(flipped?rotate(prediction.to):prediction.to)}
         cell={metrics.cell} name={prediction.name}/>}
       {onPressPoint ? (
         <Pressable
@@ -67,7 +77,7 @@ export function Board({ state = INITIAL_BOARD_STATE, onPressPoint, prediction, e
               }
             }
             const hit = pixelToPoint(metrics, locationX, locationY, exactHit ? [] : actionable);
-            if (hit) onPressPoint(hit);
+            if (hit) onPressPoint(flipped?rotate(hit):hit);
           }}
         />
       ) : null}

@@ -72,7 +72,7 @@ function isKingFaceToFace(board) {
 /**
  * 基础棋子行走规则（红上黑下翻转棋盘）
  */
-function basicCanMove(board, fromRow, fromCol, toRow, toCol) {
+export function basicCanMove(board, fromRow, fromCol, toRow, toCol) {
     if (
         fromRow < 0 || fromRow > 9 || fromCol < 0 || fromCol > 8 ||
         toRow < 0 || toRow > 9 || toCol < 0 || toCol > 8
