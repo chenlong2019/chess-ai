@@ -312,7 +312,7 @@ export function HomeScreen() {
           <AppIcon name="chevron" size={14} color="#34356F"/>
         </View>
       </View>
-      <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={entryStyles.heroArt}>
+      <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
         <View style={entryStyles.orbit}/>
         <Image accessible={false} resizeMode="contain" source={require('./assets/xiangqi/black-rook.png')} style={entryStyles.backPiece}/>
         <Image accessible={false} resizeMode="contain" source={require('./assets/xiangqi/red-horse.png')} style={entryStyles.frontPiece}/>
@@ -368,7 +368,6 @@ const entryStyles = StyleSheet.create({
   heroDetail: {color:'#EEEEFF', fontSize:15},
   heroAction: {flexDirection:'row', alignItems:'center', gap:6, marginTop:12, paddingHorizontal:13, minHeight:31, borderRadius:16, backgroundColor:'#FFFFFF'},
   heroActionText: {fontSize:14, fontWeight:'600', color:'#34356F'},
-  heroArt: {position:'absolute', right:0, bottom:0, width:'40%', maxWidth:240, height:'100%', overflow:'hidden'},
   orbit: {position:'absolute', right:-28, bottom:-59, width:214, height:214, borderRadius:107, borderColor:'rgba(255,255,255,0.16)',borderWidth:1},
   backPiece: {position:'absolute',width:87,height:87,right:1,top:6,transform:[{rotate:'12deg'}]},
   frontPiece: {position:'absolute',width:119,height:119,right:33,bottom:0,transform:[{rotate:'-11deg'}]},
@@ -657,13 +656,15 @@ export default function App() {
           {game.finished && <View style={styles.actions}><SaveRecordButton key={game.id}/>
             <Button label="复盘本局" onPress={reviewFromStart}/></View>}
           {game.engineError && <Button label="重试 C++ 行棋" onPress={game.retry} />}
-          {game.liveEvaluation ? <Text>AI 搜索中　评分 {formatScore(game.liveEvaluation.score, game.turn)}　深度 {game.liveEvaluation.depth} 层</Text>
-            : game.lastAI && <Text>{game.lastAI.sample.timing?.path === 'cpp' ? 'C++' : 'AI'} 上一步　{game.lastAI.name}　{game.lastAI.evaluation
-              ? `评分 ${formatScore(game.lastAI.evaluation.score, game.lastAI.turn)}　${game.lastAI.sample.timing?.graph ? (game.lastAI.sample.timing.graph.distance === null ? '残局图和棋' : '距终局 ' + game.lastAI.sample.timing.graph.distance + ' 手') : '深度 ' + game.lastAI.evaluation.depth + ' 层'}`
-              : game.lastAI.sample.source === 'forced' ? '唯一合法着' : '备用着法 · 暂无评分'}</Text>}
           {hold && <Button label="继续对局" onPress={()=>setHold(false)}/>}
           {game.engineError && <Text>{game.engineError}</Text>}
-          {game.settings.candidatePanel && <MoveAnalysis moves={game.candidates} turn={game.turn} finished={game.finished} />}
+          {game.settings.candidatePanel && <>
+            {game.liveEvaluation ? <Text>AI 搜索中　评分 {formatScore(game.liveEvaluation.score, game.turn)}　深度 {game.liveEvaluation.depth} 层</Text>
+              : game.lastAI && <Text>{game.lastAI.sample.timing?.path === 'cpp' ? 'C++' : 'AI'} 上一步　{game.lastAI.name}　{game.lastAI.evaluation
+                ? `评分 ${formatScore(game.lastAI.evaluation.score, game.lastAI.turn)}　${game.lastAI.sample.timing?.graph ? (game.lastAI.sample.timing.graph.distance === null ? '残局图和棋' : '距终局 ' + game.lastAI.sample.timing.graph.distance + ' 手') : '深度 ' + game.lastAI.evaluation.depth + ' 层'}`
+                : game.lastAI.sample.source === 'forced' ? '唯一合法着' : '备用着法 · 暂无评分'}</Text>}
+            <MoveAnalysis moves={game.candidates} turn={game.turn} finished={game.finished} />
+          </>}
           {game.showHints && <View>
             <Text style={styles.label}>走法提示</Text>
             <Text>{game.candidates[0]?.name ?? '正在分析…'}</Text>
