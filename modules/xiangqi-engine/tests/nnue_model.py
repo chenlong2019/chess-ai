@@ -69,7 +69,7 @@ def main(model):
         assert set(allowed) <= set(legal)
         bans = [arg for move in legal if move not in allowed for arg in ("--ban", move)]
         for threads in (1, 2):
-            result = run("search", parent, turn, 1, 5000, threads, "--nnue", model, *bans).split()
+            result = run("search", parent, turn, 1, 5000, threads, "--no-root-graph", "--nnue", model, *bans).split()
             assert result[:6] == ["bestmove", allowed[child_scores.index(max(child_scores))], "score", str(max(child_scores)), "depth", "1"]
             assert result[-2:] == ["threads", str(threads)]
 
@@ -87,6 +87,21 @@ def main(model):
         output_bias = 2**31 - 1 if sign == 1 else -(2**31)
         model.write_bytes(HEADER + zeros + ROW.pack(*([127] * 128)) + ROW.pack(*([extreme] * 128)) + struct.pack("<i", output_bias))
         assert int(run("eval", "start", "red", "--nnue", model)) == sign * 4000
+
+    # A quiet move with an extra rook isolates the material compensation rule.
+    # Check both colors, the allowance, and a correction in favor of the extra rook.
+    for parent, turn, move, sign in [(red_parent, "red", "1716", 1), (black_parent, "black", "1213", -1)]:
+        other = "black" if turn == "red" else "red"
+        child = move_board(parent, move)
+        base = int(run("nnue-features", stdin=f"{child} {other}\n").split()[0])
+        assert sign * base >= 600
+        bans = [arg for m in run("legal", parent, turn).split() if m != move for arg in ("--ban", m)]
+        for residual, effective in [(-800, -500), (-200, -200), (800, 800)]:
+            bias = sign * residual * 64
+            model.write_bytes(HEADER + bytes(1263 * ROW.size) + struct.pack("<i", bias))
+            assert int(run("eval", child, other, "--nnue", model)) == base + sign * residual
+            result = run("search", parent, turn, 1, 5000, 1, "--no-root-graph", "--nnue", model, *bans).split()
+            assert result[:4] == ["bestmove", move, "score", str(sign * base + effective)]
 
 
 if __name__ == "__main__":

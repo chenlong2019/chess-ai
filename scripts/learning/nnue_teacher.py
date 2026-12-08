@@ -134,7 +134,11 @@ def until(proc, prefix):
 def label(proc, row, budget):
     send(proc, "ucinewgame\nisready")
     list(until(proc, "readyok"))
-    send(proc, "position fen " + fen(row["board"], row["turn"]))
+    return evaluate_history(proc, "position fen " + fen(row["board"], row["turn"]), row["turn"], budget)
+
+
+def evaluate_history(proc, position_command, turn, budget):
+    send(proc, position_command)
     send(proc, f"go nodes {budget}")
     exact = None
     mate = False
@@ -160,7 +164,7 @@ def label(proc, row, budget):
     if not exact:
         return {"skip": "noExactIteration"}
     _, cp, depth, count = exact
-    return {"teacherCpRed": cp if row["turn"] == "red" else -cp, "depth": depth, "nodes": count}
+    return {"teacherCpRed": cp if turn == "red" else -cp, "depth": depth, "nodes": count}
 
 
 def label_block(teacher, rows, budget, path):
@@ -197,36 +201,43 @@ def run(teacher, batches, output, nodes, workers):
     with league_lock(work):
         frozen = snapshot(batches, teacher, nodes, work)
         rows, visits = collect(frozen)
-        blocks = [(rows[i:i+BLOCK], work / f"block-{i//BLOCK:05d}.json") for i in range(0, len(rows), BLOCK)]
-        if not blocks:
-            raise ValueError("No positions passed the rule filters")
-        print(f"{len(frozen['files'])} games, {len(rows)} distinct eligible boards, {len(blocks)} teacher blocks", flush=True)
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            jobs = [pool.submit(label_block, teacher, part, nodes, path) for part, path in blocks if not path.exists()]
-            for i, job in enumerate(as_completed(jobs), 1):
-                job.result()
-                if i % 10 == 0 or i == len(jobs):
-                    print(f"Teacher blocks {len(blocks)-len(jobs)+i}/{len(blocks)}", flush=True)
-        skipped, depths = Counter(), []
-        temp = output.with_suffix(".jsonl.tmp")
-        with temp.open("w", encoding="utf-8", newline="\n") as stream:
-            for part, path in blocks:
-                cache = read_json(path)
-                for row, stats in zip(part, cache["labels"], strict=True):
-                    if "skip" in stats:
-                        skipped[stats["skip"]] += 1
-                    else:
-                        depths.append(stats["depth"])
-                        stream.write(json.dumps({**row, **stats}, ensure_ascii=False) + "\n")
-        if not depths:
-            raise ValueError("Teacher returned no trainable scores")
-        temp.replace(output)
-        report = {**frozen["config"], "teacher": cache["teacher"], "sourceGames": len(frozen["files"]),
-                  "visits": dict(visits), "eligibleUnique": len(rows), "skipped": dict(skipped),
-                  "labeled": len(depths), "depthMinMedianMax": [min(depths), statistics.median(depths), max(depths)],
-                  "datasetSha256": sha(output)}
-        save(output.with_suffix(".metadata.json"), report)
-        print(json.dumps(report, ensure_ascii=False))
+        label_rows(teacher, output, nodes, workers, frozen, rows, visits)
+
+
+def label_rows(teacher, output, nodes, workers, frozen, rows, visits, extra=None):
+    work = output.with_suffix(".teacher")
+    blocks = [(rows[i:i+BLOCK], work / f"block-{i//BLOCK:05d}.json") for i in range(0, len(rows), BLOCK)]
+    if not blocks:
+        raise ValueError("No positions passed the rule filters")
+    print(f"{len(frozen['files'])} games, {len(rows)} distinct eligible boards, {len(blocks)} teacher blocks", flush=True)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        jobs = [pool.submit(label_block, teacher, part, nodes, path) for part, path in blocks if not path.exists()]
+        for i, job in enumerate(as_completed(jobs), 1):
+            job.result()
+            if i % 10 == 0 or i == len(jobs):
+                print(f"Teacher blocks {len(blocks)-len(jobs)+i}/{len(blocks)}", flush=True)
+    skipped, depths = Counter(), []
+    temp = output.with_suffix(".jsonl.tmp")
+    with temp.open("w", encoding="utf-8", newline="\n") as stream:
+        for part, path in blocks:
+            cache = read_json(path)
+            for row, stats in zip(part, cache["labels"], strict=True):
+                if "skip" in stats:
+                    skipped[stats["skip"]] += 1
+                else:
+                    depths.append(stats["depth"])
+                    stream.write(json.dumps({**row, **stats}, ensure_ascii=False) + "\n")
+    if not depths:
+        raise ValueError("Teacher returned no trainable scores")
+    temp.replace(output)
+    report = {**frozen["config"], "teacher": cache["teacher"], "sourceGames": len(frozen["files"]),
+              "visits": dict(visits), "eligibleUnique": len(rows), "skipped": dict(skipped),
+              "labeled": len(depths), "depthMinMedianMax": [min(depths), statistics.median(depths), max(depths)],
+              "datasetSha256": sha(output)}
+    if extra:
+        report.update(extra)
+    save(output.with_suffix(".metadata.json"), report)
+    print(json.dumps(report, ensure_ascii=False))
 
 
 if __name__ == "__main__":

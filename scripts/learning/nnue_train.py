@@ -32,7 +32,11 @@ def symmetries(board, turn):
             (mirror[::-1].translate(OTHER_COLOUR), opposite, -1))
 
 
-def split_labels(path, seed):
+def class_key(board, turn):
+    return min((b, t) for b, t, _ in symmetries(board, turn))
+
+
+def partition_labels(path, seed, holdout=None, challenge=(), exclude_train=(), exclude_challenge=(), exclude_valid=()):
     # Keep one original observation per symmetry class. Track *all* source
     # groups before splitting, even when the teacher file already deduplicated.
     classes = {}
@@ -50,28 +54,39 @@ def split_labels(path, seed):
                     or not all(isinstance(g, str) and g for g in sources)):
                 raise ValueError(f"Invalid NNUE sample on line {i}")
             count += 1
-            key = min((b, t) for b, t, _ in symmetries(board, turn))
+            key = class_key(board, turn)
             _, seen = classes.setdefault(key, ((board, turn, cp), set()))
             seen.update(sources)
             groups.update(sources)
-    holdout = validation_split(groups, seed)
-    train, valid = [], []
+    challenge = set(challenge)
+    holdout = set(holdout) if holdout is not None else validation_split(groups - challenge, seed)
+    if challenge & holdout or not (challenge | holdout) <= groups:
+        raise ValueError("Validation/challenge groups overlap or are missing from the labels")
+    train, valid, test = [], [], []
     mixed = 0
     for key in sorted(classes):
         row, sources = classes[key]
-        if sources <= holdout:
+        if sources <= challenge and key not in exclude_challenge:
+            test.append(row)
+        elif sources <= holdout and key not in exclude_valid:
             valid.append(row)
-        elif sources.isdisjoint(holdout):
+        elif sources.isdisjoint(holdout | challenge) and key not in exclude_train:
             train.append(row)
         else:
             mixed += 1
-    if not train or not valid:
+    if not train or not valid or (challenge and not test):
         raise ValueError("Source split has no independent training or validation positions")
-    return train, valid, {
+    return train, valid, test, {
         "input_rows": count, "symmetry_classes": len(classes), "cross_split_classes_removed": mixed,
-        "train_groups": sorted(groups - holdout), "validation_groups": sorted(holdout),
+        "train_groups": sorted(groups - holdout - challenge), "validation_groups": sorted(holdout),
+        "challenge_groups": sorted(challenge), "challenge_positions": len(test),
         "train_positions": len(train), "validation_positions": len(valid)
     }
+
+
+def split_labels(path, seed):
+    train, valid, _, split = partition_labels(path, seed)
+    return train, valid, split
 
 
 def engine_scores(exe, rows, network=None):
@@ -108,6 +123,14 @@ def inputs(rows, device):
     return torch.from_numpy(ids).to(device)
 
 
+def quantized(tensor, scale, dtype):
+    values = np.rint(tensor.detach().cpu().numpy().astype(np.float64) * scale)
+    bounds = np.iinfo(dtype)
+    if not np.isfinite(values).all() or (values < bounds.min).any() or (values > bounds.max).any():
+        raise ValueError("Model coefficient outside representable range")
+    return values.astype(dtype)
+
+
 class Evaluator(nn.Module):
     def __init__(self):
         super().__init__()
@@ -125,13 +148,6 @@ class Evaluator(nn.Module):
         return self.output(accum.clamp(0, 1)).flatten().clamp(-RESIDUAL_LIMIT/CP_SCALE, RESIDUAL_LIMIT/CP_SCALE)
 
     def quantize(self):
-        def quantized(tensor, scale, dtype):
-            values = np.rint(tensor.detach().cpu().numpy().astype(np.float64) * scale)
-            bounds = np.iinfo(dtype)
-            if not np.isfinite(values).all() or (values < bounds.min).any() or (values > bounds.max).any():
-                raise ValueError("Model coefficient outside representable range")
-            return values.astype(dtype)
-
         return (quantized(self.pieces.weight[:FEATURES], ACTIVATION, "<i2"),
                 quantized(self.hidden_bias, ACTIVATION, "<i2"),
                 quantized(self.output.weight.flatten(), CP_SCALE*DIVISOR/ACTIVATION, "<i2"),
@@ -140,6 +156,24 @@ class Evaluator(nn.Module):
 
 def pack_model(weights):
     return struct.pack("<8sIII", b"XQNNUE1\0", FEATURES, WIDTH, DIVISOR) + b"".join(w.tobytes() for w in weights)
+
+
+def initialize_from_export(model, path):
+    blob = path.read_bytes()
+    header = struct.pack("<8sIII", b"XQNNUE1\0", FEATURES, WIDTH, DIVISOR)
+    expected = len(header) + 2 * WIDTH * (FEATURES + 2) + 4
+    if not blob.startswith(header) or len(blob) != expected:
+        raise ValueError("Invalid XQNNUE1 model for warm start")
+    words = np.frombuffer(blob, dtype="<i2", offset=len(header), count=(FEATURES + 2) * WIDTH)
+    inp, bias, out = np.split(words.astype(np.float32), [FEATURES * WIDTH, (FEATURES + 1)*WIDTH])
+    out_bias = struct.unpack_from("<i", blob, len(blob)-4)[0]
+    with torch.no_grad():
+        model.pieces.weight[:FEATURES].copy_(torch.from_numpy(inp.reshape(FEATURES,WIDTH) / ACTIVATION))
+        model.hidden_bias.copy_(torch.from_numpy(bias / ACTIVATION))
+        model.output.weight.copy_(torch.from_numpy(out * (ACTIVATION / (CP_SCALE * DIVISOR))))
+        model.output.bias.fill_(out_bias / (CP_SCALE * DIVISOR))
+    if pack_model(model.quantize()) != blob:
+        raise ValueError("Warm-start coefficients failed an exact integer round trip")
 
 
 def integer_scores(weights, rows, base):
@@ -157,6 +191,40 @@ def integer_scores(weights, rows, base):
 def metrics(prediction, target):
     error = np.asarray(prediction, dtype=np.float64) - target
     return {"mae_cp": float(np.abs(error).mean()), "rmse_cp": float(np.sqrt(np.square(error).mean()))}
+
+
+def symmetry_errors(rows, engine, network):
+    views = [view for b,t,_ in rows for view in symmetries(b,t)]
+    values = engine_scores(engine, views, network)[:,2].reshape(-1,4) * np.array([1,1,-1,-1])
+    difference = np.abs(values[:,1:] - values[:,:1])
+    return {name: {"mean_abs_cp": float(delta.mean()), "max_abs_cp": int(delta.max())}
+            for name, delta in zip(("mirror", "rotate_swap", "mirror_rotate_swap"), difference.T)}
+
+
+def compare_models(rows, engine, reference_model, candidate, weights, scale):
+    material, classical, reference = engine_scores(engine, rows, reference_model).T
+    actual = engine_scores(engine, rows, candidate)[:, 2]
+    if not np.array_equal(actual, integer_scores(weights, rows, material)):
+        raise ValueError("C++ and Python disagree in paired model comparison")
+    target = np.array([cp for _,_,cp in rows])
+    few = np.array([sum(p in "12689d" for p in b) < 6 for b,_,_ in rows])
+    scores = {"classical": classical, "calibrated_classical": classical * scale,
+              "v1": reference, "candidate": actual}
+    result = {"positions": len(rows), "cpp_integer_parity_positions": len(rows)}
+    for name, mask in (("all", np.ones(len(rows), dtype=bool)),
+                       ("fewer_than_six_rooks_horses_cannons", few),
+                       ("near_equal_abs_cp_below_100", np.abs(target) < 100),
+                       ("clear_advantage_abs_cp_at_least_500", np.abs(target) >= 500)):
+        if np.any(mask):
+            result[name] = {"positions": int(mask.sum()), **{
+                k: metrics(values[mask], target[mask]) for k, values in scores.items()}}
+    decisive = np.abs(target) >= 100
+    result["decisive_direction"] = {"positions": int(decisive.sum()), **{
+        name: int((np.sign(values[decisive]) == np.sign(target[decisive])).sum())
+        for name, values in (("classical",classical), ("v1", reference), ("candidate", actual))}}
+    result["symmetry_error"] = {label: symmetry_errors(rows, engine, model)
+                                for label, model in (("v1", reference_model), ("candidate", candidate))}
+    return result
 
 
 def classical_scale(hand, teacher):
@@ -196,7 +264,21 @@ def fit(args):
     torch.set_num_threads(args.threads)
     torch.use_deterministic_algorithms(True)
     device = torch.device(args.device)
-    train, valid, split = split_labels(args.labels, args.seed)
+    holdout = None
+    legacy = []
+    exclude_train, exclude_valid = set(), set()
+    if args.split_report:
+        frozen = json.loads(args.split_report.read_text(encoding="utf-8"))
+        holdout = frozen["split"]["validation_groups"]
+        if args.reference_labels:
+            digest = hashlib.sha256(args.reference_labels.read_bytes()).hexdigest()
+            if digest != frozen["labels_sha256"]:
+                raise ValueError("Reference labels differ from the frozen report")
+            prior_train, legacy, _, _ = partition_labels(args.reference_labels, args.seed, holdout)
+            exclude_train = {class_key(b,t) for b,t,_ in legacy}
+            exclude_valid = {class_key(b,t) for b,t,_ in prior_train}
+    train, valid, test, split = partition_labels(args.labels, args.seed, holdout, args.challenge_group,
+                                                exclude_train, exclude_train | exclude_valid, exclude_valid)
     augmented = []
     originals = []
     for board, turn, cp in train:
@@ -211,6 +293,8 @@ def fit(args):
     cp = np.asarray([x[2] for x in augmented], dtype=np.float32)
     targets = torch.from_numpy(((cp - train_base) / CP_SCALE).astype(np.float32)).to(device)
     model = Evaluator().to(device)
+    if args.initialize:
+        initialize_from_export(model, args.initialize)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
     for _ in range(args.epochs):
         order = torch.randperm(len(augmented), device=device)
@@ -238,7 +322,8 @@ def fit(args):
         "model_sha256": hashlib.sha256(artifact).hexdigest(), "labels_sha256": hashlib.sha256(args.labels.read_bytes()).hexdigest(),
         "target": "teacherCpRed", "split": split, "train_rows_after_augmentation": len(augmented),
         "settings": {"seed": args.seed, "epochs": args.epochs, "learning_rate": args.lr, "batch_size": args.batch_size,
-                     "device": str(device), "threads": args.threads, "torch_version": torch.__version__},
+                     "device": str(device), "threads": args.threads, "torch_version": torch.__version__,
+                     "initial_model_sha256": hashlib.sha256(args.initialize.read_bytes()).hexdigest() if args.initialize else None},
         "holdout": {name: metrics(scoreset, labels) for name, scoreset in scores.items()},
         "classical_calibration": {"scale": scale, "intercept": 0, "training_positions": len(train)},
         "holdout_advantage_sign": advantage_sign(labels, hand, predicted),
@@ -264,6 +349,17 @@ def fit(args):
         if not np.array_equal(native, predicted):
             i = np.flatnonzero(native != predicted)[0]
             raise ValueError(f"Native NNUE mismatch at {valid[i][:2]}: C++={native[i]}, Python={predicted[i]}")
+        if args.reference_model:
+            report["reference_model_sha256"] = hashlib.sha256(args.reference_model.read_bytes()).hexdigest()
+            assessments = {"frozen_groups_current_teacher": valid}
+            if test:
+                assessments["unseen_challenge"] = test
+            if legacy:
+                assessments["v1_exact_holdout_original_teacher"] = legacy
+            report["comparison"] = {
+                name: compare_models(rows, args.engine, args.reference_model, candidate, weights, scale)
+                for name, rows in assessments.items()
+            }
         candidate.replace(args.model)
     report["cpp_integer_parity_positions"] = len(native)
     atomic_write(args.report, (json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8"))
@@ -282,11 +378,21 @@ def main():
     cli.add_argument("--lr", type=float, default=0.002)
     cli.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     cli.add_argument("--threads", type=int, default=1)
+    cli.add_argument("--split-report", type=Path, help="Pin validation groups from an earlier training report")
+    cli.add_argument("--reference-labels", type=Path, help="Original labels matching the frozen split report")
+    cli.add_argument("--reference-model", type=Path, help="Evaluate the earlier network on the same held-out rows")
+    cli.add_argument("--initialize", type=Path, help="Initialize training from an existing XQNNUE1 export")
+    cli.add_argument("--challenge-group", action="append", default=[], help="Withhold this source for final comparison")
     args = cli.parse_args()
     if min(args.epochs, args.batch_size, args.threads) < 1 or not np.isfinite(args.lr) or args.lr <= 0:
         cli.error("Epochs, batch size, thread count and learning rate must be positive")
-    if len({p.resolve() for p in (args.model, args.report, args.labels, args.engine)}) != 4:
-        cli.error("Model, report, labels and engine paths must be distinct")
+    if args.reference_labels and (not args.split_report or not args.reference_model):
+        cli.error("Reference labels require --split-report and --reference-model")
+    if args.challenge_group and not args.reference_model:
+        cli.error("Challenge groups require --reference-model")
+    sources = [p.resolve() for p in (args.labels,args.engine,args.reference_model,args.reference_labels,args.split_report,args.initialize) if p]
+    if args.model.resolve() == args.report.resolve() or {args.model.resolve(),args.report.resolve()} & set(sources):
+        cli.error("Output model and report must be distinct and cannot overwrite input files")
     report = fit(args)
     print(json.dumps({"split": report["split"], "holdout": report["holdout"]}, ensure_ascii=False))
 

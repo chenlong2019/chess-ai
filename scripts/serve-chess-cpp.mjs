@@ -1,6 +1,6 @@
 import { graphQuery } from './endgame-worker.mjs';
 import { ruleHistoryArgs } from './cpp-rule-history.mjs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { access, mkdir } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
@@ -74,7 +74,11 @@ createServer(async (req, res) => {
       res.setHeader('Access-Control-Allow-Origin', origin.origin);
       res.setHeader('Vary','Origin');
     }
-    if (req.url === '/health' && req.method === 'GET') return reply(200, {engine:'chess-cpp', evaluator:nnue?'nnue':weights?'texel':'classical', rulesVersion:2, logical, autoThreads, pool, allocated, active});
+    if (req.url === '/health' && req.method === 'GET') return reply(200, {
+      engine:'chess-cpp', evaluator:nnue?'nnue':weights?'texel':'classical',
+      model: nnue ? basename(nnue) : weights ? basename(weights) : null,
+      rulesVersion:2, logical, autoThreads, pool, allocated, active,
+    });
     if (req.url !== '/api/search') return reply(404, {error:'接口不存在'});
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Methods','POST, OPTIONS');
@@ -127,7 +131,10 @@ createServer(async (req, res) => {
       args[4]=String(Math.max(1,budget-(Date.now()-started)));
       log(`#${id} graph incomplete, searching with ${args[4]} ms remaining`);
     }
-    const child = execFile(exe, args, {windowsHide:true, timeout:Number(args[4])+2000, maxBuffer:16384}, (err, stdout, stderr) => {
+    // This service owns four-piece solving and its deadline. Older CLI builds
+    // ignore the environment flag when the service falls back to alpha-beta.
+    const child = execFile(exe, args, {windowsHide:true, timeout:Number(args[4])+2000, maxBuffer:16384,
+      env:{...process.env, CHESS_CPP_SKIP_ROOT_GRAPH:'1'}}, (err, stdout, stderr) => {
       active--;
       allocated -= workers;
       log(`#${id} ${err ? 'stop '+(err.signal || err.code) : 'done'} ${stdout.trim()} ${stderr.trim()}`.trimEnd());

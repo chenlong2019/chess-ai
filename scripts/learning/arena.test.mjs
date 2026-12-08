@@ -67,6 +67,21 @@ test('black-first replay keeps the prefix, swaps seats and leaves capped games u
     await assert.rejects(f.run(), error => error.stderr.includes('EEXIST'));
 });
 
+test('a paired match can run each player with its own engine binary', async t => {
+    const f = await fixture(t, standard, 'red', []);
+    f.plan.engine = process.execPath;
+    f.plan.players.a.engine = engine;
+    f.plan.players.b.engine = engine;
+    await f.save();
+    await f.run();
+    const { games } = await f.read('summary.json');
+    assert.deepEqual(games.map(game => game.red), ['a', 'b']);
+    for (const game of games) {
+        const record = await f.read(game.file);
+        assert.equal(record.learning.timeline.filter(move => move.depth > 0).length, 2);
+    }
+});
+
 test('oversized training metadata has a lightweight importable replay', async t => {
     const f = await fixture(t, standard, 'black', ['0304'], 'A'.repeat(512000));
     await f.run();

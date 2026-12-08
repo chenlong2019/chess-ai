@@ -15,7 +15,7 @@ namespace {
 using Clock=std::chrono::steady_clock;
 using endgame_key::Key;
 using endgame_key::pack;
-constexpr int win=1000;
+constexpr int win=graphWinScore;
 struct Limit {};
 Position unpack(Key k,unsigned char& pieceCount) {
     std::string board(90,'0');
@@ -220,6 +220,19 @@ class Graph {
     }
 public:
     size_t generated() const {return expanded;}
+    std::optional<int> freshCaptureScore(Key key) const {
+        if(!solved) return {};
+        const auto found=index.find(key);
+        if(found==index.end()) return {};
+        const auto& n=nodes[found->second];
+        if(!n.count) return n.score;
+        // Both sides have a certified drawing strategy consisting of peaceful moves.
+        if(n.safe[0] && n.safe[1]) return 0;
+        // A distance-decreasing mate cannot repeat. With a fresh clock this
+        // particular proof also ends before the no-capture draw can intervene.
+        if(n.score && win-std::abs(n.score)<=nonCaptureLimit) return n.score;
+        return {};
+    }
     Answer solve(Position p,std::vector<StepRecord>& history,const std::vector<Move>& bans,Clock::time_point end,bool mobileLimits,const std::atomic<bool>* token) {
         mobile=mobileLimits; cancel=token;
         deadline=end;
@@ -279,6 +292,9 @@ std::vector<StepRecord> reversibleHistory(Position origin,const Position& p,cons
 struct EndgameSolver::Impl { Graph graph; bool mobile; };
 EndgameSolver::EndgameSolver(bool mobile):impl(std::make_unique<Impl>()) {impl->mobile=mobile;}
 EndgameSolver::~EndgameSolver()=default;
+std::optional<int> EndgameSolver::freshCaptureScore(endgame_key::Key key) const {
+    return impl->graph.freshCaptureScore(key);
+}
 std::optional<GraphResult> EndgameSolver::solve(Position p,std::vector<StepRecord>& history,
         const std::vector<Move>& bans,int ms,const std::atomic<bool>* cancel) {
     const auto before=impl->graph.generated();

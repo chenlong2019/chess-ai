@@ -26,18 +26,18 @@ npm run engine:serve
 
 ## NNUE 实验评估
 
-`models/xiangqi-v1.nnue` 是用本项目自对弈局面和 Fairy-Stockfish 14 LB 评分蒸馏出的候选模型。普通搜索默认使用手工评估。在仓库根目录的 PowerShell 中可以对同一局面比较两种评估。
+项目提供两版量化网络。第二版 `models/xiangqi-v2.nnue` 从第一版继续训练，使用更深的 Fairy-Stockfish 14 LB 标签和更多独立开局来源。普通搜索默认使用手工评估。在仓库根目录的 PowerShell 中可以对同一局面比较手工与 NNUE 评估。
 
 ```powershell
 $engine = ".\modules\xiangqi-engine\build\release\chess-cpp.exe"
-$model = ".\modules\xiangqi-engine\models\xiangqi-v1.nnue"
+$model = ".\modules\xiangqi-engine\models\xiangqi-v2.nnue"
 & $engine search start red 32 5000 1
 & $engine search start red 32 5000 1 --nnue $model
 ```
 
-网页 C++ 服务在启动时读取 `CHESS_CPP_NNUE` 模型路径，`GET /health` 的 `evaluator` 返回 `nnue`、`classical` 或 `texel`。需要在另一端口同时运行实验服务时，可设置 `CHESS_CPP_PORT`，网页通过 `EXPO_PUBLIC_CHESS_CPP_URL` 选择该地址。iOS 实验构建在安装 Pods 时设置 `XQ_EXPERIMENTAL_NNUE=1` 即会将候选模型打包进应用，首次普通搜索时加载，后续请求共用。四子残局图和重复裁决沿用原来的入口。
+网页 C++ 服务在启动时读取 `CHESS_CPP_NNUE` 模型路径，`GET /health` 返回评估类型 `evaluator` 和所用文件名 `model`。需要在另一端口同时运行实验服务时，可设置 `CHESS_CPP_PORT`，网页通过 `EXPO_PUBLIC_CHESS_CPP_URL` 选择该地址。iOS 安装 Pods 时设置 `XQ_EXPERIMENTAL_NNUE=2` 会打包第二版权重，设为 `1` 会打包第一版。引擎在首次普通搜索时加载模型，后续请求共用。
 
-特征编码、重训方法和评测口径见 [NNUE 第一版实验](../../docs/xiangqi-nnue.md)。
+特征编码、重训方法和评测结果见 [NNUE 实验记录](../../docs/xiangqi-nnue.md)。
 
 ## iOS
 

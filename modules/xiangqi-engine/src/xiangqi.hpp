@@ -70,6 +70,7 @@ struct QStats {
     // Below-root move lists, including quiescence. Cutoff counts cover main search only.
     std::uint64_t multiMoveLists=0, sortedLists=0, betaCutoffs=0, firstMoveCutoffs=0;
     std::uint64_t mateDistanceCutoffs=0;
+    std::uint64_t exchangeSeeds=0,exchangeMs=0,exchangeLookups=0,exchangeHits=0;
     std::uint64_t legalMoveQueries=0, legalMoveCacheHits=0, legalMoveHistoryChecks=0;
 };
 inline constexpr int nonCaptureLimit=60;
@@ -87,6 +88,7 @@ struct Options {
     EvalWeights weights{}; // Immutable for the lifetime of one search.
     int quietPlies=0; // Consecutive non-capturing half-moves before this position.
     std::shared_ptr<const NnueModel> nnue;
+    bool exchangeProbe=true; // Pre-solve selected five-to-four-piece captures.
 };
 struct Result { Move best; int score=0, depth=0; std::uint64_t nodes=0; int workers=0; };
 Result search(const Position& p,const Options& options);

@@ -3,12 +3,37 @@
 #include "nnue.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
 using namespace xiangqi;
 namespace {
+Result searchWithRootGraph(const Position& position,Options& options,bool useGraph) {
+    using Clock=std::chrono::steady_clock;
+    using Ms=std::chrono::milliseconds;
+    if(useGraph && !options.stats && (position.own[0]|position.own[1]).count()<=4) {
+        // Invalid limits must take the same validation path as ordinary search.
+        if(options.depth<1 || options.depth>64 || options.milliseconds<1 ||
+           options.threads<1 || options.threads>32) return search(position,options);
+        const auto start=Clock::now();
+        const auto budget=options.milliseconds;
+        const int slice=std::max(1,int(std::int64_t(budget)*7/10));
+        {
+            EndgameSolver solver;
+            if(auto solved=solver.solve(position,options.reversibleHistory,options.banned,slice)) {
+                const int sign=(solved->score>0)-(solved->score<0);
+                std::cerr<<"endgame-proof distance "<<(sign?std::to_string(solved->distance):"none")<<'\n';
+                return {solved->move,sign*(998999-std::min(95,solved->distance)),0,solved->positions,1};
+            }
+        }
+        const auto used=std::chrono::duration_cast<Ms>(Clock::now()-start).count();
+        options.milliseconds=std::max(1,budget-int(used));
+    }
+    return search(position,options);
+}
+
 EvalWeights readWeights(const std::string& file) {
     std::ifstream in(file);
     if(!in) throw std::invalid_argument("cannot open weights file: "+file);
@@ -69,7 +94,7 @@ int main(int argc,char** argv) {
         std::string command=argc>1?argv[1]:"help";
         if(command=="help" || command=="--help") {
             std::cout<<"chess-cpp legal|eval|hash|perft|search [start|BOARD] [red|black] [depth] [ms] [threads] [--play XYXY] [--ban XYXY] [--history HEX] [--quiet-plies 0..60] [--profile]\n"
-                     <<"search accepts --reversible BOARD,SIDE,MOVES (concatenated XYXY moves; - for none)\n"
+                     <<"search accepts --reversible BOARD,SIDE,MOVES (concatenated XYXY moves; - for none), --no-exchange-probe, --no-root-graph\n"
                      <<"eval and search accept --weights FILE or --nnue FILE\n"
                      <<"features and nnue-features [--nnue FILE] read BOARD red|black lines from stdin\n";
             return 0;
@@ -102,7 +127,8 @@ int main(int argc,char** argv) {
         } else if(command=="search") {
             QStats stats;
             Options o;
-            bool modelSet=false,clockSet=false;
+            const char* skipGraph=std::getenv("CHESS_CPP_SKIP_ROOT_GRAPH");
+            bool modelSet=false,clockSet=false,rootGraph=!skipGraph || std::string(skipGraph)!="1";
             std::string suffix;
             std::vector<Move> continuation;
             if(argc>4) o.depth=std::stoi(argv[4]);
@@ -110,6 +136,8 @@ int main(int argc,char** argv) {
             if(argc>6) o.threads=std::stoi(argv[6]);
             for(int i=7;i<argc;i+=2) {
                 if(std::string(argv[i])=="--profile") { o.stats=&stats; --i; continue; }
+                if(std::string(argv[i])=="--no-exchange-probe") { o.exchangeProbe=false; --i; continue; }
+                if(std::string(argv[i])=="--no-root-graph") { rootGraph=false; --i; continue; }
                 if(i+1>=argc) throw std::invalid_argument("missing option value");
                 std::string flag=argv[i],arg=argv[i+1];
                 if(flag=="--history") o.history.push_back(std::stoull(arg,nullptr,16));
@@ -128,6 +156,7 @@ int main(int argc,char** argv) {
                     (flag=="--play"?continuation:o.banned).push_back({arg[0]-'0'+9*(arg[1]-'0'),arg[2]-'0'+9*(arg[3]-'0')});
                 } else throw std::invalid_argument("unknown option");
             }
+            bool completeHistory=!suffix.empty() || (o.history.empty() && o.quietPlies==0);
             if(!suffix.empty()) {
                 if(!continuation.empty()) throw std::invalid_argument("--reversible and --play cannot be combined");
                 std::istringstream fields(suffix);
@@ -141,9 +170,12 @@ int main(int argc,char** argv) {
                 o.quietPlies=length;
             } else if(!continuation.empty()) {
                 o=replay(p,continuation,o);
+                // Replay clears the suffix on every capture. A capture therefore
+                // also removes uncertainty from a legacy clock or hash prefix.
+                completeHistory|=o.reversibleHistory.size()<continuation.size();
             }
             auto start=std::chrono::steady_clock::now();
-            auto r=search(p,o);
+            auto r=searchWithRootGraph(p,o,rootGraph && completeHistory);
             auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count();
             std::cout<<"bestmove "<<r.best.code()<<" score "<<r.score<<" depth "<<r.depth<<" nodes "<<r.nodes<<" ms "<<ms<<" threads "<<r.workers<<'\n';
             if(o.stats) std::cout<<"qnodes "<<stats.nodes<<" capture_lists "<<stats.captureLists
@@ -154,6 +186,8 @@ int main(int argc,char** argv) {
                 <<" multi_move_lists "<<stats.multiMoveLists<<" sorted_lists "<<stats.sortedLists
                 <<" beta_cutoffs "<<stats.betaCutoffs<<" first_move_cutoffs "<<stats.firstMoveCutoffs
                 <<" mate_distance_cutoffs "<<stats.mateDistanceCutoffs
+                <<" exchange_seeds "<<stats.exchangeSeeds<<" exchange_ms "<<stats.exchangeMs
+                <<" exchange_lookups "<<stats.exchangeLookups<<" exchange_hits "<<stats.exchangeHits
                 <<" legal_move_queries "<<stats.legalMoveQueries<<" legal_move_cache_hits "<<stats.legalMoveCacheHits
                 <<" legal_move_history_checks "<<stats.legalMoveHistoryChecks<<'\n';
         } else throw std::invalid_argument("unknown command");

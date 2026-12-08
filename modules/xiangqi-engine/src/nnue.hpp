@@ -23,19 +23,25 @@ private:
 class NnueAccumulator {
 public:
     NnueAccumulator(const NnueModel& model, const Position& position);
-    // Notify immediately after Position::make / Position::undo, respectively.
+    // Record the edge after make. Undo simply restores the parent frame.
     void afterMake(const Position& position, Move move, int captured);
-    void afterUndo(const Position& position, Move move, int captured);
+    void afterUndo();
     int evaluate(const Position& position) const; // Red's perspective.
     bool operator==(const NnueAccumulator& other) const {
-        return &model == &other.model && sums == other.sums;
+        return &model == &other.model && values() == other.values();
     }
 
 private:
-    template<int direction>
-    void update(const Position& position, Move move, int captured);
+    using Sums = std::array<std::int32_t, NnueModel::hidden>;
+    struct Frame {
+        int source, destination, captured;
+        mutable Sums sums;
+    };
+    const Sums& values() const;
     const NnueModel& model;
-    std::array<std::int32_t, NnueModel::hidden> sums;
+    std::vector<Frame> frames;
+    std::size_t ply = 0;
+    mutable std::size_t computed = 0; // All frames up to this ply have valid sums.
 };
 
 }

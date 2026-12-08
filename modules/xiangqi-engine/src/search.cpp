@@ -1,6 +1,8 @@
 #include "xiangqi.hpp"
 #include "nnue.hpp"
 #include "search_history.hpp"
+#include "search_tactics.hpp"
+#include "exchange_probe.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -13,6 +15,22 @@ namespace xiangqi {
 namespace {
 using Clock=std::chrono::steady_clock;
 constexpr int infinity=999999, mate=infinity-1000, maxPly=96;
+// A proven graph continuation can extend beyond the explicit search stack.
+constexpr int mateThreshold=mate-maxPly-graphWinScore;
+constexpr int checkExtensionPlies=4, pinCheckExtensionPlies=checkExtensionPlies+2;
+
+int nnueLeafScore(const Position& pos,const NnueAccumulator& nnue) {
+    constexpr int imbalanceThreshold=400, compensationAllowance=200, transitionWidth=200;
+    const int raw=nnue.evaluate(pos), residual=raw-pos.base;
+    const int imbalance=std::abs(pos.base)-imbalanceThreshold;
+    const int excess=std::abs(residual)-compensationAllowance;
+    if(imbalance<=0 || excess<=0 || ((pos.base<0)==(residual<0))) return raw;
+    // In a materially uneven position, retain the first 200 points of
+    // compensation. Gradually discount up to half of the excess.
+    const int discount=(excess-excess/2)*std::min(imbalance,transitionWidth)/transitionWidth;
+    return raw+(residual<0 ? discount : -discount);
+}
+
 enum Bound { exact, lower, upper };
 struct Entry {
     std::uint64_t key=0; Move best; int depth=-1, score=0; Bound bound=exact;
@@ -31,6 +49,7 @@ struct Shared {
     std::atomic<bool> stop{false};
     Clock::time_point deadline;
     const std::atomic<bool>* cancel=nullptr;
+    std::unique_ptr<detail::ExchangeProbe> exchange;
     Entry probe(std::uint64_t key) {
         std::lock_guard<std::mutex> guard(locks[key%locks.size()]);
         return table[key%table.size()];
@@ -59,10 +78,15 @@ class Context {
     int history[90][90]{};
     int id;
     std::array<int,maxPly> quietPliesAt{};
+    std::array<bool,maxPly> pinChecksAt{};
     std::uint64_t ttKey(int ply) const {
         // The same board can have different values under the 60-ply rule,
         // including clocks supplied without a complete repetition history.
-        return repetition.signature() ^ (std::uint64_t(quietPliesAt[ply])*0x9e3779b97f4a7c15ULL);
+        // The remaining window for extending checks changes the effective depth.
+        const auto pinPhase=pinChecksAt[ply]?std::uint64_t(pinCheckExtensionPlies-ply)*0x165667b19e3779f9ULL:0;
+        // Only the opponent's first reply can receive the loose-rook extension.
+        const auto replyPhase=ply==1 ? 0x632be59bd9b4e019ULL : 0ULL;
+        return replyPhase ^ pinPhase ^ repetition.signature() ^ (std::uint64_t(quietPliesAt[ply])*0x9e3779b97f4a7c15ULL);
     }
     bool expired() {
         if(shared.stop.load(std::memory_order_relaxed)) return true;
@@ -81,6 +105,7 @@ class Context {
                 return -500000+exchangeOrder;
             return 500000+exchangeOrder;
         }
+        if(detail::createsFlyingGeneralPin(pos,m)) return 410000;
         if(m==killers[ply][0]) return 400000;
         if(m==killers[ply][1]) return 390000;
         return history[m.from][m.to];
@@ -143,7 +168,7 @@ class Context {
     void undo(Move m,int captured) {
         repetition.pop();
         pos.undo(m,captured);
-        if(nnue) nnue->afterUndo(pos,m,captured);
+        if(nnue) nnue->afterUndo();
         else attacks->markChanged(m);
     }
     CachedPosition& cachedPosition() {
@@ -177,7 +202,7 @@ class Context {
         return false;
     }
     int evaluate() const {
-        const int score=nnue ? nnue->evaluate(pos) :
+        const int score=nnue ? nnueLeafScore(pos,*nnue) :
             (weights ? attacks->evalSample(pos).weighted(*weights) : attacks->evaluate(pos));
         return (pos.turn?-1:1)*score;
     }
@@ -204,6 +229,15 @@ class Context {
         if(repeat==(pos.turn?Repetition::redResponsible:Repetition::blackResponsible)) return infinity;
         if(pos.attackingPieces==0 || quietPliesAt[ply]==nonCaptureLimit || repeat==Repetition::draw)
             return hasPlayableMove()?0:-mate+ply;
+        if(shared.exchange && quietPliesAt[ply]==0) {
+            if constexpr(profile) ++stats.exchangeLookups;
+            if(auto proof=shared.exchange->lookup(pos)) {
+                if constexpr(profile) ++stats.exchangeHits;
+                if(!*proof) return 0;
+                const int distance=graphWinScore-std::abs(*proof);
+                return (*proof>0?1:-1)*(mate-ply-distance);
+            }
+        }
         // Losing now is the lowest possible score; a win takes at least one more ply.
         // A prohibited repetition above must still return its own sentinel.
         const int fastestWin=mate-ply-1, immediateLoss=-mate+ply;
@@ -220,8 +254,8 @@ class Context {
             if(entry.key!=pos.hash) entry=Entry{};
             if(entry.depth>=depth && entry.ruleKey==ttKey(ply)) {
                 int v=entry.score;
-                if(v>=mate-maxPly) v-=ply;
-                if(v<=-mate+maxPly) v+=ply;
+                if(v>=mateThreshold) v-=ply;
+                if(v<=-mateThreshold) v+=ply;
                 if(entry.bound==exact || (entry.bound==lower && v>=beta) || (entry.bound==upper && v<=alpha)) return v;
             }
         }
@@ -261,14 +295,20 @@ class Context {
         int index=0;
         for(std::size_t i=0;i<moves.size();++i) {
             const Move m=orderedMove(moves,ply,first,i);
+            const bool rookThreat=ply==1 && depth>=3 && detail::newlyAttacksLooseRook(pos,m);
+            const bool pin=!quiet && detail::createsFlyingGeneralPin(pos,m);
             int cap=make(m);
             quietPliesAt[ply+1]=cap?0:quietPliesAt[ply]+1;
             bool givesCheck=pos.check(pos.turn);
-            int next=depth-1+(!quiet && givesCheck && ply<4);
+            // A quiet pin can force counterchecks. Search the ensuing checks for
+            // one extra move by each side, even if a king leaves the file to evade.
+            pinChecksAt[ply+1]=ply+1<pinCheckExtensionPlies && (pinChecksAt[ply] || (pin && ply<checkExtensionPlies));
+            const bool extendCheck=!quiet && givesCheck && (ply<checkExtensionPlies || pinChecksAt[ply]);
+            const int next=depth-1+(extendCheck || rookThreat);
             int score;
             if(quiet || !index) score=-visit(next,-beta,-alpha,ply+1,quietPly+quiet,givesCheck);
             else {
-                const int reduce=(cap || checked || givesCheck)?0:
+                const int reduce=(cap || checked || givesCheck || pin || rookThreat)?0:
                     lateQuietReduction(m,entry.best,ply,depth,index,beta-original>1);
                 score=-visit(next-reduce,-alpha-1,-alpha,ply+1,0,givesCheck);
                 if(reduce && score>alpha) score=-visit(next,-alpha-1,-alpha,ply+1,0,givesCheck);
@@ -296,8 +336,8 @@ class Context {
         if(index==0) return -mate+ply;
         if(!quiet) {
             int v=best;
-            if(v>=mate-maxPly) v+=ply;
-            if(v<=-mate+maxPly) v-=ply;
+            if(v>=mateThreshold) v+=ply;
+            if(v<=-mateThreshold) v-=ply;
             shared.store({pos.hash,bestMove,depth,v,best<=original?upper:best>=beta?lower:exact,ttKey(ply)});
         }
         return best;
@@ -335,6 +375,7 @@ public:
             for(std::size_t i=0;i<moves.size();++i) {
                 if(expired()) break;
                 const Move m=orderedMove(moves,0,first,i);
+                pinChecksAt[1]=detail::createsFlyingGeneralPin(pos,m);
                 int cap=make(m);
                 quietPliesAt[1]=cap?0:quietPliesAt[0]+1;
                 // Compatibility for clients providing only hashes. Without moves
@@ -343,7 +384,7 @@ public:
                 if(options.reversibleHistory.empty() && !options.history.empty())
                     cost=48*std::min<int>(3,std::count(options.history.begin(),options.history.end(),pos.hash));
                 int score=-visit(d-1,-infinity,cost?infinity:-high,1,0,pos.check(pos.turn));
-                if(score!=0 && std::abs(score)<mate-maxPly) score-=cost;
+                if(score!=0 && std::abs(score)<mateThreshold) score-=cost;
                 undo(m,cap);
                 if(shared.stop.load(std::memory_order_relaxed)) break;
                 if(score>high) { high=score; leader=m; }
@@ -351,7 +392,7 @@ public:
             }
             if(shared.stop.load(std::memory_order_relaxed)) break;
             completed={leader,high,d,nodes};
-            if(finalPly || std::abs(high)>=mate-maxPly) {
+            if(finalPly || std::abs(high)>=mateThreshold) {
                 shared.stop.store(true,std::memory_order_relaxed);
                 break;
             }
@@ -388,7 +429,11 @@ Result search(const Position& root,const Options& options) {
        adjudicateRepetition(root,options.reversibleHistory)==Repetition::draw) return {{},0,0,0};
     Shared shared;
     shared.cancel=options.cancel;
-    shared.deadline=Clock::now()+std::chrono::milliseconds(options.milliseconds);
+    const auto start=Clock::now();
+    shared.deadline=start+std::chrono::milliseconds(options.milliseconds);
+    std::uint64_t exchangeSeeds=0;
+    shared.exchange=detail::ExchangeProbe::prepare(root,moves,options,shared.deadline,exchangeSeeds);
+    const auto exchangeMs=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-start).count();
     int workers=std::min<int>(moves.size(),options.threads);
     std::vector<std::thread> pool;
     std::vector<Result> results(workers);
@@ -407,10 +452,14 @@ Result search(const Position& root,const Options& options) {
     }
     shared.stop=true;
     for(auto& t:pool) t.join();
+    if(options.stats) {
+        options.stats->exchangeSeeds=exchangeSeeds;
+        options.stats->exchangeMs=exchangeMs;
+    }
     // Each worker searches every root move and publishes only completed depths.
     // Prefer a proven mate, then the deepest result. Ties keep the main worker first.
     auto chosen=std::find_if(results.begin(),results.end(),[](const Result& r) {
-        return r.depth>0 && std::abs(r.score)>=mate-maxPly;
+        return r.depth>0 && std::abs(r.score)>=mateThreshold;
     });
     if(chosen==results.end()) chosen=std::max_element(results.begin(),results.end(),[](const Result& a,const Result& b) {
         return a.depth<b.depth;

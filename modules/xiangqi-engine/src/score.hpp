@@ -136,6 +136,18 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
         int guards=counts[1-c][3]+counts[1-c][4];
         if(counts[c][2]+counts[c][6]==1 && !counts[c][7] && guards>=3) total+=(c?1:-1)*24*guards;
     }
+    if(phase==1 && pos.attackingPieces<=2) {
+        const int attacker=counts[0][6]?0:1, defender=1-attacker;
+        if(counts[attacker][6] && !counts[defender][7] &&
+           counts[defender][3]+counts[defender][4]>=2) {
+            // Defensive pieces can hold a fortress. Their nominal material
+            // advantage has little attacking value. Likewise a lone cannon
+            // that gave up its last screen has few ways to convert a lead.
+            const int sign=attacker?-1:1;
+            const bool bareCannon=!counts[attacker][3] && !counts[attacker][4] && !counts[attacker][7];
+            if(bareCannon || sign*total<0) total/=4;
+        }
+    }
     return total+(development<0?-1:1)*jsRound(std::abs(development)*std::max(0,phase-8)/8.0);
 }
 template<class AttackMap>

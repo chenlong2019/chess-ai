@@ -2,6 +2,7 @@
 #include <algorithm>
 #include "endgame.hpp"
 #include "endgame_key.hpp"
+#include "search_tactics.hpp"
 #include <chrono>
 #include <thread>
 #include <fstream>
@@ -10,6 +11,47 @@
 #include <stdexcept>
 using namespace xiangqi;
 void require(bool ok,const std::string& message) { if(!ok) throw std::runtime_error(message); }
+void checkFlyingGeneralPins() {
+    auto check=[](const char* board,int turn,Move move,bool expected,const char* description) {
+        const auto position=Position::parse(board,turn);
+        const auto legal=position.legal();
+        require(std::find(legal.begin(),legal.end(),move)!=legal.end(),description);
+        require(detail::createsFlyingGeneralPin(position,move)==expected,description);
+    };
+    const Move blackLeft{13,12}; // E8-D8 in ICCS notation.
+    check("000000000/0000c0000/000000000/000000000/000000000/000000000/000000000/000400000/000500000/000000000",
+          1,blackLeft,true,"black general pins a red advisor");
+    check("000000000/000c00000/000b00000/000000000/000000000/000000000/000000000/000000000/000050000/000000000",
+          0,{76,75},true,"red general pins a black advisor");
+    check("000000000/0000c0000/000000000/000000000/000000000/000000000/000e00000/000400000/000500000/000000000",
+          1,blackLeft,false,"two blockers keep the advisor mobile");
+    check("000000000/0000c0000/000b00000/000000000/000000000/000000000/000000000/000000000/000500000/000000000",
+          1,blackLeft,false,"a general pinning its own advisor gains no such threat");
+    const Move blackToCentre{12,13};
+    check("000000000/000c00000/000000000/000000000/000070000/000000000/000000000/000000000/000050000/000000000",
+          1,blackToCentre,true,"a crossed pawn loses its horizontal moves");
+    check("000000000/000c00000/000000000/000000000/000000000/000070000/000000000/000000000/000050000/000000000",
+          1,blackToCentre,false,"an uncrossed pawn can already only move along its file");
+}
+void checkLooseRookThreats() {
+    auto check=[](const char* board,int turn,Move move,bool expected,const char* description) {
+        const auto pos=Position::parse(board,turn);
+        const auto legal=pos.legal();
+        require(std::find(legal.begin(),legal.end(),move)!=legal.end(),description);
+        require(detail::newlyAttacksLooseRook(pos,move)==expected,description);
+    };
+    const Move blackRook{41,37}; // F5-B5 threatens the rook on B0.
+    check("000000000/0000c0000/000000000/000000000/000008000/000000000/000000000/000000000/000000000/010500000",
+          1,blackRook,true,"quiet rook move attacks a loose rook");
+    check("080c00000/000000000/000000000/000000000/000000000/000001000/000000000/000000000/000050000/000000000",
+          0,{50,46},true,"red can also threaten a loose rook");
+    check("000000000/0000c0000/000000000/000000000/000008000/000000000/000000000/070000000/000000000/010500000",
+          1,blackRook,false,"blocker on B2 screens the rook on B0");
+    check("000000000/0000c0000/000000000/000000000/000008000/000000000/000000000/000000000/000000000/110500000",
+          1,blackRook,false,"second red rook defends B0");
+    check("000000000/0000c0000/000000000/080000000/000000000/000000000/000000000/000000000/000000000/010500000",
+          1,{28,37},false,"sliding down the same open file adds no threat");
+}
 void checkEndgameKeys(Position& p,endgame_key::Key parent,int depth,int& captures) {
     for(Move move:p.legal()) {
         const auto child=endgame_key::afterMove(parent,move,p.cells[move.from]);
@@ -211,6 +253,8 @@ int main(int argc,char** argv) {
             }
         }
         checkNonCaptureClock();
+        checkFlyingGeneralPins();
+        checkLooseRookThreats();
         // Removing a cannon screen also uncovers a horse leg. The rook takes
         // the cannon and the horse recaptures; later both kings move.
         checkAttackLine("000c00000/000000000/00a000000/000000000/000000000/607008000/002000000/000000000/000000000/000050000",
@@ -220,6 +264,13 @@ int main(int argc,char** argv) {
         checkAttackLine("000060000/0000c0000/607000000/000000000/000000000/000000000/000000000/000000000/000000000/000500000",{{4,5}});
         // The pawn steps away from the black horse, leaving only a rook attacking it.
         checkAttackLine("000c00000/000000000/000000000/000790000/000000000/000000000/000010000/000000000/000000000/000050000",{{30,21}});
+        // The last red pawn takes a guard on E8; the other guard recaptures.
+        // Refreshing and undoing both moves must update the conversion score.
+        checkAttackLine("00ab0c000/0007b0000/0000a0000/000000000/000000000/060000000/000000000/000000000/000000000/000050000",
+                        {{12,13},{3,13}});
+        const auto cannonOnly=Position::parse("00a00c000/0000b0000/0000a0000/000000000/000000000/060000000/000000000/000000000/000000000/000050000",0);
+        require(std::abs(cannonOnly.evaluate())<150,
+                "guards alone should not be valued as a winning material lead");
         auto p=Position::parse(initial,0);
         require(perft(p,3)==79666,"start perft 3");
         require(perft(p,4)==3290240,"start perft 4");

@@ -51,7 +51,8 @@ std::shared_ptr<const NnueModel> NnueModel::load(const std::string& path) {
     return net;
 }
 
-NnueAccumulator::NnueAccumulator(const NnueModel& network, const Position& position) : model(network) {
+NnueAccumulator::NnueAccumulator(const NnueModel& network, const Position& position) : model(network), frames(1) {
+    auto& sums = frames.front().sums;
     std::copy(model.hiddenBias.begin(), model.hiddenBias.end(), sums.begin());
     auto add = [&](int feature) {
         const auto& row = model.input[feature];
@@ -60,35 +61,45 @@ NnueAccumulator::NnueAccumulator(const NnueModel& network, const Position& posit
     (position.own[0] | position.own[1]).forEach([&](int square) {
         add(pieceFeature(position.cells[square], square));
     });
-    if (position.turn) add(turnFeature);
-}
-
-template<int direction>
-void NnueAccumulator::update(const Position& position, Move move, int captured) {
-    const int moving = position.cells[direction == 1 ? move.to : move.from];
-    const auto& from = model.input[pieceFeature(moving, move.from)];
-    const auto& to = model.input[pieceFeature(moving, move.to)];
-    static constexpr NnueModel::Row empty{};
-    const auto& removed = captured ? model.input[pieceFeature(captured, move.to)] : empty;
-    const auto& tempo = model.input[turnFeature];
-    const int turnSign = position.turn ? 1 : -1;
-    for (int i = 0; i < NnueModel::hidden; ++i)
-        sums[i] += direction * (to[i] - from[i] - removed[i]) + turnSign * tempo[i];
 }
 
 void NnueAccumulator::afterMake(const Position& position, Move move, int captured) {
-    update<1>(position, move, captured);
+    if (++ply == frames.size()) frames.emplace_back();
+    auto& frame = frames[ply];
+    const int moving = position.cells[move.to];
+    frame.source = pieceFeature(moving, move.from);
+    frame.destination = pieceFeature(moving, move.to);
+    frame.captured = captured ? pieceFeature(captured, move.to) : -1;
 }
 
-void NnueAccumulator::afterUndo(const Position& position, Move move, int captured) {
-    update<-1>(position, move, captured);
+void NnueAccumulator::afterUndo() {
+    --ply;
+    computed = std::min(computed, ply);
+}
+
+const NnueAccumulator::Sums& NnueAccumulator::values() const {
+    // A cutoff or cached static score can discard a branch without evaluating it.
+    static constexpr NnueModel::Row empty{};
+    while (computed < ply) {
+        const auto& parent = frames[computed].sums;
+        const auto& child = frames[++computed];
+        const auto& from = model.input[child.source];
+        const auto& to = model.input[child.destination];
+        const auto& removed = child.captured >= 0 ? model.input[child.captured] : empty;
+        for (int i = 0; i < NnueModel::hidden; ++i)
+            child.sums[i] = parent[i] + to[i] - from[i] - removed[i];
+    }
+    return frames[ply].sums;
 }
 
 int NnueAccumulator::evaluate(const Position& position) const {
     // 128 * 127 * 32768 fits in int32; the file's int32 output bias can require a wider sum.
     std::int32_t dot = 0;
+    const auto& sums = values();
+    static constexpr NnueModel::Row zero{};
+    const auto& tempo = position.turn ? model.input[turnFeature] : zero;
     for (int i = 0; i < NnueModel::hidden; ++i)
-        dot += std::clamp<std::int32_t>(sums[i], 0, 127) * model.output[i];
+        dot += std::clamp<std::int32_t>(sums[i] + tempo[i], 0, 127) * model.output[i];
     const auto correction = (std::int64_t(dot) + model.outputBias) / NnueModel::divisor;
     return position.base + static_cast<int>(std::clamp<std::int64_t>(correction, -4000, 4000));
 }

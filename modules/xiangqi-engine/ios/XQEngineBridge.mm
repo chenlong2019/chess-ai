@@ -22,7 +22,10 @@ using Clock = std::chrono::steady_clock;
     if ((self = [super init])) {
         _generation.store(0);
         _solver=std::make_unique<EndgameSolver>(true);
-        _nnuePath = [NSBundle.mainBundle pathForResource:@"xiangqi-v1" ofType:@"nnue"];
+#ifdef XQ_BUNDLED_NNUE
+        NSString *name = [NSString stringWithFormat:@"xiangqi-v%d", XQ_BUNDLED_NNUE];
+        _nnuePath = [NSBundle.mainBundle pathForResource:name ofType:@"nnue"];
+#endif
     }
     return self;
 }
@@ -89,10 +92,11 @@ using Clock = std::chrono::steady_clock;
             }
         }
         if(cancel->load()) return @{@"error":@"cancelled"};
-        if (_nnuePath) {
-            if (!_nnueModel) _nnueModel = NnueModel::load(_nnuePath.fileSystemRepresentation);
-            o.nnue = _nnueModel;
-        }
+#ifdef XQ_BUNDLED_NNUE
+        if (!_nnuePath) throw std::runtime_error("Bundled NNUE model missing");
+        if (!_nnueModel) _nnueModel = NnueModel::load(_nnuePath.fileSystemRepresentation);
+        o.nnue = _nnueModel;
+#endif
         o.milliseconds=std::max(1,budget-elapsed());
         auto result=search(p,o);
         if(cancel->load()) return @{@"error":@"cancelled"};

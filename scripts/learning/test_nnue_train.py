@@ -8,6 +8,44 @@ from pathlib import Path
 @unittest.skipUnless(importlib.util.find_spec("numpy") and importlib.util.find_spec("torch"),
                      "optional NNUE trainer requires NumPy and PyTorch")
 class NnueDatasetTests(unittest.TestCase):
+    def test_exported_checkpoint_is_exact_after_warm_start(self):
+        import torch
+        from nnue_train import Evaluator, initialize_from_export, pack_model
+
+        torch.manual_seed(15)
+        original = Evaluator()
+        with torch.no_grad():
+            original.output.weight.uniform_(-1,1)
+            original.output.bias.fill_(1.34)
+        blob = pack_model(original.quantize())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "weights.nnue"
+            path.write_bytes(blob)
+            resumed = Evaluator()
+            initialize_from_export(resumed, path)
+            self.assertEqual(pack_model(resumed.quantize()), blob)
+            path.write_bytes(blob[:-1])
+            with self.assertRaises(ValueError):
+                initialize_from_export(resumed, path)
+
+    def test_frozen_source_and_challenge_exclude_cross_source_symmetries(self):
+        from nnue_train import class_key, partition_labels, symmetries
+
+        base = "000c00000/000000000/000000000/000000000/000000000/000000000/000000000/000000000/000000000/000005000"
+        def placed(square):
+            row = list(base)
+            row[square] = "2"
+            return "".join(row)
+        rows = [(placed(i), "red", g) for i,g in ((0,"train"),(1,"valid"),(2,"challenge"),(3,"train"),(10,"challenge"))]
+        shared, shared_turn, _ = symmetries(placed(0), "red")[2]
+        rows.append((shared, shared_turn, "challenge"))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "labels"
+            path.write_text("".join(json.dumps(dict(board=b,turn=t,groups=[g],teacherCpRed=33))+"\n" for b,t,g in rows))
+            tr,va,te,report=partition_labels(path,1,["valid"],["challenge"],exclude_challenge={class_key(placed(10),"red")})
+        self.assertEqual((len(tr),len(va),len(te)), (1,1,1))
+        self.assertEqual(report["cross_split_classes_removed"], 2)
+
     def test_scale_and_advantage_direction_use_distinct_populations(self):
         import numpy as np
         from nnue_train import advantage_sign, classical_scale

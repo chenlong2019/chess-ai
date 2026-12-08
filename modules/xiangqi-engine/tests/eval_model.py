@@ -30,7 +30,7 @@ def main():
         legal = run("legal", parent, "red").split()
         assert "1716" in legal
         flags = [flag for m in legal if m != "1716" for flag in ("--ban", m)]
-        tokens = run("search", parent, "red", 1, 5000, 1, *flags, "--weights", weights).split()
+        tokens = run("search", parent, "red", 1, 5000, 1, "--no-root-graph", *flags, "--weights", weights).split()
         assert tokens[:4] == ["bestmove", "1716", "score", str(expected)]
         for bad in (model.replace("1.5", "nan"), model.replace("1.5", "65"),
                     model + f"{names[0]} 2\n", "xiangqi-eval-v1\n", model.replace("-v1", "-v0")):

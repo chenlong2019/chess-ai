@@ -282,7 +282,8 @@ async function playGame(plan, task, signal) {
             report = { source: 'forced', code: playable[0] };
         } else {
             const reversible = plan.version >= 2 ? reversibleHistory(game.board, turn, game.history) : undefined;
-            report = await search(plan.engine, plan.players[player], board, turn, plan.search, state, signal, reversible);
+            const competitor = plan.players[player];
+            report = await search(competitor.engine ?? plan.engine, competitor, board, turn, plan.search, state, signal, reversible);
         }
         checkedMove(game, report.code, bans);
         moves.push(moveRecord(turn, report.code));
@@ -321,7 +322,8 @@ async function openOutput(plan) {
     const hash = createHash('sha256');
     hash.update(JSON.stringify([plan.version, plan.search, plan.maxPlies, plan.players, plan.pairs,
         Boolean(plan.singleGamePerStart)]));
-    for (const path of [plan.engine, plan.players.a.weights, plan.players.b.weights, plan.players.a.nnue, plan.players.b.nnue]) {
+    for (const path of [plan.engine, plan.players.a.weights, plan.players.b.weights, plan.players.a.nnue, plan.players.b.nnue,
+        plan.players.a.engine, plan.players.b.engine]) {
         if (path) hash.update(createHash('sha256').update(await readFile(path)).digest());
     }
     const fingerprint = hash.digest('hex');
@@ -345,6 +347,10 @@ async function runPlan(plan, controller) {
     for (const key of ['a', 'b']) {
         const player = plan.players[key];
         assert.ok(typeof player.name === 'string' && player.name.length, 'missing player name');
+        if (player.engine != null) {
+            assert.ok(isAbsolute(player.engine), 'player engine must be an absolute path');
+            await access(player.engine);
+        }
         if (player.weights !== null) {
             assert.ok(isAbsolute(player.weights), 'weights must be an absolute path or null');
             await access(player.weights);
