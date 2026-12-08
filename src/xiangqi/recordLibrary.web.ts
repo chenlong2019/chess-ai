@@ -1,4 +1,4 @@
-import { folderFromName, recordChangedError, sortFolders, type RecordFolder, type RecordSummary, type SavedRecord } from './recordLibrary.types';
+import { folderFromName, recordChangedError, sortFolders, type RecordFolder, type RecordSummary, type SavedRecord, type SelectArchiveRows } from './recordLibrary.types';
 
 const recordStores = ['records', 'summaries'];
 
@@ -59,8 +59,52 @@ export async function createFolder(name: string): Promise<RecordFolder> {
   return folder;
 }
 
+export async function deleteFolder(id: string) {
+  if (!id) return;
+  await transact([...recordStores, 'folders'], 'readwrite', tx => {
+    tx.objectStore('folders').delete(id);
+    const records = tx.objectStore('records');
+    const cursorRequest = tx.objectStore('summaries').index('byFolder').openKeyCursor(id);
+    cursorRequest.onsuccess = () => {
+      const cursor = cursorRequest.result;
+      if (!cursor) return;
+      const read = records.get(cursor.primaryKey);
+      read.onsuccess = () => {
+        const moved: SavedRecord = { ...read.result, folderId: null };
+        records.put(moved);
+        indexSummary(tx, moved);
+        cursor.continue();
+      };
+    };
+  });
+}
+
 function indexSummary(tx: IDBTransaction, { body: _body, ...summary }: SavedRecord) {
   tx.objectStore('summaries').put({ ...summary, folderId: summary.folderId ?? '' });
+}
+
+// Resolve each explicit destination once inside the write transaction. A stale
+// import or edit targeting a deleted folder then lands in the unfiled collection.
+function writeRecords<T>(records: readonly SavedRecord[],
+  action: (tx: IDBTransaction, rows: readonly SavedRecord[], done: (value: T) => void) => void) {
+  return transact<T>([...recordStores, 'folders'], 'readwrite', (tx, done) => {
+    const ids = new Set<string>();
+    for (const record of records) if (record.folderId) ids.add(record.folderId);
+    if (!ids.size) return action(tx, records, done);
+    const missing = new Set<string>();
+    let pending = ids.size;
+    for (const id of ids) {
+      const lookup = tx.objectStore('folders').getKey(id);
+      lookup.onsuccess = () => {
+        if (lookup.result === undefined) missing.add(id);
+        if (--pending === 0) {
+          const rows = missing.size ? records.map(record =>
+            record.folderId && missing.has(record.folderId) ? { ...record, folderId: null } : record) : records;
+          action(tx, rows, done);
+        }
+      };
+    }
+  });
 }
 
 export async function saveRecord(record: SavedRecord, expectedBody?: string | null) {
@@ -68,7 +112,7 @@ export async function saveRecord(record: SavedRecord, expectedBody?: string | nu
     if (!await insertRecordIfAbsent(record)) throw recordChangedError();
     return;
   }
-  const saved = await transact<boolean>(recordStores, 'readwrite', (tx, done) => {
+  const saved = await writeRecords<boolean>([record], (tx, [record], done) => {
     const put = (folderId: string | null) => {
       const entry = { ...record, folderId };
       tx.objectStore('records').put(entry);
@@ -95,22 +139,42 @@ export async function insertRecordIfAbsent(record: SavedRecord): Promise<boolean
   return (await insertRecordsIfAbsent([record])) === 1;
 }
 
+function insertBatch(tx: IDBTransaction, rows: readonly SavedRecord[], done: (count: number) => void) {
+  const store = tx.objectStore('records');
+  let inserted = 0;
+  done(inserted);
+  for (const record of rows) {
+    const add = store.add(record);
+    add.onsuccess = () => {
+      indexSummary(tx, record);
+      done(++inserted);
+    };
+    add.onerror = event => {
+      if (add.error?.name === 'ConstraintError') event.preventDefault();
+    };
+  }
+}
+
 export async function insertRecordsIfAbsent(records: readonly SavedRecord[]): Promise<number> {
   if (!records.length) return 0;
-  return transact<number>(recordStores, 'readwrite', (tx, done) => {
-    const store = tx.objectStore('records');
-    let inserted = 0;
-    done(inserted);
-    for (const record of records) {
-      const add = store.add(record);
-      add.onsuccess = () => {
-        indexSummary(tx, record);
-        done(++inserted);
-      };
-      add.onerror = event => {
-        if (add.error?.name === 'ConstraintError') event.preventDefault();
+  return writeRecords<number>(records, insertBatch);
+}
+
+export function insertArchiveRecords(folderId: string | null, select: SelectArchiveRows) {
+  return transact<number>([...recordStores, 'folders'], 'readwrite', (tx, done) => {
+    const index = tx.objectStore('summaries').index('byFolder');
+    function insertInto(destination: string | null) {
+      const root = index.getAllKeys('');
+      root.onsuccess = () => {
+        const unfiled = root.result.map(String);
+        if (!destination) return insertBatch(tx, select(null, unfiled, unfiled), done);
+        const current = index.getAllKeys(destination);
+        current.onsuccess = () => insertBatch(tx, select(destination, current.result.map(String), unfiled), done);
       };
     }
+    if (!folderId) return insertInto(null);
+    const folder = tx.objectStore('folders').getKey(folderId);
+    folder.onsuccess = () => insertInto(folder.result === undefined ? null : folderId);
   });
 }
 

@@ -1,5 +1,5 @@
 import { decodeCbl } from './cbl';
-import { insertRecordsIfAbsent } from './recordLibrary';
+import { insertArchiveRecords } from './recordLibrary';
 import type { SavedRecord } from './recordLibrary.types';
 
 // Two independent 32-bit accumulators keep archive IDs stable on Hermes and
@@ -21,12 +21,23 @@ export async function importCblRecords(bytes: Uint8Array, folderId: string | nul
   onProgress?.(0, total);
   const archive = archiveKey(bytes);
   const saved = Date.now();
-  const records: SavedRecord[] = games.map((game, index) => ({
-    id: `cbl:${folderId ?? ''}:${archive}:${String(index).padStart(8, '0')}`,
-    folderId, saved: saved - index, title: game.title, body: game.body, plies: game.plies,
-    result: game.result === '*' ? '进行中' : game.result === '1/2-1/2' ? '和棋' : '已结束',
-  }));
-  const added = await insertRecordsIfAbsent(records);
+  const added = await insertArchiveRecords(folderId, (destination, currentIds, unfiledIds) => {
+    // The final two ID fields identify a source game even after a folder is removed.
+    const present = new Set(currentIds.filter(id => id.startsWith('cbl:')).map(id => id.slice(id.indexOf(':', 4) + 1)));
+    const unfiled = new Set(unfiledIds);
+    const records: SavedRecord[] = [];
+    for (const [index, game] of games.entries()) {
+      const source = `${archive}:${String(index).padStart(8, '0')}`;
+      if (present.has(source)) continue;
+      const prefix = 'cbl:' + (destination ?? '');
+      let id = prefix + ':' + source;
+      // Recreating a folder must coexist with every previous copy and its notes.
+      for (let copy = 1; unfiled.has(id); copy++) id = `${prefix}~${copy}:${source}`;
+      records.push({ id, folderId: destination, saved: saved - index, title: game.title, body: game.body,
+        plies: game.plies, result: game.result === '*' ? '进行中' : game.result === '1/2-1/2' ? '和棋' : '已结束' });
+    }
+    return records;
+  });
   onProgress?.(total, total);
   return { total, added, sections };
 }

@@ -1,5 +1,5 @@
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
-import { folderFromName, recordChangedError, sortFolders, type RecordFolder, type RecordSummary, type SavedRecord } from './recordLibrary.types';
+import { folderFromName, recordChangedError, sortFolders, type RecordFolder, type RecordSummary, type SavedRecord, type SelectArchiveRows } from './recordLibrary.types';
 
 async function open() {
   const db = await openDatabaseAsync('xiangqi-records.db');
@@ -38,9 +38,19 @@ export async function createFolder(name: string): Promise<RecordFolder> {
   return folder;
 }
 
+export async function deleteFolder(id: string) {
+  if (!id) return;
+  await write(db => db.withExclusiveTransactionAsync(async tx => {
+    await tx.runAsync('UPDATE records SET folderId = NULL WHERE folderId = ?', id);
+    await tx.runAsync('DELETE FROM record_folders WHERE id = ?', id);
+  }));
+}
+
 const insertColumns = 'INSERT INTO records (id, saved, title, plies, body, metadata, folderId) ';
 const insertSql = insertColumns + 'VALUES ';
-const placeholders = '(?, ?, ?, ?, ?, ?, ?)';
+// A destination selected before its folder was deleted resolves to the unfiled collection.
+const valueFields = '?, ?, ?, ?, ?, ?, (SELECT id FROM record_folders WHERE id = ?)';
+const placeholders = '(' + valueFields + ')';
 const skipDuplicate = ' ON CONFLICT(id) DO NOTHING';
 function values({ id, saved, title, plies, body, folderId, ...metadata }: SavedRecord) {
   return [id, saved, title, plies, body, JSON.stringify(metadata), folderId ?? null];
@@ -54,7 +64,7 @@ export async function saveRecord(record: SavedRecord, expectedBody?: string | nu
   const entries = values(record);
   // The SELECT produces no input row if a concurrent save or deletion won.
   const insert = expectedBody === undefined ? insertSql + placeholders :
-    insertColumns + 'SELECT ?, ?, ?, ?, ?, ?, ? FROM records WHERE id = ? AND body = ?';
+    insertColumns + 'SELECT ' + valueFields + ' FROM records WHERE id = ? AND body = ?';
   if (expectedBody !== undefined) entries.push(record.id, expectedBody);
   const result = await write(db => db.runAsync(insert + `
     ON CONFLICT(id) DO UPDATE SET saved=excluded.saved, title=excluded.title, plies=excluded.plies,
@@ -68,20 +78,40 @@ export async function insertRecordIfAbsent(record: SavedRecord): Promise<boolean
   return result.changes === 1;
 }
 
+// Keep each statement below even SQLite builds with a 999-variable limit.
+const perStatement = 100;
+async function insertBatch(db: SQLiteDatabase, records: readonly SavedRecord[]) {
+  let inserted = 0;
+  for (let offset = 0; offset < records.length; offset += perStatement) {
+    const rows = records.slice(offset, offset + perStatement);
+    inserted += (await db.runAsync(insertSql + rows.map(() => placeholders).join(',') + skipDuplicate, rows.flatMap(values))).changes;
+  }
+  return inserted;
+}
+
 export async function insertRecordsIfAbsent(records: readonly SavedRecord[]): Promise<number> {
   if (!records.length) return 0;
-  // Keep each statement below even SQLite builds with a 999-variable limit.
-  const perStatement = 100;
-  const insert = (db: SQLiteDatabase, rows: readonly SavedRecord[]) => db.runAsync(
-    insertSql + rows.map(() => placeholders).join(',') + skipDuplicate, rows.flatMap(values),
-  );
   return write(async db => {
-    if (records.length <= perStatement) return (await insert(db, records)).changes;
+    if (records.length <= perStatement) return insertBatch(db, records);
     let inserted = 0;
     await db.withExclusiveTransactionAsync(async tx => {
-      for (let offset = 0; offset < records.length; offset += perStatement) {
-        inserted += (await insert(tx, records.slice(offset, offset + perStatement))).changes;
-      }
+      inserted = await insertBatch(tx, records);
+    });
+    return inserted;
+  });
+}
+
+export function insertArchiveRecords(folderId: string | null, select: SelectArchiveRows) {
+  return write(async db => {
+    let inserted = 0;
+    await db.withExclusiveTransactionAsync(async tx => {
+      const folder = folderId && await tx.getFirstAsync<{ id: string }>('SELECT id FROM record_folders WHERE id = ?', folderId);
+      const destination = folder ? folder.id : null;
+      const ids = async (id: string | null) => (await tx.getAllAsync<{ id: string }>(
+        'SELECT id FROM records WHERE folderId IS ?', id)).map(row => row.id);
+      const unfiled = await ids(null);
+      const current = destination ? await ids(destination) : unfiled;
+      inserted = await insertBatch(tx, select(destination, current, unfiled));
     });
     return inserted;
   });

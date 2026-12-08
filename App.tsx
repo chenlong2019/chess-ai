@@ -5,7 +5,7 @@ import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, Scro
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usesCpp } from './src/xiangqi/analysisClient';
 import { advanceStudyReview, readGameRecord, restoreGameRecord, reviewCheckNotice, useGame, type Settings } from './src/xiangqi/useGame';
-import { listFolders, listRecords, loadRecord, saveRecord, deleteRecord, insertRecordIfAbsent } from './src/xiangqi/recordLibrary';
+import { deleteFolder, listFolders, listRecords, loadRecord, saveRecord, deleteRecord, insertRecordIfAbsent } from './src/xiangqi/recordLibrary';
 import type { RecordFolder, RecordSummary, SavedRecord } from './src/xiangqi/recordLibrary.types';
 import { moveToString } from './src/xiangqi/engine/chess-ai';
 import type { GridPoint, PieceColor } from './src/xiangqi/types';
@@ -296,24 +296,29 @@ function DismissibleModal({visible, onClose, backdropStyle, children}: {
   </Modal>;
 }
 
-function ReplaceMatchDialog({ show, cancel, confirm }: {
+function ConfirmDialog({ show, cancel, confirm, title, message, action, busy = false }: {
   show: boolean; cancel: () => void; confirm: () => void;
+  title: string; message: string; action: string; busy?: boolean;
 }) {
   const colors = useAppearance();
   return <DismissibleModal visible={show} onClose={cancel} backdropStyle={[entryStyles.overlay, {backgroundColor: colors.backdrop}]}>
       <View accessibilityViewIsModal style={[entryStyles.alert, {backgroundColor: colors.surface}]}>
-        <Text accessibilityRole="header" style={[entryStyles.alertTitle, {color: colors.text}]}>开始新对局？</Text>
-        <Text style={[entryStyles.alertBody, {color: colors.secondaryText}]}>当前棋局将被替换。想稍后复盘，可以先保存棋谱。</Text>
+        <Text accessibilityRole="header" numberOfLines={2} style={[entryStyles.alertTitle, {color: colors.text}]}>{title}</Text>
+        <Text style={[entryStyles.alertBody, {color: colors.secondaryText}]}>{message}</Text>
         <View style={[entryStyles.alertActions,{borderColor:colors.separator}]}>
-          <Pressable accessibilityRole="button" onPress={cancel} style={entryStyles.alertAction}>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={cancel} style={entryStyles.alertAction}>
             <Text style={[entryStyles.actionLabel,{color:colors.accent}]}>取消</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" onPress={confirm} style={[entryStyles.alertAction,{borderLeftWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}]}>
-            <Text style={[entryStyles.actionLabel,{color:colors.danger}]}>开始新局</Text>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={confirm} style={[entryStyles.alertAction,{borderLeftWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}]}>
+            <Text style={[entryStyles.actionLabel,{color:colors.danger}]}>{action}</Text>
           </Pressable>
         </View>
       </View>
   </DismissibleModal>;
+}
+
+function ReplaceMatchDialog(props: { show: boolean; cancel: () => void; confirm: () => void }) {
+  return <ConfirmDialog {...props} title="开始新对局？" message="当前棋局将被替换。想稍后复盘，可以先保存棋谱。" action="开始新局"/>;
 }
 
 function EntryRow({ title, detail, icon, onPress, divider = false }: {
@@ -433,7 +438,7 @@ const entryStyles = StyleSheet.create({
   options: {flexDirection:'row',flexWrap:'wrap',gap:8},
   overlay: {flex:1,justifyContent:'center',alignItems:'center',padding:24},
   alert: {width:'100%',maxWidth:320,borderRadius:18,overflow:'hidden'},
-  alertTitle: {textAlign:'center',fontSize:18,fontWeight:'700',marginTop:22},
+  alertTitle: {textAlign:'center',fontSize:18,fontWeight:'700',marginTop:22,paddingHorizontal:18},
   alertBody: {textAlign:'center',fontSize:15,lineHeight:22,paddingHorizontal:18,marginVertical:12},
   alertActions: {flexDirection:'row',borderTopWidth:StyleSheet.hairlineWidth},
   alertAction: {flex:1,minHeight:48,justifyContent:'center',alignItems:'center'},
@@ -524,19 +529,32 @@ export function LibraryScreen() {
   const [feedback,setFeedback]=useState('');
   const [picking,setPicking]=useState(false);
   const [dialog,setDialog]=useState<{file:RecordFileInput|null}|null>(null);
+  const [filter,setFilter]=useState('全部');
+  const [removing,setRemoving]=useState('');
+  const [deleteTarget,setDeleteTarget]=useState<RecordFolder|null>(null);
+  const [deletingFolder,setDeletingFolder]=useState(false);
+  const deleting=useRef(false);
+  const currentFolder=folders.find(item=>item.id===folderId);
+  const showFolder=useCallback((id:string|null)=>{
+    setFilter('全部'); setRemoving(''); setFeedback(''); setDeleteTarget(null);
+    router.setParams({folder:id ?? ''});
+  },[]);
   useFocusEffect(useCallback(() => {
     if (selfplay) return;
     let active = true;
     setError('');
     setEntries(null);
     Promise.all([listFolders(),listRecords(folderId)]).then(([dirs,rows]) => {
-      if(active){setFolders(dirs); setEntries(rows);}
+      if(!active) return;
+      if(folderId && !dirs.some(dir=>dir.id===folderId)) {
+        showFolder(null);
+        return;
+      }
+      setFolders(dirs); setEntries(rows);
     })
       .catch(() => { if (active) setError('无法读取棋谱列表'); });
     return () => { active = false; };
-  }, [selfplay,folderId,refresh]));
-  const [filter,setFilter]=useState('全部');
-  const [removing,setRemoving]=useState('');
+  }, [selfplay,folderId,refresh,showFolder]));
   async function pickFile() {
     if(picking) return;
     setPicking(true); setError('');
@@ -546,9 +564,19 @@ export function LibraryScreen() {
     } catch(e) {setError(e instanceof Error ? e.message : '无法读取文件，请重试');}
     finally {setPicking(false);}
   }
-  function showFolder(id:string|null) {
-    setFilter('全部'); setRemoving(''); setFeedback('');
-    router.setParams({folder:id ?? ''});
+  async function removeFolder() {
+    if(!deleteTarget || deleting.current) return;
+    deleting.current=true; setDeletingFolder(true);
+    try {
+      await deleteFolder(deleteTarget.id);
+      showFolder(null);
+      setFeedback('已删除目录');
+    } catch {
+      setDeleteTarget(null);
+      setError('未能删除目录，请重试');
+    } finally {
+      deleting.current=false; setDeletingFolder(false);
+    }
   }
   function finishImport({folderId:target,message,recordId}:LibraryImportResult) {
     setDialog(null);
@@ -581,11 +609,17 @@ export function LibraryScreen() {
         data={visible ?? []} keyExtractor={entry=>entry.id}
         ListHeaderComponent={<View style={styles.librarySections}>
           {folderId ? <>
-            <Pressable accessibilityRole="button" accessibilityLabel="返回棋谱根目录" onPress={()=>showFolder(null)}
-              style={({pressed})=>[styles.folderBack, pressed && styles.pressed]}>
-              <AppIcon name="back" size={16} color={colors.accent}/><Text style={styles.buttonText}>我的棋谱</Text>
-            </Pressable>
-            <Text accessibilityRole="header" style={styles.heading}>{folders.find(item=>item.id===folderId)?.name ?? '棋谱目录'}</Text>
+            <View style={styles.noteHeading}>
+              <Pressable accessibilityRole="button" accessibilityLabel="返回棋谱根目录" onPress={()=>showFolder(null)}
+                style={({pressed})=>[styles.folderBack, pressed && styles.pressed]}>
+                <AppIcon name="back" size={16} color={colors.accent}/><Text style={styles.buttonText}>我的棋谱</Text>
+              </Pressable>
+              {currentFolder && <Pressable accessibilityRole="button" onPress={()=>setDeleteTarget(currentFolder)}
+                style={({pressed})=>[styles.button,pressed && styles.pressed]}>
+                <Text style={[styles.buttonText,{color:colors.danger}]}>删除目录</Text>
+              </Pressable>}
+            </View>
+            <Text accessibilityRole="header" style={styles.heading}>{currentFolder?.name ?? '棋谱目录'}</Text>
           </> : <>
             <View style={styles.noteHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>目录</Text>
               <Button label="新建目录" onPress={()=>setDialog({file:null})}/></View>
@@ -595,7 +629,7 @@ export function LibraryScreen() {
               <AppIcon name="folder" color={colors.accent}/><Text style={styles.folderName}>{item.name}</Text>
               <AppIcon name="chevron" size={15} color={colors.secondaryText}/>
             </Pressable>)}</View>}
-            <Text accessibilityRole="header" style={styles.sectionTitle}>{folders.length ? '未归档棋谱' : '棋谱列表'}</Text>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>未归档棋谱</Text>
           </>}
           <View style={styles.actions}>{['全部','胜利','失败','和棋'].map(v=><Chip label={v} key={v} selected={v===filter} press={()=>setFilter(v)}/>)}</View>
           {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.status}>{feedback}</Text>}
@@ -615,6 +649,9 @@ export function LibraryScreen() {
     </View>}
     {dialog && <RecordFolderDialog file={dialog.file} folders={folders} currentFolderId={folderId}
       settings={game.settings} onClose={()=>setDialog(null)} onDone={finishImport}/>}
+    {deleteTarget && deleteTarget.id===folderId && !selfplay && <ConfirmDialog show busy={deletingFolder}
+      title={`删除目录「${deleteTarget.name}」？`} message="目录中的棋谱将移到「未归档棋谱」。"
+      action={deletingFolder?'删除中…':'确认删除目录'} cancel={()=>{if(!deleting.current) setDeleteTarget(null);}} confirm={removeFolder}/>}
     <Navigation/>
   </View>;
 }
@@ -944,7 +981,8 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     writing.current=token;
     setSaving(true);
     try {
-      await saveRecord(saved,localCopy?record.body:null);
+      // Editing a replay keeps its current folder, even if another screen removed the original folder.
+      await saveRecord(localCopy ? {...saved,folderId:undefined} : saved,localCopy?record.body:null);
       if(writing.current!==token) return false;
       setRecord(saved); setParsed(data); setLocalCopy(true); afterSave();
       return true;

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
@@ -39,6 +40,51 @@ async function checkFolders(call) {
   assert.equal((await call('listRecords', first.id)).length, rows.length - 1);
   assert.equal((await call('listRecords')).length, rows.length);
   await checkConditionalWrites(call, first.id);
+  await checkFolderDeletion(call, first, second);
+}
+
+async function checkFolderDeletion(call, folder, other) {
+  const annotated = {
+    id: 'cbl:' + folder.id + ':archive:00000001', folderId: folder.id, saved: 500, title: '比赛复盘',
+    plies: 1, result: '进行中', body: JSON.stringify({
+      format: 'xiangqi-record', version: 1, turn: 'black', cursor: 1,
+      moves: [['red', 7, 7, 4, 7]], annotations: { 1: '中炮' },
+      variations: [{ parent: -1, start: 0, moves: [['red', 7, 9, 6, 7]], annotations: { 1: '另一走法' } }],
+    }),
+  };
+  const sibling = { ...annotated, id: 'different-game', folderId: other.id };
+  await call('insertRecordsIfAbsent', [annotated, sibling]);
+  const before = await call('listRecords', folder.id);
+  const originalRoot = await call('loadRecord', oldRecord.id);
+  await call('deleteFolder', folder.id);
+  await call('deleteFolder', folder.id);
+  assert.deepEqual((await call('listFolders')).map(f => f.id), [other.id]);
+  assert.deepEqual(await call('listRecords', folder.id), []);
+  const root = await call('listRecords', null);
+  assert.equal(root.length, before.length + 1);
+  assert.deepEqual(root.filter(row => row.id !== oldRecord.id), before.map(row => ({ ...row, folderId: null })));
+  assert.deepEqual(await call('loadRecord', annotated.id), { ...annotated, folderId: null });
+  assert.deepEqual(await call('loadRecord', oldRecord.id), originalRoot);
+  assert.deepEqual(await call('loadRecord', sibling.id), sibling);
+  assert.deepEqual((await call('listRecords', other.id)).map(row => row.id), [sibling.id]);
+
+  // A save dialog or import may still hold the deleted folder ID.
+  const updated = { ...annotated, title: '续编' };
+  await call('saveRecord', updated, annotated.body);
+  assert.deepEqual(await call('loadRecord', updated.id), { ...updated, folderId: null });
+  const late = { ...annotated, id: 'late-import' };
+  assert.equal(await call('insertRecordsIfAbsent', [late, annotated]), 1);
+  assert.deepEqual(await call('loadRecord', late.id), { ...late, folderId: null });
+  assert.ok((await call('listRecords', null)).some(row => row.id === late.id));
+  assert.deepEqual(await call('listRecords', folder.id), []);
+
+  const empty = await call('createFolder', folder.name);
+  assert.deepEqual(await call('listRecords', empty.id), []);
+  const concurrent = { ...annotated, folderId: empty.id, id: 'concurrent-import' };
+  await Promise.all([call('deleteFolder', empty.id), call('insertRecordIfAbsent', concurrent)]);
+  assert.deepEqual(await call('loadRecord', concurrent.id), { ...concurrent, folderId: null });
+  assert.ok((await call('listRecords', null)).some(row => row.id === concurrent.id));
+  assert.deepEqual((await call('listFolders')).map(f => f.id), [other.id]);
 }
 
 async function checkConditionalWrites(call, folderId) {
@@ -78,7 +124,7 @@ export async function openDatabaseAsync() {
   return api;
 }
 
-test('SQLite upgrades old records and preserves folder membership during batch imports and edits', async t => {
+test('SQLite preserves records across upgrades, imports, edits and folder deletion', async t => {
   sqlite = new DatabaseSync(':memory:');
   t.after(() => sqlite.close());
   sqlite.exec('CREATE TABLE records (id TEXT PRIMARY KEY, saved INTEGER, title TEXT, plies INTEGER, body TEXT)');
@@ -92,9 +138,61 @@ test('SQLite upgrades old records and preserves folder membership during batch i
   t.after(() => hooks.deregister());
   const library = await import(nativeModule);
   await checkFolders((method, ...args) => library[method](...args));
+  const folder = await library.createFolder('回滚');
+  const record = { ...oldRecord, id: 'rollback', folderId: folder.id };
+  await library.saveRecord(record);
+  sqlite.exec("CREATE TRIGGER fail_folder_delete AFTER DELETE ON record_folders BEGIN SELECT RAISE(ABORT, 'test rollback'); END");
+  await assert.rejects(library.deleteFolder(folder.id), /test rollback/);
+  assert.ok((await library.listFolders()).some(item => item.id === folder.id));
+  assert.deepEqual(await library.loadRecord(record.id), record);
+  assert.deepEqual((await library.listRecords(folder.id)).map(item => item.id), [record.id]);
 });
 
-test('IndexedDB upgrades v1 summaries and commits batch imports together with their folder index', async t => {
+test('CBL reimport follows current folders and keeps every edited unfiled copy', async t => {
+  sqlite = new DatabaseSync(':memory:');
+  t.after(() => sqlite.close());
+  const libraryURL = source('recordLibrary.ts').href + '?cbl-folders';
+  const hooks = registerHooks({ resolve(specifier, context, next) {
+    if (specifier === './recordLibrary') return { url: libraryURL, shortCircuit: true };
+    if (specifier === 'expo-sqlite') return { url: import.meta.url, shortCircuit: true };
+    if (specifier.startsWith('.') && context.parentURL) {
+      for (const ext of ['.ts', '.js']) {
+        const url = new URL(specifier + ext, context.parentURL);
+        if (existsSync(url)) return { url: url.href, shortCircuit: true };
+      }
+    }
+    return next(specifier, context);
+  } });
+  t.after(() => hooks.deregister());
+  const { importCblRecords } = await import(source('importCbl.ts').href);
+  const library = await import(libraryURL);
+  // A synthetic CBL with one annotated move from the standard opening.
+  const bytes = process.env.CBL_YINCHUAN_FILE ? await readFile(process.env.CBL_YINCHUAN_FILE) :
+    Buffer.from('Q0NCcmlkZ2UVAAAAAQAAAN0AAAB4nGNgIBcwQunZDAwMUlpWXlFZVV2zNDrEzcPLpwsqGjoGJhY2TlRuFjEJKZnCSMAsKgFGMC53Z2DIyy9J5eUCABBlDds=', 'base64');
+  const total = process.env.CBL_YINCHUAN_FILE ? 45 : 1;
+  const edited = new Map();
+  for (const name of ['开局', '残局', '开局']) {
+    const folder = await library.createFolder(name);
+    const imports = await Promise.all([importCblRecords(bytes, folder.id), importCblRecords(bytes, folder.id)]);
+    assert.equal(imports[0].added + imports[1].added, total);
+    const rows = await library.listRecords(folder.id);
+    assert.equal(rows.length, total);
+    const record = await library.loadRecord(rows[0].id);
+    const body = JSON.parse(record.body);
+    body.annotations[0] = '笔记 ' + edited.size;
+    const updated = { ...record, body: JSON.stringify(body) };
+    await library.saveRecord(updated, record.body);
+    edited.set(record.id, updated.body);
+    await library.deleteFolder(folder.id);
+    assert.equal((await importCblRecords(bytes, null)).added, 0);
+    assert.equal((await importCblRecords(bytes, folder.id)).added, 0);
+  }
+  assert.equal(edited.size, 3);
+  assert.equal((await library.listRecords(null)).length, 3 * total);
+  for (const [id, body] of edited) assert.equal((await library.loadRecord(id)).body, body);
+});
+
+test('IndexedDB keeps records and their index in sync through imports, edits and folder deletion', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();

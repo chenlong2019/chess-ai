@@ -14,6 +14,7 @@ const resolver = registerHooks({ resolve(specifier, context, next) {
   return next(specifier, context);
 } });
 const { decodeCbl } = await import('../src/xiangqi/cbl.ts');
+const { parseRecordText } = await import('../src/xiangqi/recordFormat.ts');
 resolver.deregister();
 
 const start = '89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321';
@@ -27,7 +28,7 @@ function field(value = '') {
   const bytes = Buffer.from(value);
   return join(u32(bytes.length), bytes);
 }
-function legacy(rows, comments) {
+function legacy(rows, comments, { compression = 1, preface = '', gameCount = 1 } = {}) {
   const setup = Buffer.from('1a2a3a4a5a6a7a8a9a2888173757779711213141516171819123831434547494', 'hex');
   const steps = rows.map(([depth, from, to]) => Buffer.from([depth, 0, from, to, 0, 0]));
   const game = join(setup, u32(1), field('event'), u32(1), field('game'),
@@ -35,8 +36,9 @@ function legacy(rows, comments) {
     field(), field(), field(), field(), field('intro||line 2'), Buffer.alloc(39), u32(steps.length), ...steps,
     Buffer.from(comments));
   const data = join(field(Buffer.from('c6e5c6d7', 'hex')), field(), field(), field(), field(),
-    Buffer.alloc(38), u32(1), u32(0), u32(game.length + 4), game);
-  return join(Buffer.from('CCBridge'), u32(0x15), u32(1), u32(data.length), deflateSync(data));
+    Buffer.alloc(38), u32(gameCount), field(preface), ...Array(gameCount).fill(join(u32(game.length + 4), game)));
+  return join(Buffer.from('CCBridge'), u32(0x15), u32(compression), u32(data.length),
+    compression ? deflateSync(data, { level: compression === 3 ? 9 : 1 }) : data);
 }
 
 test('GBK compressed library keeps opening, nested lines, sibling alternatives and notes', () => {
@@ -54,6 +56,18 @@ test('GBK compressed library keeps opening, nested lines, sibling alternatives a
   assert.deepEqual(record.variations.map(line => [line.parent, line.start, line.moves.length, line.annotations]),
     [[-1, 1, 2, { 1: 'alt' }], [0, 2, 1, { 1: 'nested\nline two' }], [-1, 1, 1, { 1: 'sibling' }]]);
   assert.equal(record.variations[0].firstMoveName, '卒1进1');
+});
+
+test('legacy archives keep the GBK library preface on the first game and preserve game notes', () => {
+  const preface = Buffer.from('c6e5c6d77c7c41', 'hex'); // 棋谱||A
+  for (const compression of [0, 1, 3]) {
+    const archive = legacy([[1, 0x77, 0x47]], 'move note\r\n', { compression, preface, gameCount: 2 });
+    const { games } = decodeCbl(archive);
+    assert.equal(games.length, 2);
+    const [first, second] = games.map(game => parseRecordText(game.body));
+    assert.deepEqual(first.annotations, { 0: '【棋库简介】\n棋谱\nA\n\nintro\nline 2', 1: 'move note' });
+    assert.deepEqual(second.annotations, { 0: 'intro\nline 2', 1: 'move note' });
+  }
 });
 
 function modernRecord(version) {
@@ -143,6 +157,17 @@ test('corrupt archives, illegal branches and incomplete comments fail the whole 
   assert.throws(() => decodeCbl(Buffer.from('bad')), /无法识别/);
 });
 
+test('unknown compression and truncated or invalid GBK library prefaces are rejected', () => {
+  const rows = [[1, 0x77, 0x47]];
+  const unsupported = legacy(rows, '', { compression: 99 });
+  assert.throws(() => decodeCbl(unsupported), /压缩方式/);
+  const raw = legacy(rows, '', { compression: 0, preface: 'preface marker' });
+  const lengthOffset = raw.indexOf('preface marker') - 4;
+  raw.writeUInt32LE(raw.length, lengthOffset);
+  assert.throws(() => decodeCbl(raw), /数据不完整/);
+  assert.throws(() => decodeCbl(legacy(rows, '', { compression: 3, preface: Buffer.from([0x81]) })), /文字编码/);
+});
+
 // Supply the downloaded archive locally without redistributing its contents.
 if (process.env.CBL_SAMPLE_FILE) test('全国最佳一盘棋 round-trips every main and variation node', () => {
   const { title, games } = decodeCbl(readFileSync(process.env.CBL_SAMPLE_FILE));
@@ -156,4 +181,20 @@ if (process.env.CBL_SAMPLE_FILE) test('全国最佳一盘棋 round-trips every m
     r.variations.reduce((n, v) => n + Object.keys(v.annotations ?? {}).length, 0)), [30, 26, 24, 21, 20]);
   assert.equal(records[0].pgnHeaders.Red, '李义庭');
   assert.match(records[0].annotations[4], /^黑方进3卒是屏风马应中炮/);
+});
+
+if (process.env.CBL_YINCHUAN_FILE) test('银川棋路 imports every game, variation and move comment', () => {
+  const { title, games } = decodeCbl(readFileSync(process.env.CBL_YINCHUAN_FILE));
+  assert.equal(title, '银川棋路');
+  assert.equal(games.length, 45);
+  assert.equal(games[0].title, '01. 一步软着足以致命');
+  assert.equal(games.at(-1).title, '45. 完善自我成大业');
+  const records = games.map(game => parseRecordText(game.body));
+  const variations = records.flatMap(record => record.variations ?? []);
+  assert.equal(variations.length, 9);
+  assert.equal(records.reduce((sum, record) => sum + record.moves.length, 0), 4060);
+  assert.equal(variations.reduce((sum, line) => sum + line.moves.length, 0), 90);
+  const moveNotes = [...records, ...variations].flatMap(line => Object.keys(line.annotations ?? {}).filter(ply => ply !== '0'));
+  assert.equal(moveNotes.length, 783);
+  assert.match(records[0].annotations[0], /^【棋库简介】\n1975年/);
 });

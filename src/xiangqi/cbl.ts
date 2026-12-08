@@ -159,7 +159,7 @@ function packedSquare(value: number) {
   return row * 9 + col;
 }
 
-function legacyGame(bytes: Uint8Array, index: number) {
+function legacyGame(bytes: Uint8Array, index: number, libraryIntro: string) {
   if (bytes.length > maxRecordChars * 4) damaged(`第 ${index + 1} 局超过单盘棋谱容量`);
   const reader = new Reader(bytes);
   const board: number[] = Array(90).fill(0);
@@ -195,7 +195,8 @@ function legacyGame(bytes: Uint8Array, index: number) {
     steps.push({ depth: nodes[p] + 256 * nodes[p + 1], from: packedSquare(nodes[p + 2]),
       to: packedSquare(nodes[p + 3]), note: comments[i]?.replace(/\|\|/g, '\n') ?? '' });
   }
-  return buildGame(index, board, side === 2 ? 'black' : 'red', headers, result, intro, steps);
+  const openingNote = libraryIntro ? ['【棋库简介】\n' + libraryIntro, intro].filter(Boolean).join('\n\n') : intro;
+  return buildGame(index, board, side === 2 ? 'black' : 'red', headers, result, openingNote, steps);
 }
 
 function legacyLibrary(bytes: Uint8Array) {
@@ -204,7 +205,8 @@ function legacyLibrary(bytes: Uint8Array) {
   if (file.uint32() !== 0x15) damaged('棋库版本暂不支持');
   const compression = file.uint32(), size = file.uint32();
   const payload = file.take(bytes.length - file.position);
-  if (compression !== 1 && compression !== 0) damaged('压缩方式暂不支持');
+  // Legacy writers use both 1 and 3 for a zlib stream with an Adler-32 trailer.
+  if (compression !== 0 && compression !== 1 && compression !== 3) damaged('压缩方式暂不支持');
   const data = compression ? unpack(payload, size) : payload;
   if (data.length !== size) damaged('棋库长度错误');
   const reader = new Reader(data);
@@ -212,12 +214,12 @@ function legacyLibrary(bytes: Uint8Array) {
   for (let i = 0; i < 4; i++) reader.string(); // library description and authorship
   reader.take(38);
   const count = reader.uint32();
-  reader.uint32();
+  const libraryIntro = reader.string().replace(/\|\|/g, '\n');
   if (!count || count > data.length / 80) damaged('棋局数量无效');
   const games: CblGame[] = [];
   for (let i = 0; i < count; i++) {
     const sizeWithLength = reader.uint32();
-    games.push(legacyGame(reader.take(sizeWithLength - 4), i));
+    games.push(legacyGame(reader.take(sizeWithLength - 4), i, i === 0 ? libraryIntro : ''));
   }
   if (reader.position !== data.length) damaged('棋库末尾有未读取的数据');
   return { title, games };

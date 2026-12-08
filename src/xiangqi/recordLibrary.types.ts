@@ -13,6 +13,11 @@ export interface SavedRecord extends RecordSummary {
   body: string;
 }
 
+// Called inside the storage write transaction, after resolving the destination.
+// Folder deletion can leave multiple separately annotated copies in unfiled.
+export type SelectArchiveRows = (destination: string | null, currentIds: readonly string[],
+  unfiledIds: readonly string[]) => SavedRecord[];
+
 export function recordChangedError() {
   return Object.assign(new Error('棋谱已更改，请重新载入后再试'), { code: 'RECORD_CHANGED' });
 }
