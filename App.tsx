@@ -1079,8 +1079,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
       state={{pieces:position.pieces,turn:position.turn,selected,legalTargets:studyInput?.legalTargets??[],lastMove:review.history[cursor-1]?.move}}/>
       {notice && <CheckNotice label={notice} key={lineIndex+':'+cursor+':'+notice}/>}</View>}
     <View style={[styles.reviewPanel,wide && styles.reviewSidebar]}>
-      {review && (visibleFork ? <ForkChoices fork={visibleFork} onPick={selectLine} onExpand={showFork}/> :
-        <View style={styles.studyHelp}><Text style={styles.status}>点棋子再点落点，即可试走。</Text></View>)}
+      {review && visibleFork && <ForkChoices fork={visibleFork} onPick={selectLine} onExpand={showFork}/>}
       {review && <View style={styles.playbackRow}>
         <PlaybackTool label={playing?'暂停':'自动播放'} disabled={!review.history.length} onPress={()=>{
           if(writing.current) return;
@@ -1350,7 +1349,6 @@ function createStyles(p:AppAppearance) {
     reviewPanel:{flex:1,width:'100%',maxWidth:640,minHeight:0,alignSelf:'center',paddingHorizontal:12,paddingBottom:8,gap:6},
     reviewSidebar:{maxWidth:300,alignSelf:'stretch'},
     forkRow:{flexDirection:'row',alignItems:'stretch',gap:4,flexShrink:0},
-    studyHelp:{minHeight:44,justifyContent:'center',paddingHorizontal:8,flexShrink:0},
     forkLabel:{minWidth:44,minHeight:46,alignItems:'center',justifyContent:'center'},
     forkScroll:{flex:1,minWidth:0},
     forkOptions:{flexGrow:1,gap:3},
