@@ -1,5 +1,5 @@
 import type { GridPoint, Piece, PieceColor, PieceKind } from './types';
-import { isCheck } from './engine/ChessPieceRule';
+import { isCheck } from './engine/ChessPieceRule.js';
 
 const kinds: PieceKind[] = ['rook','horse','elephant','advisor','king','cannon','pawn'];
 export function encode(pieces: Piece[]) {

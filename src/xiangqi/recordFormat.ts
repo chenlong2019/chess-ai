@@ -53,7 +53,7 @@ function validateAnnotations(value: unknown, plies: number): Annotations {
   return value as Annotations;
 }
 
-function readFen(fen: string) {
+export function readFen(fen: string) {
   const [placement, side, , , , fullmove] = fen.trim().split(/\s+/);
   if (!['w', 'r', 'b'].includes(side)) throw Error('FEN 先行方无效');
   const rows = placement.split('/').map(row => {
@@ -70,11 +70,11 @@ function readFen(fen: string) {
   return { board: rows.join('/'), side: (side === 'b' ? 'black' : 'red') as PieceColor, round };
 }
 
-function writeFen(board: string, side: PieceColor, round: number) {
+export function writeFen(board: string, side: PieceColor, round: number, quietPlies = 0) {
   if (!/^[0-9a-e]{9}(\/[0-9a-e]{9}){9}$/.test(board)) throw Error('起始棋盘格式无效');
   const rows = board.split('/').map(row => Array.from(row, ch => fenPieces[parseInt(ch, 16)]).join('')
     .replace(/0+/g, zeros => String(zeros.length)));
-  return `${rows.join('/')} ${side === 'red' ? 'w' : 'b'} - - 0 ${round}`;
+  return `${rows.join('/')} ${side === 'red' ? 'w' : 'b'} - - ${quietPlies} ${round}`;
 }
 
 // Chinese Chess PGN uses ICCS squares A0..I9, seen from Red's baseline.
