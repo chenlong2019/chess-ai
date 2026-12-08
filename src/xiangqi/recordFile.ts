@@ -1,14 +1,20 @@
 import { getDocumentAsync } from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import { shareAsync } from 'expo-sharing';
-import { exportPgn, maxRecordChars } from './recordFormat';
+import { exportPgn } from './recordFormat';
+import { readSingleRecordFile, type RecordFileInput } from './recordFileInput';
 
-export async function readRecordFile() {
+export async function pickLibraryFile(): Promise<RecordFileInput | null> {
   const result = await getDocumentAsync({ copyToCacheDirectory: true });
   if (result.canceled) return null;
-  const file = new File(result.assets[0].uri);
-  if (file.size > maxRecordChars * 4) throw new Error('棋谱文件过大');
-  return file.text();
+  const asset = result.assets[0];
+  const file = new File(asset.uri);
+  return { name: asset.name, size: asset.size ?? file.size, bytes: () => file.bytes(), text: () => file.text() };
+}
+
+export async function readRecordFile() {
+  const file = await pickLibraryFile();
+  return file && readSingleRecordFile(file);
 }
 
 export async function writeRecordFile(body: string, title?: string) {

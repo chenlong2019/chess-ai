@@ -16,6 +16,11 @@ export interface SelfplayBatch {
   games: SelfplayGame[];
 }
 
+const resultLabels: Record<string,string> = { '1-0': '红胜', '0-1': '黑胜', '1/2-1/2': '和棋', '*': '未定' };
+export function resultLabel(result: string) {
+  return resultLabels[result] ?? result;
+}
+
 const addressKey = 'xiangqi.selfplay-service';
 
 export async function getSelfplayServiceUrl() {

@@ -1,17 +1,22 @@
-import { exportPgn, maxRecordChars } from './recordFormat';
+import { exportPgn } from './recordFormat';
+import { readSingleRecordFile, type RecordFileInput } from './recordFileInput';
 
-export async function readRecordFile(): Promise<string | null> {
+export async function pickLibraryFile(includeCbl = true): Promise<RecordFileInput | null> {
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = '.pgn,.json,application/x-chess-pgn,application/json';
+  input.accept = (includeCbl ? '.cbl,' : '') + '.pgn,.json,application/x-chess-pgn,application/json';
   const file = await new Promise<File | null>(resolve => {
     input.onchange = () => resolve(input.files?.[0] ?? null);
     input.oncancel = () => resolve(null);
     input.click();
   });
   if (!file) return null;
-  if (file.size > maxRecordChars * 4) throw new Error('棋谱文件过大');
-  return file.text();
+  return { name: file.name, size: file.size, bytes: async () => new Uint8Array(await file.arrayBuffer()), text: () => file.text() };
+}
+
+export async function readRecordFile() {
+  const file = await pickLibraryFile(false);
+  return file && readSingleRecordFile(file);
 }
 
 export async function writeRecordFile(body: string, title?: string) {

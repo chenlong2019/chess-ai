@@ -1,14 +1,15 @@
 import { StatusBar } from 'expo-status-bar';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Redirect, router, Slot, usePathname, useLocalSearchParams } from 'expo-router';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { Redirect, router, Slot, useFocusEffect, usePathname, useLocalSearchParams } from 'expo-router';
 import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text as NativeText, TextInput, type TextProps, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usesCpp } from './src/xiangqi/analysisClient';
-import { readGameRecord, serializeRecord, useGame, type Settings } from './src/xiangqi/useGame';
-import { listRecords, loadRecord, saveRecord, deleteRecord } from './src/xiangqi/recordLibrary';
-import type { RecordSummary, SavedRecord } from './src/xiangqi/recordLibrary.types';
+import { advanceStudyReview, readGameRecord, restoreGameRecord, reviewCheckNotice, useGame, type Settings } from './src/xiangqi/useGame';
+import { listFolders, listRecords, loadRecord, saveRecord, deleteRecord, insertRecordIfAbsent } from './src/xiangqi/recordLibrary';
+import type { RecordFolder, RecordSummary, SavedRecord } from './src/xiangqi/recordLibrary.types';
 import { moveToString } from './src/xiangqi/engine/chess-ai';
-import type { PieceColor } from './src/xiangqi/types';
+import type { GridPoint, PieceColor } from './src/xiangqi/types';
+import { encode } from './src/xiangqi/setup';
 import { SetupEditor } from './src/xiangqi/SetupEditor';
 import { CheckNotice } from './src/xiangqi/render/CheckNotice';
 import { Board } from './src/xiangqi/render/BoardSurface';
@@ -16,10 +17,16 @@ import { getPieceImage } from './src/xiangqi/render/PieceLayer';
 import { MoveAnalysis, formatScore } from './src/xiangqi/render/MoveAnalysis';
 import { COLORS } from './src/xiangqi/theme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { readRecordFile, writeRecordFile } from './src/xiangqi/recordFile';
-import { parseRecordText, updatedAnnotations, withRecordAnnotation } from './src/xiangqi/recordFormat';
-import { loadSelfplayRecord } from './src/xiangqi/selfplayLibrary';
-import { resultLabel, SelfplayArchive } from './src/xiangqi/SelfplayArchive';
+import { pickLibraryFile, readRecordFile, writeRecordFile } from './src/xiangqi/recordFile';
+import type { RecordFileInput } from './src/xiangqi/recordFileInput';
+import { RecordFolderDialog, type LibraryImportResult } from './src/xiangqi/RecordFolderDialog';
+import { applyStudyMove, deleteRecordVariation, getReviewPosition, maxRecordChars, mergeStudySnapshot, parseRecordText, recordLine, updatedAnnotations, withRecordAnnotation, type GameRecord, type RecordVariation } from './src/xiangqi/recordFormat';
+import { studyBoardInput } from './src/xiangqi/studyInput';
+import { variationForks, variationNeighbors, type VariationFork } from './src/xiangqi/recordNavigation';
+import { ReplayNavigation, useReplayPlayback } from './src/xiangqi/ReplayNavigation';
+import { downloadSelfplayRecord, selfplayRecordId } from './src/xiangqi/selfplayRecords';
+import { resultLabel } from './src/xiangqi/selfplayLibrary';
+import { SelfplayArchive } from './src/xiangqi/SelfplayArchive';
 
 import { darkAppearance, lightAppearance, useAppearance, type AppAppearance } from './src/xiangqi/appearance';
 import { AppIcon } from './src/xiangqi/AppIcon';
@@ -87,18 +94,19 @@ export function GameLayout() {
     router.push('/replay');
   }
   useEffect(()=>{
+    if(!game.ready) return;
     if(path==='/replay' && cursor===null) {
       setCursor(replayStart.current ? 0 : game.length);
       replayStart.current = false;
     }
     if(path==='/game' && cursor!==null) setCursor(null);
-  },[path,cursor,game.length,setCursor]);
+  },[path,cursor,game.length,game.ready,setCursor]);
   const archived = useRef('');
   const [archiveError,setArchiveError] = useState('');
   useEffect(()=>{
     if(!game.ready || !game.finished || cursor!==null || game.archived || archived.current===game.id || (path!=='/game' && path!=='/')) return;
     let active=true;
-    saveRecord(makeRecord(game)).then(()=>{
+    saveGameSnapshot(game).then(()=>{
       if(active){archived.current=game.id;game.markArchived(game.id);setArchiveError('');if(path==='/game')router.replace('/result');}
     }).catch(()=>{if(active)setArchiveError('历史棋谱保存失败，可手动保存');});
     return ()=>{active=false;};
@@ -117,20 +125,27 @@ function FlipBoardButton() {
     <AppIcon name="flip" color={palette.accent}/>
   </Pressable>;
 }
-function BoardScreen({replay=false,children,bar}:{replay?:boolean;children:ReactNode;bar:ReactNode}) {
+function useBoardLayout(replay:boolean,hasForks=false) {
+  const {width,height,fontScale}=useWindowDimensions();
+  const insets=useSafeAreaInsets();
+  const wide=width>height && width>=(replay?540:768);
+  const availableHeight=height-(replay?insets.top+insets.bottom:0);
+  // Reserve space for playback controls and a readable note on short phones.
+  const reserved=wide?120:replay?270+(hasForks?50:0)+48*Math.max(0,fontScale-1):210;
+  return {wide,boardWidth:Math.min(560,wide?width-330:width-32,Math.max(replay?150:180,(availableHeight-reserved)*0.89))};
+}
+function BoardScreen({children,bar}:{children:ReactNode;bar:ReactNode}) {
   const styles=useStyles();
   const palette=useAppearance();
   const {game,hold}=useSession();
-  const {width,height}=useWindowDimensions();
-  const wide=width>=768 && width>height;
-  const boardWidth=Math.min(560, wide?width-330:width-32, Math.max(180,(height-(wide?120:210))*0.89));
+  const {wide,boardWidth}=useBoardLayout(false);
   return <View style={styles.screen}>
-    <View style={styles.header}>{!replay && <Pressable accessibilityRole="button" accessibilityLabel="首页" style={styles.iconButton} onPress={()=>router.replace('/')}><AppIcon name="back" color={palette.accent}/></Pressable>}
-      <Text style={styles.heading}>{replay?'打谱':game.settings.red===game.settings.black ? (game.settings.red==='human'?'双人对弈':'AI 自弈') : '人机对弈'}</Text>
-      <Text numberOfLines={1} style={styles.status}>{replay ? `第 ${game.cursor??game.length} / ${game.length} 手` : hold?'已暂停':game.engineError?'引擎连接异常':game.status}</Text>
+    <View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="首页" style={styles.iconButton} onPress={()=>router.replace('/')}><AppIcon name="back" color={palette.accent}/></Pressable>
+      <Text style={styles.heading}>{game.settings.red===game.settings.black ? (game.settings.red==='human'?'双人对弈':'AI 自弈') : '人机对弈'}</Text>
+      <Text numberOfLines={1} style={styles.status}>{hold?'已暂停':game.engineError?'引擎连接异常':game.status}</Text>
       <FlipBoardButton/></View>
     <View style={[styles.body,wide && styles.columns]}>
-      <View style={styles.boardShadow}><Board darkAppearance={palette.darkBoard} flipped={game.settings.flipped} showTargets={game.settings.showTargets!==false} prediction={replay?null:game.prediction} state={game.state} maxWidth={boardWidth} onPressPoint={replay?undefined:game.press}/>
+      <View style={styles.boardShadow}><Board darkAppearance={palette.darkBoard} flipped={game.settings.flipped} showTargets={game.settings.showTargets!==false} prediction={game.prediction} state={game.state} maxWidth={boardWidth} onPressPoint={game.press}/>
         {game.checkNotice && <CheckNotice label={game.checkNotice} key={game.checkNotice+game.turn+(game.cursor??game.length)}/>}</View>
       <ScrollView style={[styles.details,wide && styles.sidebar]} contentContainerStyle={styles.detailsContent}>{children}</ScrollView>
     </View>
@@ -154,12 +169,33 @@ function durationText(ms:number) {
 function makeRecord(game: ReturnType<typeof useGame>): SavedRecord {
   const player = game.settings.red==='human' && game.settings.black==='ai' ? '红' :
     game.settings.black==='human' && game.settings.red==='ai' ? '黑' : '';
-  const complete = game.finished && (game.cursor ?? game.length)===game.length;
-  const result = !complete ? '进行中' : game.status.startsWith('和棋') ? '和棋' : !player ? '已结束' :
-    game.status.startsWith(player+'方胜') ? '胜利' : '失败';
-  const title = [result,complete ? game.status : '对局棋谱',player && '执'+player,
+  const body=game.exportRecord();
+  const outcome=parseRecordText(body).result;
+  const complete=!!outcome && outcome!=='*';
+  const winner=outcome==='1-0'?'红':'黑';
+  const result = !complete ? '进行中' : outcome==='1/2-1/2' ? '和棋' : !player ? '已结束' : player===winner ? '胜利' : '失败';
+  const ending=game.finished && (game.cursor??game.length)===game.length ? game.status : outcome==='1/2-1/2'?'和棋':winner+'方胜';
+  const title = [result,complete ? ending : '对局棋谱',player && '执'+player,
     game.settings.level===undefined?'':levels[game.settings.level],game.started?durationText(((complete && game.updated) || Date.now())-game.started):''].filter(Boolean).join(' · ');
-  return {id:game.id,saved:Date.now(),result,player,level:game.settings.level,started:game.started,title,plies:game.length,body:game.exportRecord()};
+  return {id:game.id,saved:Date.now(),result,player,level:game.settings.level,started:game.started,title,plies:game.length,body};
+}
+
+function studyRecordId(gameId:string,content:string) {
+  let hash=2166136261;
+  for(let i=0;i<content.length;i++) hash=Math.imul(hash^content.charCodeAt(i),16777619);
+  return 'study-'+gameId+'-'+content.length+'-'+(hash>>>0).toString(36);
+}
+
+async function saveGameSnapshot(game:ReturnType<typeof useGame>) {
+  const snapshot=makeRecord(game);
+  const existing=await loadRecord(game.id);
+  if(!existing) return saveRecord(snapshot,null);
+  const body=mergeStudySnapshot(existing.body,snapshot.body);
+  if(body===null) {
+    // Store the old analysis first. A failed or retried live save keeps it available.
+    await insertRecordIfAbsent({...existing,id:studyRecordId(game.id,existing.body),title:'推演 · '+existing.title});
+  }
+  return saveRecord({...snapshot,body:body??snapshot.body},existing.body);
 }
 function Navigation() {
   const styles=useStyles();
@@ -197,7 +233,12 @@ function Page({title,children,nav=false}:{title:string;children:ReactNode;nav?:b
 function useRecords() {
   const [rows,setRows]=useState<RecordSummary[]>([]);
   const [error,setError]=useState('');
-  useEffect(()=>{let active=true;listRecords().then(r=>{if(active)setRows(r);}).catch(()=>{if(active)setError('棋谱读取失败');});return()=>{active=false;};},[]);
+  useFocusEffect(useCallback(()=>{
+    let active=true;
+    listRecords().then(r=>{if(active){setRows(r);setError('');}})
+      .catch(()=>{if(active)setError('棋谱读取失败');});
+    return ()=>{active=false;};
+  },[]));
   return {rows,error};
 }
 type MatchOptions =
@@ -405,7 +446,7 @@ function Chip({label,selected,press}:{label:string;selected:boolean;press:()=>vo
 export function ProfileScreen(){
   const styles=useStyles();
   const {rows,error}=useRecords();
-  const matches=rows.filter(r=>r.player!=='');
+  const matches=rows.filter(r=>r.player!=='' && !r.id.startsWith('study-'));
   const counts=['胜利','失败','和棋'].map(v=>matches.filter(r=>r.result===v || (!r.result && r.title.startsWith(v))).length);
   let streak=0,longest=0;
   for(const row of [...matches].reverse()){
@@ -458,9 +499,7 @@ function SaveRecordButton({ label = '保存棋谱' }: { label?: string }) {
   async function save() {
     setBusy(true);
     try {
-      const record=makeRecord(game);
-      const existing = game.cursor!==null && game.cursor<game.length ? await loadRecord(game.id) : null;
-      await saveRecord(existing ? {...existing,body:record.body} : record);
+      await saveGameSnapshot(game);
       setMessage('已保存到我的棋谱');
     } catch { setMessage('保存失败，请重试'); }
     finally { setBusy(false); }
@@ -473,37 +512,53 @@ function SaveRecordButton({ label = '保存棋谱' }: { label?: string }) {
 
 export function LibraryScreen() {
   const styles=useStyles();
-  const {id,source,tab,batch}=useLocalSearchParams<{id?:string;source?:string;tab?:string;batch?:string}>();
+  const colors=useAppearance();
+  const {id,source,tab,batch,folder}=useLocalSearchParams<{id?:string;source?:string;tab?:string;batch?:string;folder?:string}>();
   const {game}=useSession();
   const selfplay=tab==='selfplay';
+  const folderId=folder || null;
   const [entries, setEntries] = useState<RecordSummary[] | null>(null);
+  const [folders, setFolders] = useState<RecordFolder[]>([]);
+  const [refresh,setRefresh]=useState(0);
   const [error, setError] = useState('');
-  const [importing,setImporting]=useState(false);
-  useEffect(() => {
+  const [feedback,setFeedback]=useState('');
+  const [picking,setPicking]=useState(false);
+  const [dialog,setDialog]=useState<{file:RecordFileInput|null}|null>(null);
+  useFocusEffect(useCallback(() => {
+    if (selfplay) return;
     let active = true;
-    listRecords().then(rows => { if (active) setEntries(rows); })
+    setError('');
+    setEntries(null);
+    Promise.all([listFolders(),listRecords(folderId)]).then(([dirs,rows]) => {
+      if(active){setFolders(dirs); setEntries(rows);}
+    })
       .catch(() => { if (active) setError('无法读取棋谱列表'); });
     return () => { active = false; };
-  }, []);
+  }, [selfplay,folderId,refresh]));
   const [filter,setFilter]=useState('全部');
   const [removing,setRemoving]=useState('');
-  async function importFile() {
-    if(importing) return;
-    setImporting(true); setError('');
+  async function pickFile() {
+    if(picking) return;
+    setPicking(true); setError('');
     try {
-      const text=await readRecordFile();
-      if(text===null) return;
-      const {restored,cursor}=readGameRecord(text,game.settings);
-      const body=serializeRecord(restored,cursor);
-      const resultCode=restored.recordResult ?? '*';
-      const title=restored.pgnHeaders?.Event?.trim() || ('导入棋谱'+(resultCode==='*'?'':' · '+resultLabel(resultCode)));
-      const summary:SavedRecord={id:restored.id,saved:Date.now(),title,
-        plies:restored.history.length,result:resultCode==='*'?'进行中':resultCode==='1/2-1/2'?'和棋':'已结束',body};
-      await saveRecord(summary);
-      setEntries(old=>[summary,...(old??[])]);
-      router.push({pathname:'/records/[id]',params:{id:summary.id,source:'records'}});
-    } catch(e) { setError(e instanceof Error ? e.message : '导入失败，请重试'); }
-    finally { setImporting(false); }
+      const file=await pickLibraryFile();
+      if(file) setDialog({file});
+    } catch(e) {setError(e instanceof Error ? e.message : '无法读取文件，请重试');}
+    finally {setPicking(false);}
+  }
+  function showFolder(id:string|null) {
+    setFilter('全部'); setRemoving(''); setFeedback('');
+    router.setParams({folder:id ?? ''});
+  }
+  function finishImport({folderId:target,message,recordId}:LibraryImportResult) {
+    setDialog(null);
+    if(target!==folderId) showFolder(target);
+    else setRefresh(value=>value+1);
+    setFilter('全部'); setFeedback(message);
+    if(recordId) openRecord(recordId,target);
+  }
+  function openRecord(id:string,dir:string|null) {
+    router.push({pathname:'/records/[id]',params:{id,source:'records',...(dir ? {folder:dir} : {})}});
   }
   async function remove(id:string){
     try{await deleteRecord(id);setEntries(rows=>rows?.filter(r=>r.id!==id)??[]);setRemoving('');}
@@ -514,35 +569,84 @@ export function LibraryScreen() {
   if(id) return <Redirect href={{pathname:'/records/[id]',params:{id,source:source==='home'?'home':'records'}}}/>;
   return <View style={styles.screen}>
     <View style={styles.libraryTitle}><Text style={styles.largeTitle}>棋谱</Text>
-      {!selfplay && <Button label={importing?'正在导入…':'导入棋谱'} disabled={importing} onPress={importFile}/>}</View>
+      {!selfplay && <Button label={picking?'选择文件…':'导入棋谱'} disabled={picking} onPress={pickFile}/>}</View>
     <View style={styles.libraryTabs}>{([['我的棋谱',false],['自对弈',true]] as const).map(([label,remote])=><Pressable
       key={label} accessibilityRole="tab" accessibilityState={{selected:selfplay===remote}}
       style={[styles.libraryTab,selfplay===remote && styles.libraryTabActive]} onPress={()=>router.setParams({tab:remote?'selfplay':'local'})}>
       <Text style={selfplay===remote ? styles.buttonText : styles.status}>{label}</Text></Pressable>)}</View>
-    {selfplay ? <SelfplayArchive initialBatch={batch} onSelectBatch={id=>router.setParams({batch:id})}
-      onOpen={(selected,item)=>router.push({pathname:'/records/[id]',params:{id:'selfplay:'+selected.id+':'+item.id,
-        source:'selfplay',batch:selected.id,gameId:item.id,number:String(item.number)}})}/> : <View style={styles.body}><ScrollView style={styles.details} contentContainerStyle={styles.detailsContent}>
-      {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
-        {!error && !entries?.length && <Text>{entries ? '还没有棋谱。下棋时可在菜单里点「保存对局」。' : '正在读取…'}</Text>}
-        <View style={styles.actions}>{['全部','胜利','失败','和棋'].map(v=><Chip label={v} key={v} selected={v===filter} press={()=>setFilter(v)}/>)}</View>
-        {!!entries?.length && !visible?.length && <Text>没有符合条件的棋谱</Text>}
-        {visible?.map(entry=><View key={entry.id} style={styles.recordGroup}><Pressable accessibilityRole="button"
-          onPress={()=>router.push({pathname:'/records/[id]',params:{id:entry.id,source:'records'}})} style={({pressed})=>[styles.recordRow,pressed && styles.pressed]}>
+    {selfplay ? <SelfplayArchive settings={game.settings} initialBatch={batch} onSelectBatch={id=>router.setParams({batch:id})}
+      onOpen={(selected,item)=>router.push({pathname:'/records/[id]',params:{id:selfplayRecordId(selected.id,item.id),
+        source:'selfplay',batch:selected.id,gameId:item.id,number:String(item.number)}})}/> : <View style={styles.body}>
+      <FlatList style={styles.details} contentContainerStyle={styles.detailsContent}
+        data={visible ?? []} keyExtractor={entry=>entry.id}
+        ListHeaderComponent={<View style={styles.librarySections}>
+          {folderId ? <>
+            <Pressable accessibilityRole="button" accessibilityLabel="返回棋谱根目录" onPress={()=>showFolder(null)}
+              style={({pressed})=>[styles.folderBack, pressed && styles.pressed]}>
+              <AppIcon name="back" size={16} color={colors.accent}/><Text style={styles.buttonText}>我的棋谱</Text>
+            </Pressable>
+            <Text accessibilityRole="header" style={styles.heading}>{folders.find(item=>item.id===folderId)?.name ?? '棋谱目录'}</Text>
+          </> : <>
+            <View style={styles.noteHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>目录</Text>
+              <Button label="新建目录" onPress={()=>setDialog({file:null})}/></View>
+            {!!folders.length && <View style={styles.recordGroup}>{folders.map(item=><Pressable key={item.id}
+              accessibilityRole="button" accessibilityLabel={'打开目录 '+item.name} onPress={()=>showFolder(item.id)}
+              style={({pressed})=>[styles.folderRow,pressed && styles.pressed]}>
+              <AppIcon name="folder" color={colors.accent}/><Text style={styles.folderName}>{item.name}</Text>
+              <AppIcon name="chevron" size={15} color={colors.secondaryText}/>
+            </Pressable>)}</View>}
+            <Text accessibilityRole="header" style={styles.sectionTitle}>{folders.length ? '未归档棋谱' : '棋谱列表'}</Text>
+          </>}
+          <View style={styles.actions}>{['全部','胜利','失败','和棋'].map(v=><Chip label={v} key={v} selected={v===filter} press={()=>setFilter(v)}/>)}</View>
+          {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.status}>{feedback}</Text>}
+          {!!error && <Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{error}</Text>}
+        </View>}
+        ListEmptyComponent={error ? undefined : <Text style={styles.status}>{!entries ? '正在读取…' : entries.length ? '没有符合条件的棋谱' :
+          folderId ? '目录里还没有棋谱，点「导入棋谱」添加。' : folders.length ? '没有未归档棋谱。' : '还没有棋谱。下棋时可在菜单里点「保存对局」。'}</Text>}
+        renderItem={({item:entry})=><View style={styles.recordGroup}><Pressable accessibilityRole="button"
+          onPress={()=>openRecord(entry.id,folderId)} style={({pressed})=>[styles.recordRow,pressed && styles.pressed]}>
           <View style={styles.recordSummary}><Text style={styles.recordTitle}>{entry.title}</Text>
             <Text style={styles.recordDate}>{new Date(entry.saved).toLocaleString()}</Text></View>
           <Text style={styles.status}>{entry.plies} 手</Text>
           <Text accessible={false} style={styles.recordDate}>›</Text>
         </Pressable><View style={styles.actions}>{removing===entry.id ?
           <><Button label="取消" onPress={()=>setRemoving('')}/><Button label="确认删除棋谱" onPress={()=>remove(entry.id)}/></> :
-          <Button label="删除" onPress={()=>setRemoving(entry.id)}/>}</View></View>)}
-
-    </ScrollView></View>}
+          <Button label="删除" onPress={()=>setRemoving(entry.id)}/>}</View></View>}/>
+    </View>}
+    {dialog && <RecordFolderDialog file={dialog.file} folders={folders} currentFolderId={folderId}
+      settings={game.settings} onClose={()=>setDialog(null)} onDone={finishImport}/>}
     <Navigation/>
   </View>;
 }
 
-function MoveAnnotation({ply,name,note,onEdit,onSave}:{
-  ply:number; name?:string; note:string; onEdit?:()=>void; onSave:(value:string)=>void|Promise<void>;
+function PlaybackTool({label,description,disabled=false,onPress}:{
+  label:string; description?:string; disabled?:boolean; onPress:()=>void;
+}) {
+  const styles=useStyles();
+  return <Pressable accessibilityRole="button" accessibilityLabel={description??label} accessibilityState={{disabled}}
+    disabled={disabled} onPress={onPress} style={({pressed})=>[styles.playbackTool,pressed && styles.pressed,disabled && styles.disabled]}>
+    <Text numberOfLines={1} style={styles.playbackToolText}>{label}</Text>
+  </Pressable>;
+}
+
+function ReplayOptions({onOpen,children}:{onOpen:()=>void;children:(close:()=>void)=>ReactNode}) {
+  const styles=useStyles();
+  const [open,setOpen]=useState(false);
+  const close=()=>setOpen(false);
+  return <>
+    <PlaybackTool label="更多" description="更多棋谱操作" onPress={()=>{onOpen();setOpen(true);}}/>
+    {open && <DismissibleModal visible onClose={close} backdropStyle={styles.backdrop}>
+      <View accessibilityViewIsModal style={styles.card}>
+        <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>棋谱操作</Text>
+          <Button label="关闭" onPress={close}/></View>
+        <ScrollView style={styles.settingsScroll} contentContainerStyle={styles.form}>{children(close)}</ScrollView>
+      </View>
+    </DismissibleModal>}
+  </>;
+}
+
+function MoveAnnotation({ply,name,note,onEdit,onSave,studyMessage}:{
+  ply:number; name?:string; note:string; onEdit?:()=>void; onSave:(value:string)=>void|Promise<void>; studyMessage?:string;
 }) {
   const styles=useStyles();
   const colors=useAppearance();
@@ -560,9 +664,12 @@ function MoveAnnotation({ply,name,note,onEdit,onSave}:{
     finally { setSaving(false); }
   }
   return <View style={styles.noteCard}>
-    <View style={styles.noteHeading}><Text style={styles.recordTitle}>{title}</Text>
+    <View style={styles.noteHeading}><Text numberOfLines={1} accessibilityLiveRegion={studyMessage?'polite':undefined}
+      style={[styles.recordTitle,styles.noteTitle]}>{studyMessage??title}</Text>
       <Button label={note?'编辑注解':'添加注解'} onPress={()=>{onEdit?.();setDraft(note);setError('');setOpen(true);}}/></View>
-    {!!note && <Text selectable style={styles.noteText}>{note}</Text>}
+    <ScrollView style={styles.noteScroll} accessibilityLabel="当前着法注解" showsVerticalScrollIndicator>
+      <Text selectable style={note?styles.noteText:styles.notePlaceholder}>{note||'暂无注解'}</Text>
+    </ScrollView>
     <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
       <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS==='ios'?'padding':undefined}>
         <Pressable accessible={false} focusable={false} style={StyleSheet.absoluteFill} onPress={close}/>
@@ -593,7 +700,7 @@ function MovePicker({notation,cursor,annotations,onPick,onOpen}:{
   const {height,fontScale}=useWindowDimensions();
   const rowHeight=Math.max(48,Math.ceil(fontScale*24)+16);
   return <>
-    <Button label="着法列表" disabled={!notation.length} onPress={()=>{onOpen?.();setOpen(true);}}/>
+    <PlaybackTool label="着法列表" disabled={!notation.length} onPress={()=>{onOpen?.();setOpen(true);}}/>
     {open && <DismissibleModal visible onClose={()=>setOpen(false)} backdropStyle={styles.backdrop}>
       <View accessibilityViewIsModal style={[styles.card,{height:Math.min(height*0.78,600)}]}>
         <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>着法列表</Text>
@@ -611,154 +718,432 @@ function MovePicker({notation,cursor,annotations,onPick,onOpen}:{
   </>;
 }
 
+function VariationPicker({lines,selected,onOpen,onPick}:{
+  lines:RecordVariation[]; selected:number; onOpen:()=>void; onPick:(index:number)=>void;
+}) {
+  const styles=useStyles();
+  const [open,setOpen]=useState(false);
+  const {height}=useWindowDimensions();
+  const choices=useMemo(()=>[-1,...lines.map((_,index)=>index)], [lines]);
+  return <>
+    <PlaybackTool label={selected===-1?'主线 ▾':`变着 ${selected+1} ▾`}
+      description={selected===-1?`主线 · ${lines.length} 条变着`:`变着 ${selected+1} · 切换线路`}
+      onPress={()=>{onOpen();setOpen(true);}}/>
+    {open && <DismissibleModal visible onClose={()=>setOpen(false)} backdropStyle={styles.backdrop}>
+      <View accessibilityViewIsModal style={[styles.card,{maxHeight:height*0.78}]}>
+        <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>选择复盘线路</Text>
+          <Button label="关闭" onPress={()=>setOpen(false)}/></View>
+        <FlatList data={choices} keyExtractor={i=>String(i)} renderItem={({item:i})=>{
+          const branch=lines[i];
+          return <Pressable accessibilityRole="button" accessibilityState={{selected:i===selected}}
+            onPress={()=>{setOpen(false);onPick(i);}} style={[styles.moveChoice,styles.variationChoice,i===selected && styles.libraryTabActive]}>
+            <Text style={styles.recordTitle}>{branch?[`${branch.study?'推演':'变着'} ${i+1}`,branch.firstMoveName].filter(Boolean).join(' · '):'主线'}</Text>
+            {branch && <Text style={styles.status}>{`${branch.parent<0?'主线':'变着 '+(branch.parent+1)}第 ${branch.start+1} 手起 · ${branch.moves.length} 手`}</Text>}
+          </Pressable>;
+        }}/>
+      </View>
+    </DismissibleModal>}
+  </>;
+}
+
+function forkChoiceLabel(index:number,lineIndex:number,continuation?:boolean) {
+  const kind=continuation?'推演':index===0 ? (lineIndex===-1?'主线':'原续着') : '变着';
+  return `${index+1} ${kind}`;
+}
+
+function ForkChoices({fork,onPick,onExpand}:{
+  fork:VariationFork; onPick:(lineIndex:number,ply:number)=>void; onExpand:(ply:number)=>void;
+}) {
+  const styles=useStyles();
+  return <View style={styles.forkRow}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`第 ${fork.ply} 手分支，查看全部 ${fork.choices.length} 种走法`}
+      onPress={()=>onExpand(fork.ply)} style={({pressed})=>[styles.forkLabel,pressed && styles.pressed]}>
+      <Text numberOfLines={1} style={styles.forkCaption}>{`第${fork.ply}手`}</Text>
+      <Text numberOfLines={1} style={styles.forkName}>分支 ▾</Text>
+    </Pressable>
+    <ScrollView key={fork.ply} horizontal style={styles.forkScroll} contentContainerStyle={styles.forkOptions}
+      accessibilityLabel={`第 ${fork.ply} 手的走法`}>
+      {fork.choices.map(({lineIndex,ply,name,selected},index)=>{
+        const label=forkChoiceLabel(index,lineIndex,fork.continuation);
+        return <Pressable key={lineIndex} accessibilityRole="button" accessibilityState={{selected}}
+          accessibilityLabel={`第 ${ply} 手，${label}，${name}`} onPress={()=>onPick(lineIndex,ply)}
+          style={({pressed})=>[styles.forkChoice,selected && styles.forkSelected,pressed && styles.pressed]}>
+          <Text numberOfLines={1} style={[styles.forkCaption,selected && styles.forkSelectedText]}>{label}</Text>
+          <Text numberOfLines={1} style={[styles.forkName,selected && styles.forkSelectedText]}>{name}</Text>
+        </Pressable>;
+      })}
+    </ScrollView>
+  </View>;
+}
+
+function ForkChoiceSheet({fork,adjacent,onPick,onClose}:{
+  fork:VariationFork; adjacent?:VariationFork; onPick:(index:number,ply:number)=>void; onClose:()=>void;
+}) {
+  const styles=useStyles();
+  return <DismissibleModal visible onClose={onClose} backdropStyle={styles.backdrop}>
+    <View accessibilityViewIsModal style={styles.card}>
+      <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>选择分支</Text>
+        <Button label="关闭" onPress={onClose}/></View>
+      <ScrollView style={styles.settingsScroll} contentContainerStyle={styles.form}>
+        {(adjacent?[fork,adjacent]:[fork]).map(group=><View key={group.ply}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>{`第 ${group.ply} 手 · ${group.choices.length} 种走法`}</Text>
+          {group.choices.map(({lineIndex,ply,name,selected},i)=>{
+            const label=forkChoiceLabel(i,lineIndex,group.continuation);
+            return <Pressable key={lineIndex} accessibilityRole="button" accessibilityState={{selected}}
+              accessibilityLabel={`第 ${ply} 手，${label}，${name}`} onPress={()=>onPick(lineIndex,ply)}
+              style={({pressed})=>[styles.forkSheetChoice,selected && styles.forkSelected,pressed && styles.pressed]}>
+              <Text style={styles.status}>{label}</Text><Text style={styles.recordTitle}>{name}</Text>
+              {selected && <Text style={styles.forkSelectedText}>✓</Text>}
+            </Pressable>;
+          })}
+        </View>)}
+      </ScrollView>
+    </View>
+  </DismissibleModal>;
+}
+
+function DeleteReviewBranch({index,record,onDelete,onDone}:{index:number;record:GameRecord;
+  onDelete:(change:ReturnType<typeof deleteRecordVariation>)=>Promise<boolean>;onDone:()=>void}) {
+  const styles=useStyles();
+  const colors=useAppearance();
+  const [change,setChange]=useState<ReturnType<typeof deleteRecordVariation>|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  if(!change) return <Button label="删除当前分支" onPress={()=>setChange(deleteRecordVariation(record,index))}/>;
+  const branch=record.variations![index];
+  async function confirm() {
+    if(!change || busy) return;
+    setBusy(true); setError('');
+    try {if(await onDelete(change)) onDone();}
+    catch(e) {setError(e instanceof Error?e.message:'删除失败，请重试');}
+    finally {setBusy(false);}
+  }
+  return <View style={styles.form}>
+    <Text>{`删除第 ${branch.start+1} 手的「${branch.firstMoveName||'变着 '+(index+1)}」${change.removedCount>1?'及其 '+(change.removedCount-1)+' 条子分支':''}？`}</Text>
+    {!!error && <Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{error}</Text>}
+    <View style={styles.actions}><Button label="取消" disabled={busy} onPress={()=>setChange(null)}/>
+      <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={confirm}>
+        <Text style={[styles.buttonText,{color:colors.danger}]}>{busy?'删除中…':'确认删除'}</Text></Pressable></View>
+  </View>;
+}
+
 export function RecordReviewScreen() {
+  const {id,source,batch,gameId,number,folder}=useLocalSearchParams<{id:string;source?:string;batch?:string;gameId?:string;number?:string;folder?:string}>();
+  return <RecordReview key={id} {...{id,source,batch,gameId,number,folder}}/>;
+}
+
+type StudyOrigin = {lineIndex:number;ply:number};
+type LiveStudy = {record:SavedRecord;ply:number};
+
+function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,replayOptions}:{
+  id:string;source?:string;batch?:string;gameId?:string;number?:string;folder?:string;liveStudy?:LiveStudy;onReturn?:()=>void;
+  replayOptions?:(close:()=>void,lineIndex:number,cursor:number)=>ReactNode;
+}) {
   const styles=useStyles();
   const palette=useAppearance();
   const {game}=useSession();
-  const {id,source,batch,gameId,number}=useLocalSearchParams<{id:string;source?:string;batch?:string;gameId?:string;number?:string}>();
   const home=source==='home';
-  const destination=home?'/' : source==='selfplay'?{pathname:'/records' as const,params:{tab:'selfplay',batch}}:'/records';
+  const fromReplay=source==='replay' || !!liveStudy;
+  const destination=home?'/' : fromReplay?'/replay' : source==='selfplay'?{pathname:'/records' as const,params:{tab:'selfplay',batch}}:
+    folder?{pathname:'/records' as const,params:{folder}}:'/records';
   const [review,setReview]=useState<ReturnType<typeof readGameRecord>['restored'] | null>(null);
   const [record,setRecord]=useState<SavedRecord|null>(null);
+  const [localCopy,setLocalCopy]=useState(false);
   const [error,setError]=useState('');
   const [retry,setRetry]=useState(0);
   const [exporting,setExporting]=useState(false);
   const [cursor,setCursor]=useState(0);
-  const [playing,setPlaying]=useState(false);
-  const {width,height}=useWindowDimensions();
+  const [lineIndex,setLineIndex]=useState(-1);
+  const [parsed,setParsed]=useState<GameRecord|null>(null);
+  const [forkSheetPly,setForkSheetPly]=useState<number|null>(null);
+  const [studyOrigin,setStudyOrigin]=useState<StudyOrigin|null>(null);
+  const [selected,setSelected]=useState<GridPoint|null>(null);
+  const [feedback,setFeedback]=useState('');
+  const [saving,setSaving]=useState(false);
+  const [conflict,setConflict]=useState(false);
+  const writing=useRef<symbol|null>(null);
+  const lines=parsed?.variations;
+  const {wide,boardWidth}=useBoardLayout(true,true);
+  const {playing,toggle,stop,select:seek}=useReplayPlayback(cursor,review?.history.length??0,setCursor);
+  const {previous,next}=useMemo(()=>variationNeighbors(lines??[],lineIndex,cursor,parsed?.moves.length),[lines,lineIndex,cursor,parsed?.moves.length]);
+  const forks=useMemo(()=>parsed && review ? variationForks(parsed,lineIndex,review.history,
+    review.history.length ? undefined : encode(review.pieces)) : [],[parsed,lineIndex,review]);
+  const studyInput=useMemo(()=>review ? studyBoardInput(review,cursor,selected) : null,[review,cursor,selected]);
+  const playedFork=forks.find(fork=>fork.ply===cursor);
+  const upcomingFork=forks.find(fork=>fork.ply===cursor+1);
+  const visibleFork=upcomingFork??playedFork??forks.find(fork=>fork.ply>cursor)??forks.at(-1);
+  const boardArrows=useMemo(()=>upcomingFork?.choices.flatMap(({move,name,lineIndex},i)=>
+    move?[{...move,name,lineIndex,number:i+1}]:[]),[upcomingFork]);
+  const openFork=forks.find(fork=>fork.ply===forkSheetPly);
+  const adjacentFork=openFork===playedFork?upcomingFork:openFork===upcomingFork?playedFork:undefined;
   // Keep the decoded record and playback cursor when only the viewing direction changes.
   const [recordSettings]=useState(game.settings);
   useEffect(()=>{
     const request=new AbortController();
-    setReview(null); setRecord(null); setError(''); setCursor(0); setPlaying(false);
+    setReview(null); setRecord(null); setLocalCopy(false); setError(''); setCursor(0); stop();
+    setParsed(null); setLineIndex(-1); setForkSheetPly(null);
+    setSelected(null); setFeedback(''); setStudyOrigin(null); setConflict(false); setSaving(false);
     async function open() {
-      let saved=await loadRecord(id);
+      const saved=await loadRecord(id);
       if(request.signal.aborted) return;
-      if(!saved && source==='selfplay' && batch && gameId) {
-        const body=await loadSelfplayRecord(batch,gameId,request.signal);
-        if(request.signal.aborted) return;
-        const data=JSON.parse(body);
-        const result=data.result ?? '*';
-        saved={id,saved:Date.now(),body,title:`自对弈 · 第 ${number??gameId} 局 · ${resultLabel(result)}`,
-          result:result==='1/2-1/2'?'和棋':'已结束',plies:data.moves.length};
+      const local=saved??liveStudy?.record;
+      if(local) {
+        const parsed=parseRecordText(local.body);
+        const position=liveStudy ? {lineIndex:-1,ply:Math.min(liveStudy.ply,parsed.moves.length)} : getReviewPosition(parsed);
+        setReview(restoreGameRecord(recordLine(parsed,position.lineIndex),recordSettings,'replay').restored);
+        setLineIndex(position.lineIndex); setCursor(position.ply);
+        setParsed(parsed);
+        setRecord(local);
+        setLocalCopy(!!saved);
+        return;
       }
-      if(!saved) throw Error('未找到棋谱');
-      setReview(readGameRecord(saved.body,recordSettings).restored);
-      setRecord(saved);
+      if(source!=='selfplay' || !batch || !gameId) throw Error('未找到棋谱');
+      const remote=await downloadSelfplayRecord(batch,gameId,number,recordSettings,request.signal);
+      if(request.signal.aborted) return;
+      setReview(remote.restored);
+      setParsed(parseRecordText(remote.record.body));
+      setRecord(remote.record);
     }
     open().catch(e=>{if(!request.signal.aborted)setError(e instanceof Error ? e.message : '读取棋谱失败');});
-    return ()=>request.abort();
-  },[id,source,batch,gameId,number,recordSettings,retry]);
-  useEffect(()=>{
-    if(!playing || !review)return;
-    if(cursor>=review.history.length){setPlaying(false);return;}
-    const timer=setTimeout(()=>setCursor(cursor+1),1000);
-    return ()=>clearTimeout(timer);
-  },[playing,review,cursor]);
+    return ()=>{request.abort();writing.current=null;};
+  },[id,source,batch,gameId,number,recordSettings,retry,stop,liveStudy]);
   const position = review?.history[cursor] ?? review;
+  const notice=useMemo(()=>liveStudy && review ? reviewCheckNotice(review,cursor) : null,[liveStudy,review,cursor]);
   const notation=useMemo(()=>review?.history.map(({move:{from,to},before,turn})=>({turn,
     name:moveToString({fx:from.col,fy:from.row,tx:to.col,ty:to.row,piece:before[from.row][from.col]})}))??[],[review?.history]);
-  function select(ply:number){setPlaying(false);setCursor(ply);}
+  function select(ply:number) {
+    if(writing.current) return;
+    setSelected(null); setFeedback(''); seek(ply);
+  }
+  function selectLine(index:number,ply?:number) {
+    if(writing.current || !parsed || (index!==-1 && !lines?.[index])) return;
+    stop(); setForkSheetPly(null);
+    if(index===lineIndex) {
+      if(ply!==undefined) select(ply);
+      return;
+    }
+    try {
+      const line=recordLine(parsed,index);
+      const restored=restoreGameRecord(line,recordSettings,'replay').restored;
+      setReview(restored); setLineIndex(index); setError('');
+      select(ply ?? (index===-1 ? Math.min(lines?.[lineIndex]?.start??0,restored.history.length) : lines![index].start+1));
+    } catch(e) { setError(e instanceof Error?e.message:'无法读取这条变着'); }
+  }
+  function showFork(ply:number) {
+    if(writing.current) return;
+    stop();
+    setForkSheetPly(ply);
+  }
+  // Commit the tree and its displayed position together after the conditional write succeeds.
+  async function persist(data:GameRecord,afterSave:()=>void,markRecent=false) {
+    if(!record || writing.current || conflict) return false;
+    const body=JSON.stringify(data);
+    if(body.length>maxRecordChars) throw Error('棋谱超出保存容量');
+    const saved={...record,body,saved:markRecent?Date.now():record.saved};
+    const token=Symbol();
+    writing.current=token;
+    setSaving(true);
+    try {
+      await saveRecord(saved,localCopy?record.body:null);
+      if(writing.current!==token) return false;
+      setRecord(saved); setParsed(data); setLocalCopy(true); afterSave();
+      return true;
+    } catch(e) {
+      if(writing.current===token && e instanceof Error && 'code' in e && e.code==='RECORD_CHANGED') setConflict(true);
+      throw e;
+    } finally {if(writing.current===token) {writing.current=null;setSaving(false);}}
+  }
+  async function savePosition() {
+    if(!parsed) return;
+    stop(); setSelected(null);
+    try {
+      await persist({...parsed,reviewPosition:{lineIndex,ply:cursor}},()=>setFeedback('已保存棋局 · 第 '+cursor+' 手'),true);
+    } catch(e) {setFeedback(e instanceof Error?e.message:'保存失败，请重试');}
+  }
+  async function deleteBranch(change:ReturnType<typeof deleteRecordVariation>) {
+    const restored=restoreGameRecord(recordLine(change.record,change.lineIndex),recordSettings,'replay').restored;
+    return persist(change.record,()=>{
+      setReview(restored); setLineIndex(change.lineIndex); setCursor(change.ply);
+      setForkSheetPly(null); setStudyOrigin(null); setSelected(null); setFeedback('已删除分支');
+    });
+  }
+  async function studyPress(at:GridPoint) {
+    if(!studyInput || !parsed || !review || !position || !record || writing.current || conflict) return;
+    stop();
+    const action=studyInput.press(at);
+    setFeedback(action.error??'');
+    if(!action.move) {setSelected(action.selected);return;}
+    try {
+      const [,fx,fy,tx,ty]=action.move;
+      const board=review.history[cursor]?.before??review.history[cursor-1]?.after??encode(position.pieces);
+      const next=applyStudyMove(parsed,lineIndex,cursor,action.move,moveToString({fx,fy,tx,ty,piece:board[fy][fx]}));
+      const origin=studyOrigin??{lineIndex,ply:cursor};
+      if(next.record===parsed) {selectLine(next.lineIndex,next.ply);setStudyOrigin(origin);return;}
+      const line=recordLine(next.record,next.lineIndex);
+      const restored=advanceStudyReview(review,cursor,line);
+      await persist(next.record,()=>{
+        setStudyOrigin(origin); setReview(restored); setLineIndex(next.lineIndex); setCursor(next.ply); setSelected(null);
+      });
+    } catch(e) {
+      setFeedback(e instanceof Error?e.message:'推演保存失败，请重试');
+    }
+  }
+  function jumpVariation(target:{ply:number;lineIndex:number}) {
+    const fork=forks.find(item=>item.ply===target.ply);
+    if(fork && fork.ply!==cursor && fork.ply!==cursor+1) {
+      select(fork.ply-1);
+      return;
+    }
+    selectLine(target.lineIndex,target.ply);
+  }
   async function saveNote(value:string) {
     if(!record || !review) return;
-    const body=withRecordAnnotation(record.body,cursor,value);
-    const saved={...record,body};
+    if(writing.current) throw Error('正在保存推演，请稍后再试');
+    const body=withRecordAnnotation(record.body,cursor,value,lineIndex);
     // A saved snapshot may still be the live game. Its continuation can
     // change after an undo, so copy notes only along the shared line.
     let alsoLive=false;
-    if(game.id===record.id && cursor<=game.length) {
-      const live=parseRecordText(game.body), archived=parseRecordText(record.body);
+    if((game.id===record.id || liveStudy) && cursor<=game.length) {
+      const live=parseRecordText(game.body), archived=recordLine(parseRecordText(record.body),lineIndex);
       alsoLive=live.setup===archived.setup && live.initialTurn===archived.initialTurn &&
         JSON.stringify(live.moves.slice(0,cursor))===JSON.stringify(archived.moves.slice(0,cursor));
     }
-    await saveRecord(saved);
-    if(alsoLive) game.setAnnotation(cursor,value);
-    setReview({...review,annotations:updatedAnnotations(review.annotations,cursor,value)}); setRecord(saved);
+    const ok=await persist(parseRecordText(body),()=>{
+      if(alsoLive) game.setAnnotation(cursor,value);
+      setReview({...review,annotations:updatedAnnotations(review.annotations,cursor,value)});
+    });
+    if(!ok) throw Error('请重新载入棋谱后保存注解');
   }
   async function exportPgn() {
     if(!record || exporting) return;
-    setPlaying(false);setExporting(true);setError('');
-    try {await writeRecordFile(record.body,record.title);}
+    stop();setExporting(true);setError('');
+    try {
+      const body=lineIndex===-1?record.body:JSON.stringify(recordLine(parseRecordText(record.body),lineIndex));
+      await writeRecordFile(body,record.title);
+    }
     catch(e){setError(e instanceof Error?e.message:'导出失败');}
     finally {setExporting(false);}
   }
-  const wide = width >= 768 && width > height;
   return <View style={styles.screen}>
     <View style={styles.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel={home?'返回首页':'返回棋谱列表'} style={styles.backLink}
-        onPress={()=>router.dismissTo(destination)}>
-        <AppIcon name="back" color={palette.accent} size={18}/><Text style={styles.buttonText}>{home?'首页':'棋谱'}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={home?'返回首页':liveStudy?'返回对局':fromReplay?'返回打谱':'返回棋谱列表'} style={styles.backLink}
+        onPress={()=>{if(onReturn) onReturn(); else router.dismissTo(destination);}}>
+        <AppIcon name="back" color={palette.accent} size={18}/><Text style={styles.buttonText}>{home?'首页':liveStudy?'对局':fromReplay?'打谱':'棋谱'}</Text>
       </Pressable>
-      <Text style={styles.heading}>棋谱复盘</Text>
+      <Text numberOfLines={1} accessibilityRole="header" style={[styles.heading,styles.reviewHeading]}>{liveStudy?'打谱':record?.title??'棋谱复盘'}</Text>
       <Text style={styles.status}>{review ? `第 ${cursor} / ${review.history.length} 手` : ''}</Text>
       {review && <FlipBoardButton/>}
     </View>
     <View style={[styles.body,review && wide ? styles.columns : null]}>
-    {review && position && <View style={styles.boardShadow}><Board darkAppearance={palette.darkBoard} flipped={game.settings.flipped} maxWidth={Math.min(560,wide?width-330:width-32,Math.max(180,(height-(wide?120:210))*0.89))}
-      state={{pieces:position.pieces,turn:position.turn,selected:null,legalTargets:[],lastMove:review.history[cursor-1]?.move}}/></View>}
-    <ScrollView style={[styles.details,review && wide ? styles.sidebar : null]} contentContainerStyle={styles.detailsContent}>
-      {record && <Text style={styles.status}>{record.title}</Text>}{!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
+    {review && position && <View style={styles.boardShadow}><Board darkAppearance={palette.darkBoard} flipped={game.settings.flipped} maxWidth={boardWidth}
+      variationArrows={selected?undefined:boardArrows} onSelectVariation={upcomingFork?index=>selectLine(index,upcomingFork.ply):undefined}
+      onPressPoint={studyPress} showTargets={game.settings.showTargets!==false}
+      state={{pieces:position.pieces,turn:position.turn,selected,legalTargets:studyInput?.legalTargets??[],lastMove:review.history[cursor-1]?.move}}/>
+      {notice && <CheckNotice label={notice} key={lineIndex+':'+cursor+':'+notice}/>}</View>}
+    <View style={[styles.reviewPanel,wide && styles.reviewSidebar]}>
+      {review && (visibleFork ? <ForkChoices fork={visibleFork} onPick={selectLine} onExpand={showFork}/> :
+        <View style={styles.studyHelp}><Text style={styles.status}>点棋子再点落点，即可试走。</Text></View>)}
+      {review && <View style={styles.playbackRow}>
+        <PlaybackTool label={playing?'暂停':'自动播放'} disabled={!review.history.length} onPress={()=>{
+          if(writing.current) return;
+          setSelected(null); setFeedback(''); toggle();
+        }}/>
+        <PlaybackTool label="保存棋局" disabled={saving || conflict} onPress={savePosition}/>
+        <MovePicker notation={notation} cursor={cursor} annotations={review.annotations} onOpen={stop} onPick={select}/>
+        {!!lines?.length && <VariationPicker lines={lines} selected={lineIndex} onOpen={stop} onPick={selectLine}/>}
+        <ReplayOptions onOpen={stop}>{close=> <>
+          {record && <Text style={styles.recordTitle}>{record.title}</Text>}
+          {(review.pgnHeaders?.Red || review.pgnHeaders?.Black) ? <Text style={styles.status}>
+            {[review.pgnHeaders.Red && '红方 '+review.pgnHeaders.Red,review.pgnHeaders.Black && '黑方 '+review.pgnHeaders.Black,
+              review.recordResult && review.recordResult!=='*' && resultLabel(review.recordResult)].filter(Boolean).join(' · ')}
+          </Text> : null}
+          {studyOrigin && <Button label="返回原谱" onPress={()=>{
+            if(writing.current) return;
+            selectLine(studyOrigin.lineIndex,studyOrigin.ply); setStudyOrigin(null); close();
+          }}/>}
+          {parsed && lineIndex>=0 && !conflict && <DeleteReviewBranch key={lineIndex} index={lineIndex} record={parsed} onDelete={deleteBranch} onDone={close}/>}
+          {conflict && <Button label="重新载入最新棋谱" onPress={()=>{close();setRetry(v=>v+1);}}/>}
+          <Button label={exporting?'正在导出…':lines?.length?'导出当前线路 PGN':'导出 PGN'} disabled={exporting} onPress={exportPgn}/>
+          {replayOptions?.(close,lineIndex,cursor)}
+        </>}</ReplayOptions>
+      </View>}
+      {review && <MoveAnnotation key={id+':'+lineIndex+':'+cursor} ply={cursor} name={notation[cursor-1]?.name}
+        studyMessage={feedback || (selected?(position?.turn==='red'?'红方':'黑方')+'走棋 · 请选择落点':undefined)}
+        note={review.annotations[cursor]??''} onEdit={stop} onSave={saveNote}/>}
+      {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
+      {conflict && <Button label="重新载入最新棋谱" onPress={()=>setRetry(v=>v+1)}/>}
       {!record && !!error && <Button label="重新加载棋谱" onPress={()=>setRetry(v=>v+1)}/>}
-      {review && <MoveAnnotation key={id+':'+cursor} ply={cursor} name={notation[cursor-1]?.name} note={review.annotations[cursor]??''} onEdit={()=>setPlaying(false)} onSave={saveNote}/>}
-      {review && <View style={styles.actions}><Button label={playing?"暂停":"自动播放"} disabled={!review.history.length} onPress={()=>{if(cursor===review.history.length)setCursor(0);setPlaying(!playing);}}/><Button label="末局" onPress={()=>select(review.history.length)}/>
-        <MovePicker notation={notation} cursor={cursor} annotations={review.annotations} onOpen={()=>setPlaying(false)} onPick={select}/>
-        <Button label={exporting?'正在导出…':'导出 PGN'} disabled={exporting} onPress={exportPgn}/></View>}
       {!review && !error && <Text style={styles.status}>正在读取棋谱…</Text>}
-    </ScrollView></View>
+    </View></View>
     {review && <View style={styles.bar}>
-      <Button label="起局" disabled={!cursor} onPress={()=>select(0)}/>
-      <Button label="上一步" disabled={!cursor} onPress={()=>select(cursor-1)}/>
-      <Button label="下一步" disabled={cursor===review.history.length} onPress={()=>select(cursor+1)}/>
+      <ReplayNavigation cursor={cursor} length={review.history.length} onSelect={select}
+        onStepForward={upcomingFork?()=>showFork(upcomingFork.ply):undefined}
+        onPreviousVariation={previous?()=>jumpVariation(previous):undefined}
+        onNextVariation={next?()=>jumpVariation(next):undefined}/>
     </View>}
+    {openFork && <ForkChoiceSheet fork={openFork} adjacent={adjacentFork} onPick={selectLine} onClose={()=>setForkSheetPly(null)}/>}
   </View>;
 }
 export function ReplayScreen() {
-  const styles=useStyles();
+  const {game}=useSession();
+  // GameLayout chooses the opening for a finished-game review and the last
+  // move for a normal entry. Wait for that choice before capturing the line.
+  return game.cursor===null ? null : <LiveReplay key={game.id} initialPly={game.cursor}/>;
+}
+
+function LiveReplay({initialPly}:{initialPly:number}) {
   const {game,setHold}=useSession();
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
-  const cursor=game.cursor??game.length;
+  const [liveStudy]=useState<LiveStudy>(()=>{
+    const snapshot=makeRecord(game);
+    const {initialTurn,setup,moves}=parseRecordText(snapshot.body);
+    const id=studyRecordId(snapshot.id,JSON.stringify([initialTurn,setup,moves]));
+    return {record:{...snapshot,id,title:'推演 · '+snapshot.title},ply:initialPly};
+  });
+  const [studyImport,setStudyImport]=useState<{file:{name:string;data:ReturnType<typeof parseRecordText>};folders:RecordFolder[]}|null>(null);
   function leave() {if(router.canGoBack()) router.back(); else router.replace('/game');}
-  async function recordAction(action: 'load' | 'export' | 'import') {
+  async function importGame(previous:boolean,close:()=>void) {
     if (busy) return;
     setBusy(true);
     setMessage('');
     try {
-      if (action === 'export') {
-        await writeRecordFile(game.exportRecord());
-      } else {
-        const text = action === 'load' ? await AsyncStorage.getItem('xiangqi.saved-record.v1') : await readRecordFile();
-        if (text === null) {
-          if (action === 'load') setMessage('本机还没有存档');
-          return;
-        }
-        game.importRecord(text);
-        setHold(false);
-
+      const text=previous?await AsyncStorage.getItem('xiangqi.saved-record.v1'):await readRecordFile();
+      if (text===null) {
+        if(previous) setMessage('本机还没有存档');
+        return;
       }
+      const data=parseRecordText(text);
+      if(data.variations?.length) {
+        const folders=await listFolders();
+        const name=data.pgnHeaders?.Title || data.pgnHeaders?.Event || (previous?'旧存档':'导入棋谱');
+        close();
+        setStudyImport({file:{name,data},folders});
+        return;
+      }
+      game.importRecord(text);
+      setHold(false);
+      close();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : '棋谱操作失败');
     } finally { setBusy(false); }
   }
-  return <BoardScreen replay bar={<>
-    <Button label="返回对局" onPress={leave}/><Button label="上一步" disabled={!cursor} onPress={()=>game.setCursor(cursor-1)}/>
-    <Button label="下一步" disabled={cursor===game.length} onPress={()=>game.setCursor(cursor+1)}/>
-  </>}>
-    <MoveAnnotation key={game.id+':'+cursor} ply={cursor} name={game.lastName??undefined}
-      note={game.annotations[cursor]??''} onSave={value=>game.setAnnotation(cursor,value)}/>
-    {game.finished && <Text>{game.status}</Text>}
-    <View style={styles.actions}>
-      <Button label="起局" disabled={!cursor} onPress={()=>game.setCursor(0)}/><Button label="末局" disabled={cursor===game.length} onPress={()=>game.setCursor(game.length)}/>
-      <MovePicker notation={game.notation} cursor={cursor} annotations={game.annotations} onPick={game.setCursor}/>
-      <Button label={cursor<game.length?'从此续下（舍弃后续）':'继续对局'} onPress={()=>{game.continueHere();setHold(false);leave();}}/>
-    </View>
-    <View style={styles.actions}>
-      <Button label="导入棋谱" disabled={busy} onPress={()=>recordAction('import')}/><Button label="导出 PGN" disabled={busy} onPress={()=>recordAction('export')}/>
-      <SaveRecordButton/><Button label="我的棋谱" onPress={()=>router.push('/records')}/>
-      <Button label="读取旧存档" disabled={busy} onPress={()=>recordAction('load')}/>
-    </View>
-    {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
-  </BoardScreen>;
+  return <>
+    <RecordReview id={liveStudy.record.id} liveStudy={liveStudy} onReturn={leave} replayOptions={(close,lineIndex,ply)=><>
+        {lineIndex===-1 && <Button label={ply<game.length?'从此续下（舍弃后续）':'继续对局'} onPress={()=>{
+          close();game.continueHere(ply);setHold(false);router.dismissTo('/game');
+        }}/>}
+        <Button label="导入单局" disabled={busy} onPress={()=>importGame(false,close)}/>
+        <SaveRecordButton label="保存实战对局"/><Button label="我的棋谱" onPress={()=>{close();router.push('/records');}}/>
+        <Button label="读取旧存档" disabled={busy} onPress={()=>importGame(true,close)}/>
+        {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+      </>}/>
+    {studyImport && <RecordFolderDialog file={studyImport.file} folders={studyImport.folders} currentFolderId={null}
+      settings={game.settings} onClose={()=>setStudyImport(null)} onDone={({recordId})=>{
+        setStudyImport(null);
+        if(recordId) router.push({pathname:'/records/[id]',params:{id:recordId,source:'replay'}});
+      }}/>}
+  </>;
 }
 export default function App() {
   const styles=useStyles();
@@ -898,6 +1283,10 @@ function createStyles(p:AppAppearance) {
       flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
     libraryTabs:{width:'92%',maxWidth:608,alignSelf:'center',flexDirection:'row',padding:3,marginBottom:8,borderRadius:14,backgroundColor:p.secondarySurface},
     libraryTab:{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:11}, libraryTabActive:{backgroundColor:p.surface},
+    librarySections:{gap:8},
+    folderRow:{minHeight:52,paddingHorizontal:16,paddingVertical:8,flexDirection:'row',alignItems:'center',gap:12,
+      borderBottomWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
+    folderName:{flex:1,fontSize:16,color:p.text},folderBack:{alignSelf:'flex-start',minHeight:44,flexDirection:'row',alignItems:'center',gap:4},
     header:{minHeight:54,paddingHorizontal:16,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
     heading:{fontSize:21,fontWeight:'700',letterSpacing:-0.5,color:p.text},
     sectionTitle:{fontSize:17,fontWeight:'600',color:p.text,marginTop:6},
@@ -919,9 +1308,30 @@ function createStyles(p:AppAppearance) {
     recordRow:{minHeight:70,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:16,paddingVertical:12,backgroundColor:p.surface},
     recordSummary:{flex:1,gap:5}, recordTitle:{fontSize:17,fontWeight:'600',color:p.text},
     recordDate:{fontSize:13,lineHeight:18,color:p.secondaryText},
-    noteCard:{borderRadius:14,paddingHorizontal:14,paddingVertical:6,backgroundColor:p.surface},
+    reviewHeading:{flex:1,minWidth:0},
+    reviewPanel:{flex:1,width:'100%',maxWidth:640,minHeight:0,alignSelf:'center',paddingHorizontal:12,paddingBottom:8,gap:6},
+    reviewSidebar:{maxWidth:300,alignSelf:'stretch'},
+    forkRow:{flexDirection:'row',alignItems:'stretch',gap:4,flexShrink:0},
+    studyHelp:{minHeight:44,justifyContent:'center',paddingHorizontal:8,flexShrink:0},
+    forkLabel:{minWidth:44,minHeight:46,alignItems:'center',justifyContent:'center'},
+    forkScroll:{flex:1,minWidth:0},
+    forkOptions:{flexGrow:1,gap:3},
+    forkChoice:{flexGrow:1,minWidth:59,minHeight:46,paddingHorizontal:2,alignItems:'center',justifyContent:'center',borderRadius:9,backgroundColor:p.surface},
+    forkCaption:{fontSize:12,lineHeight:16,color:p.secondaryText},
+    forkName:{fontSize:14,lineHeight:20,fontWeight:'600',color:p.text},
+    forkSelected:{backgroundColor:p.tint},
+    forkSelectedText:{color:p.accent,fontWeight:'700'},
+    forkSheetChoice:{minHeight:48,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:12,marginTop:4,borderRadius:9},
+    playbackRow:{flexDirection:'row',alignItems:'stretch',flexShrink:0,gap:4},
+    playbackTool:{flex:1,minWidth:0,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:p.surface},
+    playbackToolText:{color:p.accent,fontSize:15,fontWeight:'500'},
+    noteCard:{flex:1,minHeight:0,borderRadius:14,paddingHorizontal:12,paddingVertical:4,backgroundColor:p.surface,overflow:'hidden'},
+    noteScroll:{flex:1,minHeight:0},
+    noteTitle:{flex:1,minWidth:0},
+    notePlaceholder:{fontSize:15,lineHeight:23,color:p.secondaryText},
     noteHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
     moveChoice:{flexDirection:'row',alignItems:'center',gap:16,paddingHorizontal:20,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
+    variationChoice:{minHeight:48,flexDirection:'column',alignItems:'flex-start',justifyContent:'center',gap:2,paddingVertical:6},
     noteText:{fontSize:16,lineHeight:23,color:p.text,paddingBottom:8},
     noteInput:{minHeight:100,maxHeight:170,fontSize:16,lineHeight:23,textAlignVertical:'top',padding:12,borderRadius:12,color:p.text,backgroundColor:p.secondarySurface},
     pressed:{opacity:0.72},disabled:{opacity:0.44},backdrop:{flex:1,backgroundColor:p.backdrop,justifyContent:'flex-end',alignItems:'center'},

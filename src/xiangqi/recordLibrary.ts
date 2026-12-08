@@ -1,31 +1,112 @@
-import { openDatabaseAsync } from 'expo-sqlite';
-import type { RecordSummary, SavedRecord } from './recordLibrary.types';
+import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
+import { folderFromName, recordChangedError, sortFolders, type RecordFolder, type RecordSummary, type SavedRecord } from './recordLibrary.types';
 
 async function open() {
   const db = await openDatabaseAsync('xiangqi-records.db');
-  await db.execAsync('CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, saved INTEGER, title TEXT, plies INTEGER, body TEXT)');
-  const columns = await db.getAllAsync<{name:string}>('PRAGMA table_info(records)');
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS record_folders (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, saved INTEGER, title TEXT, plies INTEGER, body TEXT, metadata TEXT, folderId TEXT);
+  `);
+  const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(records)');
   if (!columns.some(column => column.name === 'metadata')) await db.execAsync('ALTER TABLE records ADD COLUMN metadata TEXT');
+  if (!columns.some(column => column.name === 'folderId')) await db.execAsync('ALTER TABLE records ADD COLUMN folderId TEXT');
+  await db.execAsync('CREATE INDEX IF NOT EXISTS records_folder_saved ON records(folderId, saved DESC)');
   return db;
 }
+
 let connection: ReturnType<typeof open> | undefined;
 function database() {
   return connection ??= open().catch(error => { connection = undefined; throw error; });
 }
-export async function saveRecord({ id, saved, title, plies, body, ...metadata }: SavedRecord) {
-  await (await database()).runAsync('INSERT OR REPLACE INTO records (id,saved,title,plies,body,metadata) VALUES (?, ?, ?, ?, ?, ?)', id, saved, title, plies, body, JSON.stringify(metadata));
+
+// A large import owns a separate SQLite write transaction. Queue other writes so
+// a simultaneous annotation save waits for it instead of failing with SQLITE_BUSY.
+let pendingWrites: Promise<unknown> = Promise.resolve();
+function write<T>(action: (db: SQLiteDatabase) => Promise<T>) {
+  const result = pendingWrites.then(database).then(action);
+  pendingWrites = result.catch(() => {});
+  return result;
 }
-export async function listRecords() {
-  const rows = await (await database()).getAllAsync<RecordSummary & {metadata:string|null}>('SELECT id, saved, title, plies, metadata FROM records ORDER BY saved DESC');
-  return rows.map(({metadata,...row})=>({...row,...(metadata ? JSON.parse(metadata) : {})})) as RecordSummary[];
+
+export function listFolders(): Promise<RecordFolder[]> {
+  return database().then(db => db.getAllAsync<RecordFolder>('SELECT id, name FROM record_folders')).then(sortFolders);
 }
-export async function loadRecord(id: string) {
-  const row = await (await database()).getFirstAsync<SavedRecord & {metadata:string|null}>('SELECT * FROM records WHERE id = ?', id);
-  if (!row) return null;
-  const { metadata, ...record } = row;
-  return { ...(metadata ? JSON.parse(metadata) : {}), ...record } as SavedRecord;
+
+export async function createFolder(name: string): Promise<RecordFolder> {
+  const folder = folderFromName(name);
+  await write(db => db.runAsync('INSERT INTO record_folders (id, name) VALUES (?, ?) ON CONFLICT(id) DO NOTHING', folder.id, folder.name));
+  return folder;
+}
+
+const insertColumns = 'INSERT INTO records (id, saved, title, plies, body, metadata, folderId) ';
+const insertSql = insertColumns + 'VALUES ';
+const placeholders = '(?, ?, ?, ?, ?, ?, ?)';
+const skipDuplicate = ' ON CONFLICT(id) DO NOTHING';
+function values({ id, saved, title, plies, body, folderId, ...metadata }: SavedRecord) {
+  return [id, saved, title, plies, body, JSON.stringify(metadata), folderId ?? null];
+}
+
+export async function saveRecord(record: SavedRecord, expectedBody?: string | null) {
+  if (expectedBody === null) {
+    if (!await insertRecordIfAbsent(record)) throw recordChangedError();
+    return;
+  }
+  const entries = values(record);
+  // The SELECT produces no input row if a concurrent save or deletion won.
+  const insert = expectedBody === undefined ? insertSql + placeholders :
+    insertColumns + 'SELECT ?, ?, ?, ?, ?, ?, ? FROM records WHERE id = ? AND body = ?';
+  if (expectedBody !== undefined) entries.push(record.id, expectedBody);
+  const result = await write(db => db.runAsync(insert + `
+    ON CONFLICT(id) DO UPDATE SET saved=excluded.saved, title=excluded.title, plies=excluded.plies,
+      body=excluded.body, metadata=excluded.metadata, folderId=CASE WHEN ? THEN excluded.folderId ELSE records.folderId END
+  `, [...entries, Number(record.folderId !== undefined)]));
+  if (!result.changes) throw recordChangedError();
+}
+
+export async function insertRecordIfAbsent(record: SavedRecord): Promise<boolean> {
+  const result = await write(db => db.runAsync(insertSql + placeholders + skipDuplicate, values(record)));
+  return result.changes === 1;
+}
+
+export async function insertRecordsIfAbsent(records: readonly SavedRecord[]): Promise<number> {
+  if (!records.length) return 0;
+  // Keep each statement below even SQLite builds with a 999-variable limit.
+  const perStatement = 100;
+  const insert = (db: SQLiteDatabase, rows: readonly SavedRecord[]) => db.runAsync(
+    insertSql + rows.map(() => placeholders).join(',') + skipDuplicate, rows.flatMap(values),
+  );
+  return write(async db => {
+    if (records.length <= perStatement) return (await insert(db, records)).changes;
+    let inserted = 0;
+    await db.withExclusiveTransactionAsync(async tx => {
+      for (let offset = 0; offset < records.length; offset += perStatement) {
+        inserted += (await insert(tx, records.slice(offset, offset + perStatement))).changes;
+      }
+    });
+    return inserted;
+  });
+}
+
+type Stored<T> = T & { metadata: string | null };
+function unpack<T extends RecordSummary>({ metadata, ...row }: Stored<T>): T {
+  return { ...(metadata ? JSON.parse(metadata) : {}), ...row };
+}
+
+export async function listRecords(folderId?: string | null): Promise<RecordSummary[]> {
+  const db = await database();
+  const select = 'SELECT id, saved, title, plies, metadata, folderId FROM records';
+  const order = ' ORDER BY saved DESC';
+  const rows = folderId === undefined
+    ? await db.getAllAsync<Stored<RecordSummary>>(select + order)
+    : await db.getAllAsync<Stored<RecordSummary>>(select + ' WHERE folderId IS ?' + order, folderId);
+  return rows.map(row => unpack<RecordSummary>(row));
+}
+
+export async function loadRecord(id: string): Promise<SavedRecord | null> {
+  const row = await (await database()).getFirstAsync<Stored<SavedRecord>>('SELECT * FROM records WHERE id = ?', id);
+  return row ? unpack<SavedRecord>(row) : null;
 }
 
 export async function deleteRecord(id: string) {
-  await (await database()).runAsync('DELETE FROM records WHERE id = ?', id);
+  await write(db => db.runAsync('DELETE FROM records WHERE id = ?', id));
 }

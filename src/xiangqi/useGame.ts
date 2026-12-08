@@ -12,23 +12,9 @@ import { INITIAL_PIECES } from './initialPosition';
 import type { GridPoint, Piece, PieceColor } from './types';
 
 import { decodeSetup, encode, validateSetup } from './setup';
+import { legalTargetsFor as targets, resolveBoardPress, samePoint as same } from './studyInput';
 import { useGameAudio, type MoveSound } from './useGameAudio';
-import { maxRecordChars, parseRecordText, updatedAnnotations, type Annotations, type GameResult } from './recordFormat';
-
-function same(a: GridPoint, b: GridPoint) {
-  return a.col === b.col && a.row === b.row;
-}
-
-// The reference rules number ranks from Red's baseline. The AI and canvas use Black's.
-function targets(board: number[][], from: GridPoint, bans: Map<number, string>) {
-  const points: GridPoint[] = [];
-  for (let row = 0; row < 10; row++) {
-    for (let col = 0; col < 9; col++) {
-      if (!bans.has(moveKey(from.col, from.row, col, row)) && canMove(board, 9 - from.row, from.col, 9 - row, col)) points.push({ row, col });
-    }
-  }
-  return points;
-}
+import { maxRecordChars, parseRecordText, updatedAnnotations, type Annotations, type GameRecord, type GameResult } from './recordFormat';
 
 export interface Settings {
   level?: number;
@@ -112,6 +98,27 @@ function findMove(pieces: Piece[], rules: number[][], turn: PieceColor, bans: Ma
   return first;
 }
 
+type CheckLabel = '将军' | '绝杀' | '困毙';
+
+function boardNotice(pieces:Piece[], rules:number[][], turn:PieceColor, bans:Map<number,string>, legal:boolean, check:boolean): CheckLabel | null {
+  if (legal) return check ? '将军' : null;
+  if (!pieces.some(p => p.color === turn && p.kind === 'king')) return null;
+  if (bans.size && findMove(pieces, rules, turn, new Map())) return null;
+  return check ? '绝杀' : '困毙';
+}
+
+export function reviewCheckNotice(review:Game, cursor:number) {
+  const step=review.history[cursor];
+  const {pieces,turn}=step??review;
+  const board=step?.before??review.history[cursor-1]?.after??encode(pieces);
+  const rules=board.slice().reverse();
+  const history=step ? review.history.slice(0,cursor) : review.history;
+  const bans=repetitionBans(history,pieces,board,turn);
+  const legal=!!findMove(pieces,rules,turn,bans);
+  if(legal && drawReason(board,turn,history)) return null;
+  return boardNotice(pieces,rules,turn,bans,legal,isCheck(rules,turn==='red'));
+}
+
 function undoIndex({ history, settings }: Game) {
   const last = history.length - 1;
   if (settings.red !== settings.black) return last > 0 && history[last].computer && !history[last-1].computer ? last-1 : -1;
@@ -128,7 +135,27 @@ export function serializeRecord(line: Game, cursor: number | null, result = line
   }
 
 export function readGameRecord(text: string, settings: Settings) {
-  const data = parseRecordText(text);
+  return restoreGameRecord(parseRecordText(text), settings);
+}
+
+function withRecordMetadata(game: Game, line: GameRecord) {
+  return { ...game, turn: line.turn, annotations: line.annotations ?? {}, pgnHeaders: line.pgnHeaders, recordResult: line.result };
+}
+
+/** Append a validated study move to the already-restored prefix displayed on the board. */
+export function advanceStudyReview(review: Game, cursor: number, line: GameRecord) {
+  if (!Number.isInteger(cursor) || cursor < 0 || cursor > review.history.length || line.moves.length !== cursor + 1) {
+    throw Error('推演线路与当前手数不符');
+  }
+  const { pieces, turn } = review.history[cursor] ?? review;
+  const [side, x, y, tx, ty] = line.moves[cursor];
+  if (turn !== side) throw Error('推演行棋方与局面不符');
+  const prefix = cursor === review.history.length ? review :
+    { ...review, pieces, turn, history: review.history.slice(0, cursor) };
+  return withRecordMetadata(move(prefix, {col:x,row:y}, {col:tx,row:ty}), line);
+}
+
+export function restoreGameRecord(data: GameRecord, settings: Settings, mode: 'play' | 'replay' = 'play') {
   const first = data.initialTurn ?? data.moves[0]?.[0] ?? data.turn;
   if (first !== 'red' && first !== 'black') throw Error('先行方无效');
   const opening = data.setup === undefined && data.selfplayOpening && knownSelfplayOpening(data.selfplayOpening) ? data.selfplayOpening :
@@ -145,14 +172,15 @@ export function readGameRecord(text: string, settings: Settings) {
     if ((side !== 'red' && side !== 'black') || ![x,y,tx,ty].every(Number.isInteger) ||
       x < 0 || x > 8 || tx < 0 || tx > 8 || y < 0 || y > 9 || ty < 0 || ty > 9) throw error();
     const board = encode(restored.pieces);
-    const bans = repetitionBans(restored.history, restored.pieces, board, side);
+    // Historical scores can contain repetitions allowed by the original event.
+    // Apply this app's long-check/chase ruling when importing into a live game.
+    const banned = mode === 'play' && repetitionBans(restored.history, restored.pieces, board, side).has(moveKey(x,y,tx,ty));
     if (!restored.pieces.some(p => p.color === side && p.kind === 'king') ||
       !board[y][x] || (board[y][x] < 8) !== (side === 'red') ||
-      bans.has(moveKey(x,y,tx,ty)) || !canMove(board.slice().reverse(),9-y,x,9-ty,tx)) throw error();
+      banned || !canMove(board.slice().reverse(),9-y,x,9-ty,tx)) throw error();
     restored = move({ ...restored, turn: side }, { col:x, row:y }, { col:tx, row:ty });
   }
-  return { restored: { ...restored, turn: data.turn, annotations: data.annotations ?? {}, pgnHeaders: data.pgnHeaders,
-    recordResult: data.result }, cursor: data.cursor };
+  return { restored: withRecordMetadata(restored, data), cursor: data.cursor };
 }
 
 function finalPositionResult(line: Game): GameResult {
@@ -165,6 +193,12 @@ function finalPositionResult(line: Game): GameResult {
 
 function annotationsThrough(annotations: Annotations, ply: number): Annotations {
   return Object.fromEntries(Object.entries(annotations).filter(([key]) => Number(key) <= ply));
+}
+
+function gameAtPly(line: Game, ply: number | null) {
+  const step = ply === null ? undefined : line.history[ply];
+  return step && ply !== null ? { ...line, resigned:undefined, pieces:step.pieces, turn:step.turn,
+    history:line.history.slice(0,ply), selected:null } : line;
 }
 
 export function useGame(externallyPaused: boolean) {
@@ -196,11 +230,7 @@ export function useGame(externallyPaused: boolean) {
     if(ready) void AsyncStorage.setItem('xiangqi.preferences',JSON.stringify(line.settings)).catch(()=>setStorageError('设置保存失败'));
   },[ready,line.settings]);
   const [cursor, setCursor] = useState<number | null>(null);
-  const game = useMemo(() => {
-    const step = cursor === null ? undefined : line.history[cursor];
-    return step && cursor !== null ? { ...line, resigned:undefined, pieces: step.pieces, turn: step.turn,
-      history: line.history.slice(0, cursor), selected: null } : line;
-  }, [line, cursor]);
+  const game = useMemo(() => gameAtPly(line,cursor), [line,cursor]);
   const [background, setBackground] = useState(false);
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
@@ -330,13 +360,12 @@ export function useGame(externallyPaused: boolean) {
   },[invalidMove]);
   function press(at: GridPoint) {
     if (paused || computer || !firstMove) return;
-    const own = pieces.some(p => p.color === turn && same(p.at, at));
-    if(selected && !own && !legalTargets.some(p=>same(p,at))) setInvalidMove({board});
-    else setInvalidMove(null);
+    const action = resolveBoardPress(pieces, turn, selected, legalTargets, at);
+    setInvalidMove(action.invalid ? {board} : null);
     setGame(current => {
       if (current !== game) return current;
-      if (own) return { ...game, selected: selected && same(selected, at) ? null : at };
-      if (selected && legalTargets.some(p => same(p, at))) return move(game, selected, at);
+      if (action.move && selected) return move(game, selected, at);
+      if (action.selected !== selected) return { ...game, selected: action.selected };
       if (selected && inCheck && game.settings.soundEffects) {
         const fromRow = 9 - selected.row;
         const toRow = 9 - at.row;
@@ -388,10 +417,12 @@ export function useGame(externallyPaused: boolean) {
     setGame({ ...restored, sound: undefined });
     setCursor(cursor);
   }
-  function continueHere() {
-    const branching = cursor !== null && cursor < line.history.length;
-    setGame({ ...game, ...(branching ? {id:newGameId(),archived:false,resigned:undefined,recordResult:undefined,
-      annotations:annotationsThrough(game.annotations,cursor)} : {}), selected: null });
+  function continueHere(ply=cursor) {
+    if(ply!==null && (!Number.isInteger(ply) || ply<0 || ply>line.history.length)) return;
+    const position=gameAtPly(line,ply);
+    const branching = ply !== null && ply < line.history.length;
+    setGame({ ...position, ...(branching ? {id:newGameId(),archived:false,resigned:undefined,recordResult:undefined,
+      annotations:annotationsThrough(line.annotations,ply)} : {}), selected: null });
     setCursor(null);
   }
 
@@ -407,13 +438,8 @@ export function useGame(externallyPaused: boolean) {
   }
 
   const side = turn === 'red' ? '红方' : '黑方';
-  const checkNotice = useMemo(() => {
-    if (draw) return null;
-    if (legalMove) return inCheck ? '将军' as const : null;
-    if (!pieces.some(p => p.color === turn && p.kind === 'king')) return null;
-    if (bans.size && findMove(pieces, rules, turn, new Map())) return null;
-    return inCheck ? '绝杀' as const : '困毙' as const;
-  }, [draw, legalMove, inCheck, pieces, turn, bans, rules]);
+  const checkNotice = useMemo<CheckLabel|null>(() => draw ? null : boardNotice(pieces,rules,turn,bans,!!legalMove,inCheck),
+    [draw, legalMove, inCheck, pieces, turn, bans, rules]);
   useGameAudio(line.settings.music, line.settings.soundEffects, line.sound, cursor === null && checkNotice === '绝杀');
   const status = game.resigned ? (game.resigned==='red'?'黑方胜 · 红方认输':'红方胜 · 黑方认输') : draw ? '和棋 · ' + ({threefold:'三次重复局面','60 non-capture plies':'连续60手未吃子','no attacking material':'双方均无攻击子力'}[draw]) : !firstMove ? (turn === 'red' ? '黑方胜' : '红方胜') + (checkNotice ? ' · ' + side + '被' + checkNotice : '')
     : computer ? side + '思考中…' : inCheck ? side + '被将军，请应将' : side + '走棋';

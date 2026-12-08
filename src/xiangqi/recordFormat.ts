@@ -2,8 +2,20 @@ import type { PieceColor } from './types';
 
 export type Annotations = Record<number, string>;
 export type GameResult = '*' | '1-0' | '0-1' | '1/2-1/2';
-type RecordMove = [PieceColor, number, number, number, number];
-interface GameRecord {
+export type RecordMove = [PieceColor, number, number, number, number];
+export interface RecordVariation {
+  /** Index of the parent variation, or -1 for the main line. */
+  parent: number;
+  /** Number of plies shared with the parent from the initial position. */
+  start: number;
+  moves: RecordMove[];
+  firstMoveName?: string;
+  /** A line created by the player during review; its leaf can be extended. */
+  study?: boolean;
+  /** Keys are relative to this variation's first move (1). */
+  annotations?: Annotations;
+}
+export interface GameRecord {
   format: 'xiangqi-record';
   version: 1;
   setup?: string;
@@ -13,6 +25,9 @@ interface GameRecord {
   cursor: number;
   moves: RecordMove[];
   annotations?: Annotations;
+  variations?: RecordVariation[];
+  /** Position explicitly saved for the next review. -1 denotes the main line. */
+  reviewPosition?: {lineIndex: number; ply: number};
   result?: GameResult;
   pgnHeaders?: Record<string, string>;
   learning?: { result?: GameResult };
@@ -127,6 +142,22 @@ function readJson(text: string): GameRecord {
     data.moves.length > maxPlies || !['red','black'].includes(data.turn) || !Number.isInteger(data.cursor) ||
     data.cursor < 0 || data.cursor > data.moves.length) throw Error('棋谱格式或步数无效');
   validateAnnotations(data.annotations, data.moves.length);
+  if (data.variations !== undefined) {
+    if (!Array.isArray(data.variations)) throw Error('棋谱变着格式无效');
+    for (const [index, line] of data.variations.entries()) {
+      if (!line || !Number.isInteger(line.parent) || line.parent < -1 || line.parent >= index ||
+          !Number.isInteger(line.start) || line.start < 0 || !Array.isArray(line.moves) || !line.moves.length ||
+          line.start + line.moves.length > maxPlies ||
+          (line.firstMoveName !== undefined && typeof line.firstMoveName !== 'string') ||
+          (line.study !== undefined && typeof line.study !== 'boolean')) throw Error('棋谱变着格式无效');
+      const parent = data.variations[line.parent];
+      const parentLength = parent ? parent.start + parent.moves.length : data.moves.length;
+      if (line.start > parentLength || (line.start === parentLength && !line.study) ||
+          (parent && line.start <= parent.start)) throw Error('棋谱变着分叉位置无效');
+      const notes = validateAnnotations(line.annotations, line.moves.length);
+      if (notes[0] !== undefined) throw Error('变着注解应对应分支着法');
+    }
+  }
   if (data.pgnHeaders !== undefined && (!data.pgnHeaders || typeof data.pgnHeaders !== 'object' ||
     Array.isArray(data.pgnHeaders) || Object.values(data.pgnHeaders).some(value => typeof value !== 'string'))) {
     throw Error('PGN 标头无效');
@@ -143,11 +174,166 @@ export function parseRecordText(text: string): GameRecord {
   return /^\{\s*(?:"[^"]+"\s*:|\}\s*$)/.test(content) ? readJson(content) : readPgn(content);
 }
 
-export function withRecordAnnotation(body: string, ply: number, note: string): string {
+export function getReviewPosition(record: GameRecord) {
+  const position = record.reviewPosition;
+  if (position && Number.isInteger(position.lineIndex) && Number.isInteger(position.ply) && position.ply >= 0) {
+    const line = record.variations?.[position.lineIndex];
+    const end = position.lineIndex === -1 ? record.moves.length : line ? line.start + line.moves.length : -1;
+    if (position.ply <= end) return {lineIndex: position.lineIndex, ply: position.ply};
+  }
+  return {lineIndex: -1, ply: 0};
+}
+
+export function recordLine(record: GameRecord, index: number): GameRecord {
+  if (index === -1) return record;
+  const branches = record.variations ?? [];
+  if (!branches[index]) throw Error('找不到棋谱变着');
+  const chain: RecordVariation[] = [];
+  for (let i = index; i !== -1; i = branches[i].parent) chain.push(branches[i]);
+  let start = 0, moves = record.moves, notes = record.annotations;
+  const line: RecordMove[] = [];
+  const annotations: Annotations = {};
+  function append(end: number) {
+    for (let i = 0; i < end - start; i++) {
+      line.push(moves[i]);
+      if (notes?.[i + 1] !== undefined) annotations[start + i + 1] = notes[i + 1];
+    }
+  }
+  if (notes?.[0] !== undefined) annotations[0] = notes[0];
+  for (const branch of chain.reverse()) {
+    append(branch.start);
+    start = branch.start;
+    moves = branch.moves;
+    notes = branch.annotations;
+  }
+  append(start + moves.length);
+  return { ...record, variations: undefined, reviewPosition: undefined, moves: line, annotations, cursor: 0,
+    turn: opposite(line[line.length - 1][0]), result: '*' };
+}
+
+/** Remove a variation and its descendants, returning the position before its first move. */
+export function deleteRecordVariation(record: GameRecord, lineIndex: number) {
+  if (lineIndex === -1) throw Error('主线不能删除');
+  const lines = record.variations ?? [];
+  const selected = lines[lineIndex];
+  if (!Number.isInteger(lineIndex) || !selected) throw Error('找不到棋谱变着');
+
+  // Parents precede children in the record, even when siblings and their
+  // descendants are interleaved. Only surviving parents receive a new index.
+  const indices = new Map<number, number>([[-1, -1]]);
+  const variations: RecordVariation[] = [];
+  for (const [index, line] of lines.entries()) {
+    const parent = indices.get(line.parent);
+    if (index === lineIndex || parent === undefined) continue;
+    indices.set(index, variations.length);
+    variations.push(parent === line.parent ? line : { ...line, parent });
+  }
+  // All ancestors precede the first removed index, so the parent keeps its id.
+  const fork = {lineIndex: selected.parent, ply: selected.start};
+  const updated = { ...record, variations: variations.length ? variations : undefined };
+  if (record.reviewPosition !== undefined) {
+    const saved = getReviewPosition(record);
+    const remaining = indices.get(saved.lineIndex);
+    updated.reviewPosition = remaining === undefined ? fork : {lineIndex: remaining, ply: saved.ply};
+  }
+  return {record: updated, ...fork, removedCount: lines.length - variations.length};
+}
+
+/** Record a legal move selected on the review board without changing its source game. */
+export function applyStudyMove(record: GameRecord, lineIndex: number, cursor: number, move: RecordMove, firstMoveName: string) {
+  const lines = record.variations ?? [];
+  const selected = lines[lineIndex];
+  if (lineIndex !== -1 && !selected) throw Error('找不到棋谱变着');
+  const end = selected ? selected.start + selected.moves.length : record.moves.length;
+  if (!Number.isInteger(cursor) || cursor < 0 || cursor > end) throw Error('推演位置无效');
+  const ply = cursor + 1;
+  if (ply > maxPlies) throw Error('推演超过棋谱步数上限');
+
+  // Rewinding a nested variation can put the actual position on an ancestor.
+  // While traversing a shared prefix, retain the selected future continuation
+  // if the user plays its recorded move.
+  let following = lineIndex;
+  while (following >= 0 && lines[following].start > cursor) following = lines[following].parent;
+  const atFork = following >= 0 && lines[following].start === cursor;
+  const ownerIndex = atFork ? lines[following].parent : following;
+  const owner = lines[ownerIndex];
+  const offset = cursor - (owner?.start ?? 0);
+  const moves = owner?.moves ?? record.moves;
+  if (atFork && sameMove(move, lines[following].moves[0])) return {record, lineIndex, ply};
+  if (sameMove(move, moves[offset])) return {record, lineIndex: atFork ? ownerIndex : lineIndex, ply};
+  const existing = lines.findIndex(line => line.parent === ownerIndex && line.start === cursor && sameMove(move, line.moves[0]));
+  if (existing !== -1) return {record, lineIndex: existing, ply};
+
+  const variations = [...lines];
+  let nextLine = ownerIndex;
+  if (owner?.study && offset === moves.length) {
+    variations[ownerIndex] = {...owner, moves: [...moves, move]};
+  } else {
+    nextLine = variations.length;
+    variations.push({ parent: ownerIndex, start: cursor, study: true, moves: [move], firstMoveName });
+  }
+  const updated = {...record, variations};
+  if (JSON.stringify(updated).length > maxRecordChars) throw Error('推演超出棋谱容量');
+  return {record: updated, lineIndex: nextLine, ply};
+}
+
+function sameMove(a: RecordMove, b?: RecordMove) {
+  return Array.isArray(a) && a.length === 5 && a.every((value, i) => value === b?.[i]);
+}
+
+/**
+ * Keep archived studies when re-saving a linear live-game snapshot. A null
+ * result asks storage to preserve the previous score as a separate record.
+ */
+export function mergeStudySnapshot(existingBody: string, liveBody: string): string | null {
+  const old = parseRecordText(existingBody);
+  const notes = old.annotations ?? {};
+  const lines = old.variations ?? [];
+  // A linear live game owns its notes, including explicit deletions.
+  if (!lines.length && old.reviewPosition === undefined) return liveBody;
+  const live = parseRecordText(liveBody);
+  const firstSide = (r: GameRecord) => r.initialTurn ?? r.moves[0]?.[0] ?? r.turn;
+  if (live.variations?.length || (old.setup ?? initialBoard) !== (live.setup ?? initialBoard) ||
+    firstSide(old) !== firstSide(live)) return lines.length ? null : liveBody;
+  let shared = 0;
+  while (shared < old.moves.length && sameMove(old.moves[shared], live.moves[shared])) shared++;
+  // A branch starting at the fork itself still has a valid shared origin.
+  // If the game now plays that branch, keep its distinct notes and subtree
+  // together in the old score instead of displaying two identical choices.
+  for (const line of lines) {
+    if (line.parent !== -1) continue;
+    if (line.start > shared || (line.start === live.moves.length && !line.study) ||
+        sameMove(line.moves[0], live.moves[line.start])) return null;
+  }
+  const updated = {...live};
+  if (lines.length) {
+    for (const [key, value] of Object.entries(notes)) {
+      const ply = Number(key);
+      if (ply > shared || (live.annotations?.[ply] !== undefined && live.annotations[ply] !== value)) return null;
+    }
+    updated.variations = lines;
+    updated.annotations = {...notes, ...live.annotations};
+  }
+  if (old.reviewPosition !== undefined) {
+    const saved = getReviewPosition(old);
+    updated.reviewPosition = saved.lineIndex === -1 ? {...saved, ply: Math.min(shared, saved.ply)} : saved;
+  }
+  const combined = JSON.stringify(updated);
+  return combined.length <= maxRecordChars ? combined : null;
+}
+
+export function withRecordAnnotation(body: string, ply: number, note: string, lineIndex = -1): string {
   const record = parseRecordText(body);
-  if (!Number.isInteger(ply) || ply < 0 || ply > record.moves.length) throw Error('注解手数无效');
-  const annotations = updatedAnnotations(record.annotations ?? {}, ply, note);
-  const updated = JSON.stringify({ ...record, annotations });
+  let branch = record.variations?.[lineIndex];
+  if (lineIndex !== -1 && !branch) throw Error('找不到棋谱变着');
+  if (!Number.isInteger(ply) || ply < 0 || ply > (branch ? branch.start + branch.moves.length : record.moves.length)) {
+    throw Error('注解手数无效');
+  }
+  // A note before a fork belongs to the shared position in its ancestor.
+  while (branch && ply <= branch.start) branch = record.variations?.[branch.parent];
+  const owner = branch ?? record;
+  owner.annotations = updatedAnnotations(owner.annotations ?? {}, ply - (branch?.start ?? 0), note);
+  const updated = JSON.stringify(record);
   if (updated.length > maxRecordChars) throw Error('棋谱注解超出容量');
   return updated;
 }

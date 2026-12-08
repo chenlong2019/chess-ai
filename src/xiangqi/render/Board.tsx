@@ -6,6 +6,8 @@ import type { BoardState, GridPoint } from '../types';
 import { BoardCanvas } from './BoardCanvas';
 import { RiverLabels } from './RiverLabels';
 import { PieceLayer } from './PieceLayer';
+import { VariationOverlay, type VariationArrow } from './VariationOverlay';
+import { hitVariationArrow, layoutVariationArrows } from './variationGeometry';
 import { NIGHT_BOARD } from './nightBoard';
 
 interface Props {
@@ -14,6 +16,8 @@ interface Props {
   showTargets?: boolean;
   maxWidth?: number;
   prediction?: {from:GridPoint;to:GridPoint;name:string}|null;
+  variationArrows?: readonly VariationArrow[];
+  onSelectVariation?: (lineIndex:number)=>void;
   exactHit?: boolean;
   /** 不传则使用初始摆放；后续接入规则时由外部状态驱动 */
   state?: BoardState;
@@ -42,7 +46,7 @@ function PredictionArrow({from,to,cell,name,color}:{from:{x:number;y:number};to:
 }
 
 /** 棋盘对外唯一入口：负责尺寸计算与三层组合（Canvas / 文字 / 输入） */
-export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, prediction, darkAppearance=false, flipped=false, showTargets=true, exactHit = false, maxWidth = 560 }: Props) {
+export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, prediction, variationArrows, onSelectVariation, darkAppearance=false, flipped=false, showTargets=true, exactHit = false, maxWidth = 560 }: Props) {
   const state=useMemo(()=>flipped ? {...original,
     pieces:original.pieces.map(p=>({...p,at:rotate(p.at)})),
     selected:original.selected && rotate(original.selected),
@@ -52,6 +56,10 @@ export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, pre
   const { width: screenWidth } = useWindowDimensions();
   const availableWidth = Math.min(screenWidth - 32, maxWidth);
   const metrics = useMemo(() => createBoardMetrics(availableWidth), [availableWidth]);
+  const interactive=!!onPressPoint;
+  const variationLayout=useMemo(()=>variationArrows?.length ? layoutVariationArrows(metrics,variationArrows,
+    interactive ? original.pieces.filter(p=>p.color===original.turn).map(p=>p.at) : []) : null,
+    [metrics,variationArrows,interactive,original.pieces,original.turn]);
   const actionable = useMemo(() => [
     ...state.legalTargets,
     ...state.pieces.filter(piece => piece.color === state.turn).map(piece => piece.at),
@@ -64,7 +72,7 @@ export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, pre
       <PieceLayer key={flipped?'black-bottom':'red-bottom'} metrics={metrics} state={state} darkAppearance={darkAppearance} />
       {prediction && <PredictionArrow from={metrics.point(flipped?rotate(prediction.from):prediction.from)} to={metrics.point(flipped?rotate(prediction.to):prediction.to)}
         cell={metrics.cell} name={prediction.name} color={darkAppearance ? NIGHT_BOARD.prediction : '#138348'}/>}
-      {onPressPoint ? (
+      {onPressPoint || (variationLayout && onSelectVariation) ? (
         <Pressable
           style={styles.inputLayer}
           onPress={(event) => {
@@ -78,11 +86,17 @@ export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, pre
                 locationY = (pointer.clientY - bounds.top) * metrics.height / bounds.height;
               }
             }
+            if(variationLayout && onSelectVariation) {
+              const target=hitVariationArrow(metrics,variationLayout,locationX,locationY,flipped);
+              if(target!==undefined) {onSelectVariation(target);return;}
+            }
             const hit = pixelToPoint(metrics, locationX, locationY, exactHit ? [] : actionable);
-            if (hit) onPressPoint(flipped?rotate(hit):hit);
+            if (hit) onPressPoint?.(flipped?rotate(hit):hit);
           }}
         />
       ) : null}
+      {variationLayout && onSelectVariation ? <VariationOverlay metrics={metrics} layout={variationLayout}
+        flipped={flipped} darkAppearance={darkAppearance} onSelect={onSelectVariation}/> : null}
     </View>
   );
 }
