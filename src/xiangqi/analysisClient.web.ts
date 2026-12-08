@@ -31,7 +31,8 @@ async function searchService(endpoint: string, input: Input, signal: AbortSignal
   const workers = input.cppThreads ?? 'auto';
   const response = await fetch(endpoint + '/api/search', {method:'POST', headers:{'Content-Type':'application/json'},
     signal, body:JSON.stringify({board:input.board, turn:input.red ? 'red' : 'black', banned:input.banned,
-      reversible:input.reversible, history:input.history?.slice(-128).map(h => h.toString(16)), timeMs:budget, threads:workers})});
+      reversible:input.reversible, quietPlies:input.reversible?.moves.length,
+      history:input.history?.slice(-128).map(h => h.toString(16)), timeMs:budget, threads:workers})});
   const data = await response.json();
   if (!response.ok) throw Error(data.error || `HTTP ${response.status}`);
   if (data.engine !== 'chess-cpp' || typeof data.move !== 'string' || !/^[0-8][0-9][0-8][0-9]$/.test(data.move) ||

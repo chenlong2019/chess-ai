@@ -33,7 +33,7 @@ export async function requestCpp(input: Input, signal: AbortSignal): Promise<Job
       board: input.board.map(row => row.map(p => p.toString(16)).join('')).join('/'),
       black: !input.red, timeMs: budget, threads: input.cppThreads === 2 ? 2 : 1,
       banned: input.banned ?? [], history: input.history?.slice(-128).map(h => h.toString(16)) ?? [],
-      ...(input.reversible ? { reversible: input.reversible } : {}),
+      ...(input.reversible ? { reversible: input.reversible, quietPlies: input.reversible.moves.length } : {}),
     });
     if (signal.aborted || data.error) throw Error(data.error ?? 'Search cancelled');
     if (!/^[0-8][0-9][0-8][0-9]$/.test(data.move) || !Number.isFinite(data.score) ||

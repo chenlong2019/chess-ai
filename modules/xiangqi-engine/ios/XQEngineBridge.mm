@@ -1,5 +1,6 @@
 #import "XQEngineBridge.h"
 #include "../src/endgame.hpp"
+#include "../src/nnue.hpp"
 #include <algorithm>
 #include <chrono>
 #include <mutex>
@@ -10,6 +11,8 @@ using Clock = std::chrono::steady_clock;
 
 @implementation XQEngineBridge {
     std::unique_ptr<EndgameSolver> _solver;
+    NSString *_nnuePath;
+    std::shared_ptr<const NnueModel> _nnueModel;
     std::mutex _serial;
     std::atomic<NSInteger> _generation;
     std::mutex _requests;
@@ -19,6 +22,7 @@ using Clock = std::chrono::steady_clock;
     if ((self = [super init])) {
         _generation.store(0);
         _solver=std::make_unique<EndgameSolver>(true);
+        _nnuePath = [NSBundle.mainBundle pathForResource:@"xiangqi-v1" ofType:@"nnue"];
     }
     return self;
 }
@@ -62,12 +66,21 @@ using Clock = std::chrono::steady_clock;
         }
         for (NSString *h in input[@"history"]) o.history.push_back(std::stoull(h.UTF8String,nullptr,16));
         NSDictionary *suffix=input[@"reversible"];
-        if ([suffix isKindOfClass:[NSDictionary class]] &&
-            std::count_if(p.cells.begin(),p.cells.end(),[](int k){return k!=0;})<=4) {
+        o.quietPlies=[input[@"quietPlies"] intValue];
+        if (suffix) {
+            if (![suffix isKindOfClass:[NSDictionary class]] || ![suffix[@"moves"] isKindOfClass:[NSArray class]] ||
+                ![suffix[@"origin"] isKindOfClass:[NSString class]] ||
+                (![suffix[@"first"] isEqual:@"red"] && ![suffix[@"first"] isEqual:@"black"]))
+                throw std::invalid_argument("invalid reversible history");
             Position origin=Position::parse([suffix[@"origin"] UTF8String],[suffix[@"first"] isEqual:@"black"]);
-            auto history=reversibleHistory(origin,p,[[suffix[@"moves"] componentsJoinedByString:@""] UTF8String]);
+            o.reversibleHistory=reversibleHistory(origin,p,[[suffix[@"moves"] componentsJoinedByString:@""] UTF8String]);
+            const int count=static_cast<int>(o.reversibleHistory.size());
+            if (input[@"quietPlies"] && o.quietPlies!=count) throw std::invalid_argument("quiet clock mismatch");
+            o.quietPlies=count;
+        }
+        if (suffix && std::count_if(p.cells.begin(),p.cells.end(),[](int k){return k!=0;})<=4) {
             if (!_solver) _solver=std::make_unique<EndgameSolver>(true);
-            auto graph=_solver->solve(p,history,o.banned,std::max(1,budget*7/10),cancel.get());
+            auto graph=_solver->solve(p,o.reversibleHistory,o.banned,std::max(1,budget*7/10),cancel.get());
             if (graph && !cancel->load()) {
                 int score=((graph->score>0)-(graph->score<0))*(998999-std::min(graph->distance,95));
                 return @{@"move":@(graph->move.code().c_str()),@"score":@(score),@"depth":@0,@"threads":@1,
@@ -76,6 +89,10 @@ using Clock = std::chrono::steady_clock;
             }
         }
         if(cancel->load()) return @{@"error":@"cancelled"};
+        if (_nnuePath) {
+            if (!_nnueModel) _nnueModel = NnueModel::load(_nnuePath.fileSystemRepresentation);
+            o.nnue = _nnueModel;
+        }
         o.milliseconds=std::max(1,budget-elapsed());
         auto result=search(p,o);
         if(cancel->load()) return @{@"error":@"cancelled"};

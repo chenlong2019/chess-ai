@@ -1,0 +1,83 @@
+{
+  "train": [
+    {
+      "id": "advanced-pawn-and-horse",
+      "group": "advanced-pawn-and-horse",
+      "phase": "endgame",
+      "board": "000bc0a00/000000000/000000000/000070000/000000000/0020000e0/000000000/000000000/000000000/000500000",
+      "turn": "red"
+    },
+    {
+      "id": "cannon-and-pawn",
+      "group": "cannon-and-pawn",
+      "phase": "endgame",
+      "board": "000c00000/000000000/000000000/000007000/009000000/060000000/000000e00/000400000/000000000/000050300",
+      "turn": "black"
+    },
+    {
+      "id": "rook-against-horse-pawns",
+      "group": "rook-against-horse-pawns",
+      "phase": "endgame",
+      "board": "00a00b000/0000c0000/000000000/000000000/000900000/000000e00/1e0000000/000000000/000000000/000500000",
+      "turn": "red"
+    },
+    {
+      "id": "horse-and-bishop",
+      "group": "horse-and-bishop",
+      "phase": "endgame",
+      "board": "00000c000/000000000/009000000/000000000/000000a00/02000e000/000000000/000000000/000000000/003050000",
+      "turn": "black"
+    },
+    {
+      "id": "crossed-pawns",
+      "group": "crossed-pawns",
+      "phase": "endgame",
+      "board": "0000c0000/0000b0000/000000000/000000070/000070000/000e00000/000000000/00000e000/000040000/000500000",
+      "turn": "red"
+    },
+    {
+      "id": "rook-cannon-cooperation",
+      "group": "rook-cannon-cooperation",
+      "phase": "endgame",
+      "board": "0000c0000/000000000/000000d00/000000000/007800000/000000000/10000e000/000430000/000000000/000005000",
+      "turn": "black"
+    }
+  ],
+  "arena": [
+    {
+      "id": "cannon-with-guards",
+      "group": "cannon-with-guards",
+      "phase": "endgame",
+      "board": "00000c000/000000000/000b00000/000007000/060000090/000e00000/000000000/000000000/000040000/003500000",
+      "turn": "red"
+    },
+    {
+      "id": "rook-with-low-pawn",
+      "group": "rook-with-low-pawn",
+      "phase": "endgame",
+      "board": "000c00000/070000000/0000a0000/080000000/000000000/000000000/000000100/0000040e0/000000000/000005300",
+      "turn": "black"
+    },
+    {
+      "id": "horse-and-high-pawn",
+      "group": "horse-and-high-pawn",
+      "phase": "endgame",
+      "board": "000bc0a00/000000000/000000000/000000000/000700900/000000e00/002000000/000030000/000000000/000005000",
+      "turn": "red"
+    },
+    {
+      "id": "two-flank-pawns",
+      "group": "two-flank-pawns",
+      "phase": "endgame",
+      "board": "000c00000/000000000/000000000/000000070/007000000/000000000/000000e00/000e04000/000000000/000050300",
+      "turn": "black"
+    },
+    {
+      "id": "opposed-cannons",
+      "group": "opposed-cannons",
+      "phase": "endgame",
+      "board": "00000c000/0000b0000/00d000000/007000000/000000000/000000e00/000000060/000000003/000040000/000500000",
+      "turn": "black"
+    }
+  ]
+}

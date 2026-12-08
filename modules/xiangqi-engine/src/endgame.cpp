@@ -1,4 +1,5 @@
 #include "endgame.hpp"
+#include "endgame_key.hpp"
 #include <algorithm>
 #include <chrono>
 #include <iostream>
@@ -7,32 +8,26 @@
 #include <unordered_set>
 #include <stdexcept>
 #include <array>
+#include <utility>
 
 using namespace xiangqi;
 namespace {
 using Clock=std::chrono::steady_clock;
-using Key=std::uint64_t;
+using endgame_key::Key;
+using endgame_key::pack;
 constexpr int win=1000;
 struct Limit {};
-// Keys are exact: in square order, append each (piece,square) in 11 bits.
-Key pack(const Position& p) {
-    Key k=1+p.turn;
-    for(int s=0;s<90;++s) if(p.cells[s]) k=(k<<11)|(p.cells[s]*90+s);
-    return k;
-}
-Position unpack(Key k) {
+Position unpack(Key k,unsigned char& pieceCount) {
     std::string board(90,'0');
+    pieceCount=0;
     while(k>2) {
-        int item=k&2047;
+        int item=int(k&endgame_key::pieceMask);
         board[item%90]="0123456789abcde"[item/90];
-        k>>=11;
+        ++pieceCount;
+        k>>=endgame_key::pieceBits;
     }
     for(int s=81;s>=9;s-=9) board.insert(s,"/");
     return Position::parse(board,int(k)-1);
-}
-bool noAttack(const Position& p) {
-    for(int v:p.cells) if(v && (kind(v)<3 || kind(v)>5)) return false;
-    return true;
 }
 int parentScore(int child) { return child==0?0:-child+(child>0?1:-1); }
 struct Edge { int child; short from,to; Move move() const {return {from,to};} };
@@ -68,19 +63,19 @@ class Graph {
         while(expanded<nodes.size()) {
             if((expanded%128)==0) checkTime();
             if(nodes.size()>(mobile?150000u:1500000u) || edges.size()>(mobile?1500000u:25000000u)) {full=true;throw Limit{};}
-            auto p=unpack(nodes[expanded].key);
+            const Key parent=nodes[expanded].key;
+            unsigned char pieceCount;
+            auto p=unpack(parent,pieceCount);
             p.legal(moves);
             auto begin=int(edges.size());
-            bool dead=!moves.empty() && noAttack(p);
+            bool dead=!moves.empty() && p.attackingPieces==0;
             if(!dead) for(Move m:moves) {
-                int cap=p.make(m);
-                int id=intern(pack(p));
+                int id=intern(endgame_key::afterMove(parent,m,p.cells[m.from]));
                 edges.push_back({id,short(m.from),short(m.to)});
-                p.undo(m,cap);
             }
             auto& n=nodes[expanded++];
             n.turn=p.turn;
-            n.pieces=std::count_if(p.cells.begin(),p.cells.end(),[](int v){return v!=0;});
+            n.pieces=pieceCount;
             n.pressure=p.check(p.turn);
             if(!n.pressure && n.pieces==4) {
                 // Conservative chase test: no eligible attack after the move
@@ -190,7 +185,7 @@ class Graph {
             if(std::find(bans.begin(),bans.end(),edge.move())==bans.end()) choices.push_back(edge);
         }
         if(choices.empty()) return {-win,{}};
-        if(repeats>=2 || history.size()>=60) return {0,{}};
+        if(history.size()>=nonCaptureLimit || (repeats>=2 && adjudicateRepetition(p,history)==Repetition::draw)) return {0,{}};
         std::stable_sort(choices.begin(),choices.end(),[&](Edge a,Edge b) {
             return parentScore(nodes[a.child].score)>parentScore(nodes[b.child].score);
         });
@@ -201,7 +196,7 @@ class Graph {
         // A winning strategy takes strictly decreasing distances even against
         // the slowest reply. Its continuations cannot visit a square layout twice.
         // Only earlier doubled layouts reachable by this proof can invalidate it.
-        if(n.score && !proofMayRepeat && bans.empty() && history.size()+win-std::abs(n.score)<=60)
+        if(n.score && !proofMayRepeat && bans.empty() && history.size()+win-std::abs(n.score)<=nonCaptureLimit)
             return {n.score,choices.front().move()};
         Answer best{-win-1,{}};
         for(const Edge& e:choices) {
@@ -228,9 +223,7 @@ public:
     Answer solve(Position p,std::vector<StepRecord>& history,const std::vector<Move>& bans,Clock::time_point end,bool mobileLimits,const std::atomic<bool>* token) {
         mobile=mobileLimits; cancel=token;
         deadline=end;
-        int prior=0;
-        for(const auto& step:history) if(step.before.turn==p.turn && step.before.cells==p.cells) ++prior;
-        const bool drawn=prior>=2 || history.size()>=60 || noAttack(p);
+        const bool drawn=history.size()>=nonCaptureLimit || p.attackingPieces==0 || adjudicateRepetition(p,history)==Repetition::draw;
         if(drawn || !bans.empty()) {
             auto moves=p.legal();
             auto forbidden=repetitionBans(p,history);
@@ -273,19 +266,15 @@ Move parseMove(const std::string& code) {
     return {code[0]-'0'+9*(code[1]-'0'),code[2]-'0'+9*(code[3]-'0')};
 }
 std::vector<StepRecord> reversibleHistory(Position origin,const Position& p,const std::string& seq) {
-    std::vector<StepRecord> history;
+    std::vector<Move> moves;
     if(seq!="-") {
-        if(seq.size()%4 || seq.size()>240) throw std::invalid_argument("invalid reversible history");
-        for(size_t i=0;i<seq.size();i+=4) {
-            Move m=parseMove(seq.substr(i,4));
-            auto legal=origin.legal();
-            if(origin.cells[m.to] || std::find(legal.begin(),legal.end(),m)==legal.end())
-                throw std::invalid_argument("invalid history move");
-            history.push_back({origin,m});origin.make(m);
-        }
+        if(seq.size()%4 || seq.size()>4*nonCaptureLimit) throw std::invalid_argument("invalid reversible history");
+        for(size_t i=0;i<seq.size();i+=4) moves.push_back(parseMove(seq.substr(i,4)));
     }
-    if(origin.cells!=p.cells || origin.turn!=p.turn) throw std::invalid_argument("history mismatch");
-    return history;
+    auto options=replay(origin,moves);
+    if(options.reversibleHistory.size()!=moves.size() || origin.cells!=p.cells || origin.turn!=p.turn)
+        throw std::invalid_argument("history mismatch");
+    return std::move(options.reversibleHistory);
 }
 struct EndgameSolver::Impl { Graph graph; bool mobile; };
 EndgameSolver::EndgameSolver(bool mobile):impl(std::make_unique<Impl>()) {impl->mobile=mobile;}

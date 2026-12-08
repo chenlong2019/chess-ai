@@ -20,7 +20,10 @@ export async function listRecords() {
   return rows.map(({metadata,...row})=>({...row,...(metadata ? JSON.parse(metadata) : {})})) as RecordSummary[];
 }
 export async function loadRecord(id: string) {
-  return (await database()).getFirstAsync<SavedRecord>('SELECT * FROM records WHERE id = ?', id);
+  const row = await (await database()).getFirstAsync<SavedRecord & {metadata:string|null}>('SELECT * FROM records WHERE id = ?', id);
+  if (!row) return null;
+  const { metadata, ...record } = row;
+  return { ...(metadata ? JSON.parse(metadata) : {}), ...record } as SavedRecord;
 }
 
 export async function deleteRecord(id: string) {

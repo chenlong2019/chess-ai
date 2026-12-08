@@ -1,0 +1,1109 @@
+{
+  "threads": 1,
+  "samples": 5,
+  "engineSha256": {
+    "array": "694f4e2c295038e28e6b0297ccacbe0fcd2f48af1a2a97df85e20a61de5f8420",
+    "bitboard": "495a22ea20d4bcc71debf5b0066d5196e0ae7ffd922738c154c0c3f708f60d96"
+  },
+  "fixtures": [
+    {
+      "id": "opening",
+      "board": "89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321",
+      "side": "red",
+      "depth": 6,
+      "flags": []
+    },
+    {
+      "id": "midgame",
+      "board": "800c0ba90/000000008/a00000000/e600e0e0e/000000000/007000000/d00070007/300000000/00000000d/120454321",
+      "side": "red",
+      "depth": 6,
+      "flags": []
+    },
+    {
+      "id": "two-horses",
+      "board": "00a0c0000/0000b0000/000ba0000/e00000000/00000000e/700200000/000000e07/300000000/000059209/000004300",
+      "side": "black",
+      "depth": 9,
+      "flags": []
+    },
+    {
+      "id": "round-12",
+      "board": "0008cba00/0000b0000/ad000090d/e000e000e/00e900e00/000000000/707076707/062030280/000040000/103450100",
+      "side": "red",
+      "depth": 6,
+      "flags": [
+        "--history",
+        "717603e6922979eb",
+        "--history",
+        "60d70b9ccea6e327",
+        "--history",
+        "fcc026fec0383dda",
+        "--history",
+        "2805c9198843e947",
+        "--history",
+        "8249e7ce95918fb8",
+        "--history",
+        "93d5c6d8639ec88c",
+        "--history",
+        "8e1fd37a5d09280c",
+        "--history",
+        "aa11432a715df2ae",
+        "--history",
+        "3bbd47543f58f64a",
+        "--history",
+        "bea616038fe4e3b9",
+        "--history",
+        "7f4c705ec5b58949",
+        "--history",
+        "fa57210975099cba",
+        "--history",
+        "27754e1fcd25d264",
+        "--history",
+        "e0556e391df296fa",
+        "--history",
+        "6b6af605e3836a4c",
+        "--history",
+        "3ab878f35a1fab0b",
+        "--history",
+        "87037d6c57d53a85",
+        "--history",
+        "9916214d2255a3df",
+        "--history",
+        "7c6ca9307d3c66f4",
+        "--history",
+        "ac65df8b49bb2758",
+        "--history",
+        "907c0ab0a2c51060",
+        "--history",
+        "55f567288a6e25f1"
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "fixture": "opening",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 1,
+      "value": 3290240,
+      "ms": 269.48
+    },
+    {
+      "fixture": "opening",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 1,
+      "value": 3290240,
+      "ms": 260.07
+    },
+    {
+      "fixture": "opening",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 1,
+      "value": [
+        "1927",
+        0,
+        6,
+        168319
+      ],
+      "ms": 235
+    },
+    {
+      "fixture": "opening",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 1,
+      "value": [
+        "1927",
+        0,
+        6,
+        168319
+      ],
+      "ms": 196
+    },
+    {
+      "fixture": "midgame",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 1,
+      "value": 1146879,
+      "ms": 58.33
+    },
+    {
+      "fixture": "midgame",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 1,
+      "value": 1146879,
+      "ms": 64.85
+    },
+    {
+      "fixture": "midgame",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 1,
+      "value": [
+        "0729",
+        264,
+        6,
+        40132
+      ],
+      "ms": 45
+    },
+    {
+      "fixture": "midgame",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 1,
+      "value": [
+        "0729",
+        264,
+        6,
+        40132
+      ],
+      "ms": 53
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "perft",
+      "depth": 5,
+      "variant": "array",
+      "round": 1,
+      "value": 2155723,
+      "ms": 166.19
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "perft",
+      "depth": 5,
+      "variant": "bitboard",
+      "round": 1,
+      "value": 2155723,
+      "ms": 141.71
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "search",
+      "depth": 9,
+      "variant": "array",
+      "round": 1,
+      "value": [
+        "6667",
+        698,
+        9,
+        227667
+      ],
+      "ms": 242
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "search",
+      "depth": 9,
+      "variant": "bitboard",
+      "round": 1,
+      "value": [
+        "6667",
+        698,
+        9,
+        227667
+      ],
+      "ms": 220
+    },
+    {
+      "fixture": "round-12",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 1,
+      "value": 3304416,
+      "ms": 123.07
+    },
+    {
+      "fixture": "round-12",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 1,
+      "value": 3304416,
+      "ms": 137.23
+    },
+    {
+      "fixture": "round-12",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 1,
+      "value": [
+        "1714",
+        -100,
+        6,
+        328781
+      ],
+      "ms": 453
+    },
+    {
+      "fixture": "round-12",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 1,
+      "value": [
+        "1714",
+        -100,
+        6,
+        328781
+      ],
+      "ms": 527
+    },
+    {
+      "fixture": "opening",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 2,
+      "value": 3290240,
+      "ms": 143.0
+    },
+    {
+      "fixture": "opening",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 2,
+      "value": 3290240,
+      "ms": 161.15
+    },
+    {
+      "fixture": "opening",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 2,
+      "value": [
+        "1927",
+        0,
+        6,
+        168319
+      ],
+      "ms": 185
+    },
+    {
+      "fixture": "opening",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 2,
+      "value": [
+        "1927",
+        0,
+        6,
+        168319
+      ],
+      "ms": 213
+    },
+    {
+      "fixture": "midgame",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 2,
+      "value": 1146879,
+      "ms": 60.45
+    },
+    {
+      "fixture": "midgame",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 2,
+      "value": 1146879,
+      "ms": 49.67
+    },
+    {
+      "fixture": "midgame",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 2,
+      "value": [
+        "0729",
+        264,
+        6,
+        40132
+      ],
+      "ms": 50
+    },
+    {
+      "fixture": "midgame",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 2,
+      "value": [
+        "0729",
+        264,
+        6,
+        40132
+      ],
+      "ms": 43
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "perft",
+      "depth": 5,
+      "variant": "bitboard",
+      "round": 2,
+      "value": 2155723,
+      "ms": 138.41
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "perft",
+      "depth": 5,
+      "variant": "array",
+      "round": 2,
+      "value": 2155723,
+      "ms": 148.87
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "search",
+      "depth": 9,
+      "variant": "bitboard",
+      "round": 2,
+      "value": [
+        "6667",
+        698,
+        9,
+        227667
+      ],
+      "ms": 196
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "search",
+      "depth": 9,
+      "variant": "array",
+      "round": 2,
+      "value": [
+        "6667",
+        698,
+        9,
+        227667
+      ],
+      "ms": 242
+    },
+    {
+      "fixture": "round-12",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 2,
+      "value": 3304416,
+      "ms": 131.08
+    },
+    {
+      "fixture": "round-12",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 2,
+      "value": 3304416,
+      "ms": 119.05
+    },
+    {
+      "fixture": "round-12",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 2,
+      "value": [
+        "1714",
+        -100,
+        6,
+        328781
+      ],
+      "ms": 491
+    },
+    {
+      "fixture": "round-12",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 2,
+      "value": [
+        "1714",
+        -100,
+        6,
+        328781
+      ],
+      "ms": 440
+    },
+    {
+      "fixture": "opening",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 3,
+      "value": 3290240,
+      "ms": 156.49
+    },
+    {
+      "fixture": "opening",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 3,
+      "value": 3290240,
+      "ms": 140.72
+    },
+    {
+      "fixture": "opening",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 3,
+      "value": [
+        "1927",
+        0,
+        6,
+        168319
+      ],
+      "ms": 239
+    },
+    {
+      "fixture": "opening",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 3,
+      "value": [
+        "1927",
+        0,
+        6,
+        168319
+      ],
+      "ms": 209
+    },
+    {
+      "fixture": "midgame",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 3,
+      "value": 1146879,
+      "ms": 59.52
+    },
+    {
+      "fixture": "midgame",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 3,
+      "value": 1146879,
+      "ms": 70.05
+    },
+    {
+      "fixture": "midgame",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 3,
+      "value": [
+        "0729",
+        264,
+        6,
+        40132
+      ],
+      "ms": 50
+    },
+    {
+      "fixture": "midgame",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 3,
+      "value": [
+        "0729",
+        264,
+        6,
+        40132
+      ],
+      "ms": 56
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "perft",
+      "depth": 5,
+      "variant": "array",
+      "round": 3,
+      "value": 2155723,
+      "ms": 174.24
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "perft",
+      "depth": 5,
+      "variant": "bitboard",
+      "round": 3,
+      "value": 2155723,
+      "ms": 146.49
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "search",
+      "depth": 9,
+      "variant": "array",
+      "round": 3,
+      "value": [
+        "6667",
+        698,
+        9,
+        227667
+      ],
+      "ms": 285
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "search",
+      "depth": 9,
+      "variant": "bitboard",
+      "round": 3,
+      "value": [
+        "6667",
+        698,
+        9,
+        227667
+      ],
+      "ms": 247
+    },
+    {
+      "fixture": "round-12",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 3,
+      "value": 3304416,
+      "ms": 147.92
+    },
+    {
+      "fixture": "round-12",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 3,
+      "value": 3304416,
+      "ms": 158.14
+    },
+    {
+      "fixture": "round-12",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 3,
+      "value": [
+        "1714",
+        -100,
+        6,
+        328781
+      ],
+      "ms": 526
+    },
+    {
+      "fixture": "round-12",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 3,
+      "value": [
+        "1714",
+        -100,
+        6,
+        328781
+      ],
+      "ms": 622
+    },
+    {
+      "fixture": "opening",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 4,
+      "value": 3290240,
+      "ms": 151.09
+    },
+    {
+      "fixture": "opening",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 4,
+      "value": 3290240,
+      "ms": 161.55
+    },
+    {
+      "fixture": "opening",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 4,
+      "value": [
+        "1927",
+        0,
+        6,
+        168319
+      ],
+      "ms": 203
+    },
+    {
+      "fixture": "opening",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 4,
+      "value": [
+        "1927",
+        0,
+        6,
+        168319
+      ],
+      "ms": 237
+    },
+    {
+      "fixture": "midgame",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 4,
+      "value": 1146879,
+      "ms": 65.25
+    },
+    {
+      "fixture": "midgame",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 4,
+      "value": 1146879,
+      "ms": 56.56
+    },
+    {
+      "fixture": "midgame",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 4,
+      "value": [
+        "0729",
+        264,
+        6,
+        40132
+      ],
+      "ms": 54
+    },
+    {
+      "fixture": "midgame",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 4,
+      "value": [
+        "0729",
+        264,
+        6,
+        40132
+      ],
+      "ms": 50
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "perft",
+      "depth": 5,
+      "variant": "bitboard",
+      "round": 4,
+      "value": 2155723,
+      "ms": 149.48
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "perft",
+      "depth": 5,
+      "variant": "array",
+      "round": 4,
+      "value": 2155723,
+      "ms": 178.37
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "search",
+      "depth": 9,
+      "variant": "bitboard",
+      "round": 4,
+      "value": [
+        "6667",
+        698,
+        9,
+        227667
+      ],
+      "ms": 235
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "search",
+      "depth": 9,
+      "variant": "array",
+      "round": 4,
+      "value": [
+        "6667",
+        698,
+        9,
+        227667
+      ],
+      "ms": 277
+    },
+    {
+      "fixture": "round-12",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 4,
+      "value": 3304416,
+      "ms": 143.59
+    },
+    {
+      "fixture": "round-12",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 4,
+      "value": 3304416,
+      "ms": 139.14
+    },
+    {
+      "fixture": "round-12",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 4,
+      "value": [
+        "1714",
+        -100,
+        6,
+        328781
+      ],
+      "ms": 575
+    },
+    {
+      "fixture": "round-12",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 4,
+      "value": [
+        "1714",
+        -100,
+        6,
+        328781
+      ],
+      "ms": 512
+    },
+    {
+      "fixture": "opening",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 5,
+      "value": 3290240,
+      "ms": 166.96
+    },
+    {
+      "fixture": "opening",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 5,
+      "value": 3290240,
+      "ms": 152.44
+    },
+    {
+      "fixture": "opening",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 5,
+      "value": [
+        "1927",
+        0,
+        6,
+        168319
+      ],
+      "ms": 248
+    },
+    {
+      "fixture": "opening",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 5,
+      "value": [
+        "1927",
+        0,
+        6,
+        168319
+      ],
+      "ms": 200
+    },
+    {
+      "fixture": "midgame",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 5,
+      "value": 1146879,
+      "ms": 54.82
+    },
+    {
+      "fixture": "midgame",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 5,
+      "value": 1146879,
+      "ms": 65.24
+    },
+    {
+      "fixture": "midgame",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 5,
+      "value": [
+        "0729",
+        264,
+        6,
+        40132
+      ],
+      "ms": 49
+    },
+    {
+      "fixture": "midgame",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 5,
+      "value": [
+        "0729",
+        264,
+        6,
+        40132
+      ],
+      "ms": 54
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "perft",
+      "depth": 5,
+      "variant": "array",
+      "round": 5,
+      "value": 2155723,
+      "ms": 164.97
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "perft",
+      "depth": 5,
+      "variant": "bitboard",
+      "round": 5,
+      "value": 2155723,
+      "ms": 150.67
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "search",
+      "depth": 9,
+      "variant": "array",
+      "round": 5,
+      "value": [
+        "6667",
+        698,
+        9,
+        227667
+      ],
+      "ms": 274
+    },
+    {
+      "fixture": "two-horses",
+      "mode": "search",
+      "depth": 9,
+      "variant": "bitboard",
+      "round": 5,
+      "value": [
+        "6667",
+        698,
+        9,
+        227667
+      ],
+      "ms": 225
+    },
+    {
+      "fixture": "round-12",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "bitboard",
+      "round": 5,
+      "value": 3304416,
+      "ms": 132.48
+    },
+    {
+      "fixture": "round-12",
+      "mode": "perft",
+      "depth": 4,
+      "variant": "array",
+      "round": 5,
+      "value": 3304416,
+      "ms": 155.77
+    },
+    {
+      "fixture": "round-12",
+      "mode": "search",
+      "depth": 6,
+      "variant": "bitboard",
+      "round": 5,
+      "value": [
+        "1714",
+        -100,
+        6,
+        328781
+      ],
+      "ms": 560
+    },
+    {
+      "fixture": "round-12",
+      "mode": "search",
+      "depth": 6,
+      "variant": "array",
+      "round": 5,
+      "value": [
+        "1714",
+        -100,
+        6,
+        328781
+      ],
+      "ms": 703
+    }
+  ],
+  "medians": {
+    "opening/perft": {
+      "array": 161.55,
+      "bitboard": 151.09,
+      "timeSavedPercent": 6.5
+    },
+    "opening/search": {
+      "array": 237,
+      "bitboard": 200,
+      "timeSavedPercent": 15.6
+    },
+    "midgame/perft": {
+      "array": 65.24,
+      "bitboard": 56.56,
+      "timeSavedPercent": 13.3
+    },
+    "midgame/search": {
+      "array": 54,
+      "bitboard": 49,
+      "timeSavedPercent": 9.3
+    },
+    "two-horses/perft": {
+      "array": 166.19,
+      "bitboard": 146.49,
+      "timeSavedPercent": 11.9
+    },
+    "two-horses/search": {
+      "array": 274,
+      "bitboard": 225,
+      "timeSavedPercent": 17.9
+    },
+    "round-12/perft": {
+      "array": 143.59,
+      "bitboard": 132.48,
+      "timeSavedPercent": 7.7
+    },
+    "round-12/search": {
+      "array": 575,
+      "bitboard": 512,
+      "timeSavedPercent": 11.0
+    }
+  },
+  "opening5s": [
+    {
+      "round": 1,
+      "variant": "array",
+      "bestmove": "7775",
+      "score": 61,
+      "depth": 7,
+      "nodes": 2022401,
+      "ms": 5002,
+      "threads": 1
+    },
+    {
+      "round": 1,
+      "variant": "bitboard",
+      "bestmove": "1927",
+      "score": 22,
+      "depth": 8,
+      "nodes": 2421506,
+      "ms": 5002,
+      "threads": 1
+    },
+    {
+      "round": 2,
+      "variant": "bitboard",
+      "bestmove": "7775",
+      "score": 61,
+      "depth": 7,
+      "nodes": 2286464,
+      "ms": 5003,
+      "threads": 1
+    },
+    {
+      "round": 2,
+      "variant": "array",
+      "bestmove": "7775",
+      "score": 61,
+      "depth": 7,
+      "nodes": 2178816,
+      "ms": 5002,
+      "threads": 1
+    },
+    {
+      "round": 3,
+      "variant": "array",
+      "bestmove": "7775",
+      "score": 61,
+      "depth": 7,
+      "nodes": 2059648,
+      "ms": 5002,
+      "threads": 1
+    },
+    {
+      "round": 3,
+      "variant": "bitboard",
+      "bestmove": "1927",
+      "score": 22,
+      "depth": 8,
+      "nodes": 2415746,
+      "ms": 5002,
+      "threads": 1
+    }
+  ]
+}

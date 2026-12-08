@@ -83,6 +83,13 @@ with subprocess.Popen([graph],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=
     sequence=cycle[1:]+cycle
     assert query(a,0,b,1,sequence)[0]!=cycle[0]
     assert query(a,0,b,1,sequence,[m for m in legal(a,0) if m!=cycle[0]])[:2]==('none',-1000)
+    # Black's last evasion returns to A for the third time. Red has a winning
+    # alternative and can no longer play the same check.
+    move,score,*_=query(a,0,a,0,cycle*2)
+    assert move in legal(a,0) and move!=cycle[0] and score>0, (move,score)
+    worker.stdin.write(f"{b} 1 5000 {a} 0 {''.join(cycle*2+[cycle[0]])}\n")
+    worker.stdin.flush()
+    assert worker.stdout.readline().startswith('error illegal history move')
     a='00000c000/000000000/009000000/000000000/000000000/000000000/000100000/000000000/000000000/000050000'
     chase=['3626','2234','2636','3422']
     b,_=advance(a,chase[0])
@@ -90,5 +97,10 @@ with subprocess.Popen([graph],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=
     assert query(a,0,b,1,sequence,[m for m in legal(a,0) if m!=chase[0]])[:2]==('none',-1000)
     # Non-aggressive threefold is a draw at the current node.
     quiet='00000c000/000000008/000000000/000000000/000000000/000000000/000000000/000000000/100000000/000050000'
-    assert query(quiet,0,quiet,0,['0807','8182','0708','8281']*2)[:2]==('none',0)
+    silent=['0807','8182','0708','8281']*2
+    assert query(quiet,0,quiet,0,silent)[:2]==('none',0)
+    after,_=advance(quiet,'0807')
+    worker.stdin.write(f"{after} 1 5000 {quiet} 0 {''.join(silent)}0807\n")
+    worker.stdin.flush()
+    assert worker.stdout.readline().startswith('error history continues after a repetition draw')
     worker.stdin.close()

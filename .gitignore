@@ -48,3 +48,5 @@ yarn-error.*
 /screenshots/
 
 /modules/xiangqi-engine/build/
+/play/learning/
+/scripts/learning/__pycache__/

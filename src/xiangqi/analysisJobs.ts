@@ -15,9 +15,9 @@ export interface Jobs {
   move: { best: ReturnType<typeof chineseChessAI>; timing: SearchTiming };
   hints: ReturnType<typeof rankMoves>;
 }
-export interface Input { reversible?: { origin: string; first: 'red'|'black'; moves: string[] }; board: number[][]; red: boolean; history?: bigint[]; banned?: number[]; moveDeadline?: number; deepSearch?: boolean; timeMs?: number; parallel?: boolean; rootHalf?: number; cppThreads?: 'auto' | 1 | 2 }
+export interface Input { reversible?: { origin: string; first: 'red'|'black'; moves: string[] }; board: number[][]; red: boolean; history?: bigint[]; banned?: number[]; book?: boolean; moveDeadline?: number; deepSearch?: boolean; timeMs?: number; parallel?: boolean; rootHalf?: number; cppThreads?: 'auto' | 1 | 2 }
 
-export function compute<K extends keyof Jobs>(kind: K, { board, red, history, banned, moveDeadline, deepSearch, timeMs, rootHalf }: Input, background = false, onIteration?: OnIteration): Jobs[K] {
+export function compute<K extends keyof Jobs>(kind: K, { board, red, history, banned, book, moveDeadline, deepSearch, timeMs, rootHalf }: Input, background = false, onIteration?: OnIteration): Jobs[K] {
   if (kind === 'hints') return rankMoves(board, red, background ? 250 : 50, banned) as Jobs[K];
   const timeLeft = moveDeadline === undefined ? 200 : moveDeadline - Date.now();
 
@@ -26,7 +26,7 @@ export function compute<K extends keyof Jobs>(kind: K, { board, red, history, ba
   const start = performance.now();
   let sixthMs: number | undefined;
   const best = timeLimit < 50 ? null : chineseChessAI(board, red, { maxDepth: 32, timeLimit, nullMove: true,
-    rootHalf, exchangeReview: rootHalf === undefined, softTimeLimit: deepSearch ? 56000 : 4200,
+    book, rootHalf, exchangeReview: rootHalf === undefined, softTimeLimit: deepSearch ? 56000 : 4200,
     aspiration: timeLimit >= 3000, history, banned, onIteration: (info: SearchEvaluation) => {
       if (info.depth === 6) sixthMs = Math.round(performance.now() - start);
       onIteration?.(info);

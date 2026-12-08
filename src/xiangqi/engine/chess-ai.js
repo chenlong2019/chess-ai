@@ -1,4 +1,6 @@
 import { moveKey } from './repetition.js'
+import { isAttackingPiece } from './draw.js'
+import { openingLines } from './selfplay-openings.js'
 import { squareValues } from './evaluate/evaluate.js'
 import { SearchTrace, PositionNode, MoveEdge } from './search-trace.js'
 
@@ -316,11 +318,13 @@ function copyBoard(board) {
     const work = board.map(row => [...row])
     work.occupied = new Uint16Array(2 * ROWS)
     work.cells = new Uint8Array(ROWS * COLS)
+    work.attackingPieces = 0
     for (let y = 0; y < ROWS; y++) {
         work.cells.set(work[y], y * COLS)
         for (let x = 0; x < COLS; x++) {
             const piece = work[y][x]
             if (piece) work.occupied[(piece < 8 ? 0 : ROWS) + y] |= 1 << x
+            if (isAttackingPiece(piece)) work.attackingPieces++
         }
     }
     work.lines = createSliderLines(work.cells)
@@ -636,6 +640,7 @@ function makeMoveSafe(board, move) {
     const piece = board[fy][fx]
     const capture = board[ty][tx]
 
+    if (capture && isAttackingPiece(capture)) board.attackingPieces--
     toggleOccupancy(board, fx, fy, tx, ty, piece, capture)
     board.cells[ty*COLS+tx] = piece
     board.cells[fy*COLS+fx] = 0
@@ -649,6 +654,7 @@ function makeMoveSafe(board, move) {
     return tuning.compactMoves ? move : { fx, fy, tx, ty, piece, capture }
 }
 function undoMoveSafe(board, undo) {
+    if (undo.capture && isAttackingPiece(undo.capture)) board.attackingPieces++
     if (tuning.fastEvaluation) baseScore += signedValues[undo.piece][undo.fy][undo.fx] -
         signedValues[undo.piece][undo.ty][undo.tx] + signedValues[undo.capture][undo.ty][undo.tx]
     toggleOccupancy(board, undo.fx, undo.fy, undo.tx, undo.ty, undo.piece, undo.capture)
@@ -704,6 +710,16 @@ function hasLegalMove(board, redTurn) {
         }
     }
     return false
+}
+
+// A side with no legal move loses even when the last attacking piece is gone.
+function scoreWithoutAttackers(board, redTurn, ply) {
+    return hasLegalMove(board, redTurn) ? 0 : -MATE_SCORE + ply
+}
+
+function staticSideScore(board, redTurn, ply, hash) {
+    if (!board.attackingPieces) return scoreWithoutAttackers(board, redTurn, ply)
+    return (redTurn ? 1 : -1) * evaluateBoard(board, hash)
 }
 
 function generateLegalMoves(board, redTurn, capturesOnly = false, filter = null) {
@@ -923,7 +939,9 @@ function quiescence(board, alpha, beta, color, hash, deadline, ply, qDepth = 0, 
     if (verifyState) verifyNode(board, hash, color > 0)
     if (ply >= MAX_PLY) limit = qDepth
     if (profile) profile.qnodes++
-    if ((nodeCount++ & 127) === 0 && Date.now() >= deadline) {
+    const checkTime = (nodeCount++ & 127) === 0
+    if (!board.attackingPieces) return scoreWithoutAttackers(board, color > 0, ply)
+    if (checkTime && Date.now() >= deadline) {
         searchTimedOut = true
         return color * evaluateBoard(board, hash)
     }
@@ -977,7 +995,8 @@ function quiescence(board, alpha, beta, color, hash, deadline, ply, qDepth = 0, 
             }
         }
         const move = i === 0 ? first : moves.length === 2 ? moves[1-bestIndex] : moves[i]
-        if (!inCheck && bestScore + getVal(move.capture) + 200 <= alpha) {
+        if (!inCheck && bestScore + getVal(move.capture) + 200 <= alpha &&
+            !(board.attackingPieces === 1 && isAttackingPiece(move.capture))) {
             if (profile) profile.qDeltaSkipped++
             continue
         }
@@ -1001,7 +1020,7 @@ function quiescence(board, alpha, beta, color, hash, deadline, ply, qDepth = 0, 
 
         if (profile) profile.qSearched++
         // At the horizon still evaluate every legal evasion before stopping.
-        const score = qDepth >= limit ? color * evaluateBoard(board, childHash) : -quiescence(
+        const score = qDepth >= limit ? -staticSideScore(board, color < 0, ply + 1, childHash) : -quiescence(
             board,
             -beta,
             -alpha,
@@ -1219,7 +1238,7 @@ function searchRoot(board, depth, alpha, beta, color, hash, deadline, position, 
                 )
             }
         }
-        if (Math.abs(score) < MATE_THRESHOLD) score -= repeatCost
+        if (score !== 0 && Math.abs(score) < MATE_THRESHOLD) score -= repeatCost
         undoMoveSafe(board, undo)
         if (searchTimedOut) break
         if (board.reviewScores) board.reviewScores.set(move, score)
@@ -1254,6 +1273,7 @@ function negamax(board, depth, alpha, beta, color, hash, deadline, ply = 0, pvMo
     if (verifyState) verifyNode(board, hash, color > 0)
     if (ply >= MAX_PLY) return quiescence(board, alpha, beta, color, hash, deadline, ply, 0, 0)
     nodeCount++
+    if (!board.attackingPieces) return scoreWithoutAttackers(board, color > 0, ply)
     if (nodeCount % 128 === 0 && Date.now() >= deadline) {
         searchTimedOut = true
         return color * evaluateBoard(board)
@@ -1567,7 +1587,7 @@ function negamax(board, depth, alpha, beta, color, hash, deadline, ply = 0, pvMo
     // ======================
 
 }
-const INITIAL_RED_BOTTOM_BOARD = Object.freeze([
+export const INITIAL_RED_BOTTOM_BOARD = Object.freeze([
     [8, 9, 10, 11, 12, 11, 10, 9, 8],
     [0, 0, 0, 0, 0, 0, 0, 0, 0],
     [0, 13, 0, 0, 0, 0, 0, 13, 0],
@@ -1582,17 +1602,6 @@ const INITIAL_RED_BOTTOM_BOARD = Object.freeze([
 
 // Coordinates are file/rank from the upper left. Match complete positions so
 // a deviation (including an early capture or check) immediately returns to search.
-const openingLines = [
-    // Central cannon against screen horses, developing the right rook.
-    '7747 1022 7967 7062 8979 8070 2625 6364',
-    // Central cannon against a same-side cannon.
-    '7747 7242 7967 7062 8979 8070',
-    // Pawn opening, elephant opening, and horse opening.
-    '2625 7062 1927 1022 7967 6364',
-    '2947 2324 7967 7062 6665 1022',
-    '7967 2324 2625 7062 1927 1022',
-]
-
 const openingBook = new Map()
 for (const line of openingLines) {
     for (const firstRed of [true, false]) {
@@ -1615,21 +1624,21 @@ for (const line of openingLines) {
 
 function chooseStaticFallback(board, redTurn, moves) {
     let best = null
-    let bestScore = redTurn ? -INF : INF
+    let bestScore = -INF
 
     for (const move of moves) {
         const undo = makeMoveSafe(board, move)
-        const score = evaluateBoard(board)
+        const score = -staticSideScore(board, !redTurn, 1)
         undoMoveSafe(board, undo)
 
-        if ((redTurn && score > bestScore) || (!redTurn && score < bestScore)) {
+        if (score > bestScore) {
             bestScore = score
             best = cloneMove(move)
         }
     }
 
     if (!best) return null
-    best.score = redTurn ? bestScore : -bestScore
+    best.score = bestScore === 0 ? 0 : bestScore
     best.finalindex = nodeCount
     best.depth = 0
     return best
@@ -1655,6 +1664,7 @@ function runSearch(rootBoard, redTurn, options) {
     trace = allowDebug ? new SearchTrace() : null
     const board = copyBoard(rootBoard)
     initKingPos(board)
+    if (!board.attackingPieces) return null
     const maxDepth = Math.max(1, Math.min(options.maxDepth ?? phaseDepthLimit(rootBoard, MAX_DEPTH), 32))
     const timeLimit = Math.max(50, options.timeLimit ?? TIME_LIMIT)
     const started = Date.now()
@@ -1792,7 +1802,7 @@ function runSearch(rootBoard, redTurn, options) {
             completed: !!finalBestMove.reviewDepth, changed: finalBestMove !== incumbent }
     }
 
-    finalBestMove.score = finalBestScore
+    finalBestMove.score = finalBestScore === 0 ? 0 : finalBestScore
     finalBestMove.finalindex = nodeCount
     finalBestMove.depth = completedDepth
     if (tuning.fullPv) finalBestMove.pv = lastPv.map(entry => entry.move)
@@ -1804,7 +1814,7 @@ function runSearch(rootBoard, redTurn, options) {
 export function rankMoves(position, redTurn, timeLimit = 200, banned = []) {
     const board = copyBoard(position)
     initKingPos(board)
-    if (!redKingPos || !blackKingPos) return []
+    if (!redKingPos || !blackKingPos || !board.attackingPieces) return []
     const maxDepth = phaseDepthLimit(position, 12)
     resetSearchState(maxDepth)
     const hash = calcFullZobrist(board, redTurn)
@@ -1815,10 +1825,11 @@ export function rankMoves(position, redTurn, timeLimit = 200, banned = []) {
     const entries = generateLegalMoves(board, redTurn, false, checked ? evasionFilter : null).filter(move => allowedRootMove(move, banned)).map(move => {
         const undo = makeMoveSafe(board, move)
         const won = move.capture === PIECE.RED_KING || move.capture === PIECE.BLACK_KING || !hasLegalMove(board, !redTurn)
+        const terminal = won || !board.attackingPieces
         const palaceThreat = horseAttacksPalace(board, move)
-        const score = won ? MATE_SCORE - 1 : color * evaluateBoard(board)
+        const score = won ? MATE_SCORE - 1 : terminal ? 0 : color * evaluateBoard(board)
         undoMoveSafe(board, undo)
-        return { move, name: moveToString(move), score, previousScore: score, depth: 1, won, palaceThreat }
+        return { move, name: moveToString(move), score, previousScore: score, depth: 1, won, terminal, palaceThreat }
     })
     // Cover the whole board first. Spend the remaining time comparing a small
     // set of leaders at the same depth; an interrupted round publishes nothing.
@@ -1837,12 +1848,12 @@ export function rankMoves(position, redTurn, timeLimit = 200, banned = []) {
         const scores = []
         for (const entry of group) {
             if (Date.now() >= end) return false
-            const score = entry.won ? entry.score : scoreAt(entry, depth, end)
+            const score = entry.terminal ? entry.score : scoreAt(entry, depth, end)
             if (searchTimedOut) return false
             scores.push(score)
         }
         group.forEach((entry, i) => {
-            if (entry.won) return
+            if (entry.terminal) return
             entry.previousScore = entry.score
             entry.score = scores[i]
             entry.depth = depth
@@ -1877,6 +1888,7 @@ export function positionScore(position, redTurn) {
     if (!redKingPos) return -MATE_SCORE
     if (!blackKingPos) return MATE_SCORE
     const color = redTurn ? 1 : -1
+    if (!board.attackingPieces) return hasLegalMove(board, redTurn) ? 0 : -color * MATE_SCORE
     const hash = calcFullZobrist(board, redTurn)
     const deadline = Date.now() + 20
     let score = evaluateBoard(board)
@@ -1890,7 +1902,7 @@ export function positionScore(position, redTurn) {
         score = color * result
         if (Date.now() >= deadline || nodeCount === 1) break
     }
-    return score
+    return score === 0 ? 0 : score
 }
 
 // Score the position left by an actual move, including the opponent's quiet threats.
@@ -1899,9 +1911,13 @@ export function playedPositionScore(board, redTurn, timeLimit = 400) {
     if (!redKingPos) return -MATE_SCORE
     if (!blackKingPos) return MATE_SCORE
     const result = chineseChessAI(board, redTurn, { maxDepth: phaseDepthLimit(board, 12), timeLimit, book: false, lmr: false })
-    if (!result) return redTurn ? -MATE_SCORE : MATE_SCORE
+    if (!result) {
+        const terminal = copyBoard(board)
+        if (!hasLegalMove(terminal, redTurn)) return redTurn ? -MATE_SCORE : MATE_SCORE
+        return 0
+    }
     if (!result.depth) return positionScore(board, redTurn)
-    return redTurn ? result.score : -result.score
+    return result.score === 0 || redTurn ? result.score : -result.score
 }
 
 export function forcedWinDistance(score) {
@@ -1921,10 +1937,12 @@ function verifyNode(board, hash, redTurn) {
             }
         }
     }
+    let attackingPieces = 0
     for (let y = 0; y < ROWS; y++) {
         let red = 0, black = 0
         for (let x = 0; x < COLS; x++) {
             const piece = board[y][x]
+            if (isAttackingPiece(piece)) attackingPieces++
             if (piece !== board.cells[y*COLS+x]) throw new Error('Inconsistent evaluation board')
             if (piece && piece < 8) red |= 1 << x
             if (piece >= 8) black |= 1 << x
@@ -1932,6 +1950,7 @@ function verifyNode(board, hash, redTurn) {
         if (board.occupied[y] !== red || board.occupied[y+ROWS] !== black)
             throw new Error('Inconsistent occupied squares')
     }
+    if (attackingPieces !== board.attackingPieces) throw new Error('Inconsistent attacking piece count')
     if (tuning.fastEvaluation) {
         const full = buildPositionState(board, evaluationState)
         if (full.material + full.pst !== baseScore) throw new Error('Inconsistent incremental evaluation')

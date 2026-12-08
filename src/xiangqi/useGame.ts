@@ -3,8 +3,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useMemo, useState } from 'react';
 import { basicCanMove, canMove, isCheck } from './engine/ChessPieceRule';
 import { moveToString, positionHash } from './engine/chess-ai';
-import { drawReason } from './engine/draw';
+import { drawReason, reversibleHistory } from './engine/draw';
 import { moveKey, repetitionBans } from './engine/repetition';
+import { chooseSelfplayOpening, knownSelfplayOpening, openingMoveCode, selfplayOpeningMove } from './engine/selfplay-opening';
 import type { Input, SearchTiming, SearchEvaluation } from './analysisJobs';
 import { requestAnalysis, requestCpp, usesCpp } from './analysisClient';
 import { INITIAL_PIECES } from './initialPosition';
@@ -12,6 +13,7 @@ import type { GridPoint, Piece, PieceColor } from './types';
 
 import { decodeSetup, encode, validateSetup } from './setup';
 import { useGameAudio, type MoveSound } from './useGameAudio';
+import { maxRecordChars, parseRecordText, updatedAnnotations, type Annotations, type GameResult } from './recordFormat';
 
 function same(a: GridPoint, b: GridPoint) {
   return a.col === b.col && a.row === b.row;
@@ -56,12 +58,16 @@ interface Sample {
 interface AIReport { sample: Sample; name: string; turn: PieceColor; evaluation?: SearchEvaluation }
 
 interface Game extends Position {
+  annotations: Annotations;
+  recordResult?: GameResult;
+  pgnHeaders?: Record<string, string>;
   resigned?: PieceColor;
   started?: number;
   updated?: number;
   created?: boolean;
   archived?: boolean;
   id: string;
+  selfplayOpening: string | null;
   sound?: { kind: MoveSound };
   samples: Sample[];
   settings: Settings;
@@ -69,8 +75,12 @@ interface Game extends Position {
   selected: GridPoint | null;
 }
 
-function initialGame(settings: Settings, turn: PieceColor): Game {
-  return { started: Date.now(), id: Date.now().toString(36) + Math.random().toString(36).slice(2), pieces: INITIAL_PIECES, turn, selected: null, settings, history: [], samples: [] };
+function newGameId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
+
+function initialGame(settings: Settings, turn: PieceColor, selfplayOpening: string | null = chooseSelfplayOpening()): Game {
+  return { started: Date.now(), id: newGameId(), annotations: {}, selfplayOpening, pieces: INITIAL_PIECES, turn, selected: null, settings, history: [], samples: [] };
 }
 
 function move(game: Game, from: GridPoint, to: GridPoint, aiReport?: AIReport): Game {
@@ -84,7 +94,7 @@ function move(game: Game, from: GridPoint, to: GridPoint, aiReport?: AIReport): 
     ? [...game.samples.slice(-29), aiReport.sample] : game.samples;
   const capture = Boolean(before[to.row][to.col]);
   const check = game.settings.soundEffects && isCheck(board.slice().reverse(), game.turn === 'black');
-  return { ...game, updated:Date.now(), samples, history: [...game.history, snapshot], pieces, selected: null,
+  return { ...game, recordResult:undefined, updated:Date.now(), samples, history: [...game.history, snapshot], pieces, selected: null,
     sound: { kind: check ? 'check' : (capture ? 'capture' : 'move') },
     turn: game.turn === 'red' ? 'black' : 'red' };
 }
@@ -108,25 +118,22 @@ function undoIndex({ history, settings }: Game) {
   return last;
 }
 
-function serializeRecord(line: Game, cursor: number | null) {
+export function serializeRecord(line: Game, cursor: number | null, result = line.recordResult) {
     const origin = line.history[0] ?? line;
     const setup = origin.pieces === INITIAL_PIECES ? undefined :
       encode(origin.pieces).map(row=>row.map(n=>n.toString(16)).join('')).join('/');
-    return JSON.stringify({ setup, initialTurn: origin.turn, format: 'xiangqi-record', version: 1, cursor: cursor ?? line.history.length,
-      turn: line.turn, moves: line.history.map(({ turn, move: { from, to } }) =>
+    return JSON.stringify({ setup, selfplayOpening: line.selfplayOpening, initialTurn: origin.turn, format: 'xiangqi-record', version: 1, cursor: cursor ?? line.history.length,
+      result, pgnHeaders:line.pgnHeaders, annotations:line.annotations, turn: line.turn, moves: line.history.map(({ turn, move: { from, to } }) =>
         [turn, from.col, from.row, to.col, to.row]) });
   }
 
 export function readGameRecord(text: string, settings: Settings) {
-  if (text.length > 512000) throw new Error('棋谱文件过大');
-  let data;
-  try { data = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { throw new Error('棋谱不是有效的 JSON 文件'); }
-  if (data?.format !== 'xiangqi-record' || data.version !== 1 || !Array.isArray(data.moves) ||
-    data.moves.length > 4096 || !['red','black'].includes(data.turn) || !Number.isInteger(data.cursor) ||
-    data.cursor < 0 || data.cursor > data.moves.length) throw new Error('棋谱格式或步数无效');
+  const data = parseRecordText(text);
   const first = data.initialTurn ?? data.moves[0]?.[0] ?? data.turn;
   if (first !== 'red' && first !== 'black') throw Error('先行方无效');
-  let restored = initialGame(settings, first);
+  const opening = data.setup === undefined && data.selfplayOpening && knownSelfplayOpening(data.selfplayOpening) ? data.selfplayOpening :
+    data.setup === undefined && data.selfplayOpening === undefined && !data.moves.length ? chooseSelfplayOpening() : null;
+  let restored = initialGame(settings, first, opening);
   if (data.setup !== undefined) {
     restored.pieces = decodeSetup(data.setup);
     validateSetup(restored.pieces, first);
@@ -144,7 +151,20 @@ export function readGameRecord(text: string, settings: Settings) {
       bans.has(moveKey(x,y,tx,ty)) || !canMove(board.slice().reverse(),9-y,x,9-ty,tx)) throw error();
     restored = move({ ...restored, turn: side }, { col:x, row:y }, { col:tx, row:ty });
   }
-  return { restored: { ...restored, turn: data.turn as PieceColor }, cursor: data.cursor as number };
+  return { restored: { ...restored, turn: data.turn, annotations: data.annotations ?? {}, pgnHeaders: data.pgnHeaders,
+    recordResult: data.result }, cursor: data.cursor };
+}
+
+function finalPositionResult(line: Game): GameResult {
+  if (line.resigned) return line.resigned === 'red' ? '0-1' : '1-0';
+  const board = encode(line.pieces);
+  const bans = repetitionBans(line.history, line.pieces, board, line.turn);
+  if (!findMove(line.pieces, board.slice().reverse(), line.turn, bans)) return line.turn === 'red' ? '0-1' : '1-0';
+  return drawReason(board, line.turn, line.history) ? '1/2-1/2' : '*';
+}
+
+function annotationsThrough(annotations: Annotations, ply: number): Annotations {
+  return Object.fromEntries(Object.entries(annotations).filter(([key]) => Number(key) <= ply));
 }
 
 export function useGame(externallyPaused: boolean) {
@@ -166,7 +186,7 @@ export function useGame(externallyPaused: boolean) {
     restore().catch(()=>{if(active)setStorageError('读取上次对局失败');}).finally(()=>{if(active)setReady(true);});
     return ()=>{active=false;};
   },[]);
-  const body = useMemo(()=>serializeRecord(line,null),[line.history,line.pieces,line.turn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const body = useMemo(()=>serializeRecord(line,null),[line.history,line.pieces,line.turn,line.selfplayOpening,line.annotations,line.recordResult,line.pgnHeaders]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{
     if(!ready) return;
     const value = JSON.stringify({body,id:line.id,started:line.started,updated:line.updated,created:line.created,archived:line.archived,resigned:line.resigned,settings:line.settings});
@@ -202,6 +222,11 @@ export function useGame(externallyPaused: boolean) {
   const draw = useMemo(() => legalMove && drawReason(board, turn, game.history), [legalMove, board, turn, game.history]);
   const firstMove = game.resigned || draw ? null : legalMove;
   const computer = game.settings[turn] === 'ai';
+  const selfplay = game.settings.red === 'ai' && game.settings.black === 'ai';
+  const searchPosition = useMemo(() => ({
+    id: game.id, board, turn, history: game.history, computer, selfplay, opening: game.selfplayOpening,
+    budget: game.settings.moveTimeMs, threads: game.settings.cppThreads,
+  }), [game.id, board, turn, game.history, computer, selfplay, game.selfplayOpening, game.settings.moveTimeMs, game.settings.cppThreads]);
   const [hintBoard,setHintBoard] = useState<number[][] | null>(null);
   const showHints = (game.settings.hints || hintBoard===board) && !computer && !!firstMove;
   const [analysis, setAnalysis] = useState<{
@@ -217,11 +242,11 @@ export function useGame(externallyPaused: boolean) {
     return () => { active = false; clearTimeout(timer); };
   }, [board, banned, paused, firstMove, turn, game.settings.candidatePanel, showHints]);
 
-  const [progress, setProgress] = useState<{ board: number[][]; turn: PieceColor; evaluation: SearchEvaluation } | null>(null);
+  const [progress, setProgress] = useState<{ position: typeof searchPosition; evaluation: SearchEvaluation } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [failure, setFailure] = useState<{board:number[][]; turn:PieceColor; message:string} | null>(null);
+  const [failure, setFailure] = useState<{position: typeof searchPosition; message:string} | null>(null);
   const [forecast, setForecast] = useState<{
-    board: number[][]; turn: PieceColor; computer: boolean; started: number; source: Sample['source']; timing?: SearchTiming; evaluation?: SearchEvaluation; name: string; from: GridPoint; to: GridPoint;
+    position: typeof searchPosition; started: number; source: Sample['source']; timing?: SearchTiming; evaluation?: SearchEvaluation; name: string; from: GridPoint; to: GridPoint;
   } | null>(null);
   useEffect(() => {
     if (paused || !firstMove || (!computer && !game.settings.predictionArrow)) return;
@@ -236,7 +261,7 @@ export function useGame(externallyPaused: boolean) {
       active = false;
       const { from, to } = reply;
       const name = moveToString({ fx: from.col, fy: from.row, tx: to.col, ty: to.row, piece: board[from.row][from.col] });
-      setForecast({ board, turn, computer, name, from, to, evaluation, started, timing, source });
+      setForecast({ position: searchPosition, name, from, to, evaluation, started, timing, source });
     }
     if (computer && firstMove.only) {
       publish(firstMove, undefined, undefined, 'forced');
@@ -251,24 +276,16 @@ export function useGame(externallyPaused: boolean) {
       setProgress(null);
       setFailure(null);
       try {
-        let reversible;
-        if (cpp && pieces.length<=4) {
-          let i=game.history.length;
-          let expected=turn;
-          while(i>0) {
-            const step=game.history[i-1];
-            if(step.turn===expected || step.before[step.move.to.row][step.move.to.col]) break;
-            expected=step.turn;
-            --i;
-          }
-          const suffix=game.history.slice(i);
-          reversible={origin:(suffix[0]?.before ?? board).map(row=>row.map(n=>n.toString(16)).join('')).join('/'),
-            first:expected,moves:suffix.map(({move:{from,to}})=>''+from.col+from.row+to.col+to.row)};
+        const bookMove = selfplay && selfplayOpeningMove(searchPosition.opening, game.history, board, turn, bans);
+        if (bookMove) {
+          publish(bookMove, undefined, undefined, 'book');
+          return;
         }
+        const reversible = cpp ? reversibleHistory(board, turn, game.history) : undefined;
         const input: Input = { board, reversible, banned, red: turn === 'red', history: game.history.map(step => step.hash),
-          deepSearch, timeMs: budget, cppThreads: game.settings.cppThreads, moveDeadline: computer ? deadline : undefined };
+          book: !selfplay, deepSearch, timeMs: budget, cppThreads: game.settings.cppThreads, moveDeadline: computer ? deadline : undefined };
         const { best, timing } = cpp ? await requestCpp(input, controller.signal) : await requestAnalysis('move', input, computer ? evaluation => {
-            if (active) setProgress({ board, turn, evaluation });
+            if (active) setProgress({ position: searchPosition, evaluation });
           } : undefined, controller.signal);
         if (!active) return;
         let evaluation: SearchEvaluation | undefined;
@@ -285,15 +302,15 @@ export function useGame(externallyPaused: boolean) {
         publish(reply, evaluation, timing, evaluation ? (timing.graph ? 'graph' : best.book ? 'book' : best.depth ? 'search' : 'static') : 'backup');
       } catch (error) {
         if (active && !cpp && computer) publish(firstMove);
-        if (active && cpp) setFailure({board,turn,message:controller.signal.aborted ? 'C++ 搜索超时' :
+        if (active && cpp) setFailure({position: searchPosition,message:controller.signal.aborted ? 'C++ 搜索超时' :
           error instanceof TypeError ? '无法连接 C++ 引擎服务' : error instanceof Error ? error.message : 'C++ 服务异常'});
       } finally { clearTimeout(watchdog); }
     }, 250);
     return () => { active = false; clearTimeout(timer); clearTimeout(watchdog); controller.abort(); };
-  }, [board, banned, bans, computer, firstMove, game.history, game.settings.moveTimeMs, game.settings.cppThreads, game.settings.predictionArrow, paused, pieces, rules, turn, attempt]);
+  }, [board, banned, bans, computer, firstMove, game.history, game.settings.moveTimeMs, game.settings.cppThreads, game.settings.predictionArrow, paused, pieces, rules, turn, attempt, selfplay, searchPosition]);
 
   useEffect(() => {
-    if (!firstMove || !computer || paused || !forecast?.computer || forecast.board !== board || forecast.turn !== turn) return;
+    if (!firstMove || !computer || paused || forecast?.position !== searchPosition) return;
     const timer = setTimeout(() => {
       const sample: Sample = { ply: game.history.length + 1, turn, name: forecast.name,
         board: board.map(row => row.map(piece => piece.toString(16)).join('')).join('/'),
@@ -303,7 +320,7 @@ export function useGame(externallyPaused: boolean) {
         { name: forecast.name, turn, evaluation: forecast.evaluation, sample }) : current);
     }, 0);
     return () => clearTimeout(timer);
-  }, [board, computer, firstMove, forecast, game, paused, turn]);
+  }, [board, computer, firstMove, forecast, game, paused, turn, searchPosition]);
 
   const [invalidMove,setInvalidMove]=useState<{board:number[][]}|null>(null);
   useEffect(()=>{
@@ -345,18 +362,36 @@ export function useGame(externallyPaused: boolean) {
     if(settings.candidatePanel!==line.settings.candidatePanel)
       void AsyncStorage.setItem('xiangqi.candidate-panel',settings.candidatePanel?'on':'off').catch(()=>{});
     setCursor(null);
-    setGame(current => fresh ? { ...initialGame(settings, side), created:true, samples: current.samples } :
-      { ...current, selected: null, turn: side, settings });
+    setGame(current => {
+      if (!fresh) return { ...current, selected: null, turn: side, settings };
+      const first = current.history[0];
+      const previous = first ? openingMoveCode(first.move, first.turn) : current.selfplayOpening?.slice(0, 4);
+      return { ...initialGame(settings, side, chooseSelfplayOpening(previous)), created:true, samples: current.samples };
+    });
   }
 
-  function exportRecord() { return serializeRecord(line, cursor); }
+  function exportRecord() {
+    const result = line.resigned || !line.recordResult || line.recordResult === '*' ? finalPositionResult(line) : line.recordResult;
+    return serializeRecord(line, cursor, result);
+  }
+  function setAnnotation(ply: number, text: string) {
+    if (!Number.isInteger(ply) || ply < 0 || ply > line.history.length) throw Error('注解手数无效');
+    const annotations = updatedAnnotations(line.annotations, ply, text);
+    if (serializeRecord({ ...line, annotations }, cursor).length > maxRecordChars) throw Error('棋谱注解超出容量');
+    setGame(current => {
+      if (current.id !== line.id || current.history.length < ply) return current;
+      return { ...current, annotations: updatedAnnotations(current.annotations, ply, text), updated: Date.now() };
+    });
+  }
   function importRecord(text: string) {
     const { restored, cursor } = readGameRecord(text, line.settings);
     setGame({ ...restored, sound: undefined });
     setCursor(cursor);
   }
   function continueHere() {
-    setGame({ ...game, ...(cursor!==null && cursor<line.history.length ? {id:initialGame(game.settings,game.turn).id,archived:false} : {}), resigned: cursor !== null && cursor < line.history.length ? undefined : game.resigned, selected: null });
+    const branching = cursor !== null && cursor < line.history.length;
+    setGame({ ...game, ...(branching ? {id:newGameId(),archived:false,resigned:undefined,recordResult:undefined,
+      annotations:annotationsThrough(game.annotations,cursor)} : {}), selected: null });
     setCursor(null);
   }
 
@@ -366,7 +401,8 @@ export function useGame(externallyPaused: boolean) {
       const index = undoIndex(current);
       if (index < 0) return current;
       const { pieces, turn } = history[index];
-      return { ...current, pieces, turn, selected: null, history: history.slice(0, index) };
+      return { ...current, pieces, turn, selected: null, recordResult:undefined,
+        annotations:annotationsThrough(current.annotations,index), history: history.slice(0, index) };
     });
   }
 
@@ -395,18 +431,18 @@ export function useGame(externallyPaused: boolean) {
       throw Error(isCheck(rules, side === 'red') ? '先行方已被绝杀，请调整局面' : '先行方已被困毙，请调整局面');
     }
     setCursor(null);
-    setGame({...initialGame(line.settings, side), created:true, pieces});
+    setGame({...initialGame(line.settings, side, null), created:true, pieces});
   }
   return { archived:line.archived, markArchived:(id:string)=>setGame(g=>g.id===id?{...g,archived:true}:g), hasSession:Boolean(line.created || line.history.length), ready, storageError, body, started:line.started, updated:line.updated, resign:(side:PieceColor)=>setGame(g=>({...g,resigned:side,updated:Date.now()})), id: line.id, state, checkNotice, startSetup, press, exportRecord, importRecord, continueHere, cursor, setCursor,
-    engineError: computer && !paused && failure?.board === board && failure.turn === turn ? failure.message : null,
+    engineError: computer && !paused && failure?.position === searchPosition ? failure.message : null,
     retry: () => { setFailure(null); setAttempt(n => n+1); },
-    length: line.history.length, notation, lastName: notation[game.history.length - 1]?.name,
+    length: line.history.length, notation, annotations:line.annotations, setAnnotation, lastName: notation[game.history.length - 1]?.name,
     status: invalidMove?.board===board && firstMove ? (inCheck?'请先应将':'不符合走棋规则') :
       bans.size ? status + ' · ' + [...new Set(bans.values())].join('/') + '须变着' : status, apply, undo, flipBoard,
-    liveEvaluation: computer && !paused && progress?.board === board && progress.turn === turn ? progress.evaluation : null,
+    liveEvaluation: computer && !paused && progress?.position === searchPosition ? progress.evaluation : null,
     lastAI: game.history.slice().reverse().find(step => step.computer)?.aiReport,
     samples: game.samples, candidates, finished: !firstMove,
-    prediction: hintBoard===board && candidates.length && !paused ? candidates[0] : game.settings.predictionArrow && !paused && firstMove && forecast?.board === board && forecast.turn === turn ? forecast : null,
+    prediction: hintBoard===board && candidates.length && !paused ? candidates[0] : game.settings.predictionArrow && !paused && firstMove && forecast?.position === searchPosition ? forecast : null,
     undoReturnsToAI: !!previous && game.settings[previous.turn] === 'ai',
     requestHint:()=>setHintBoard(board), canUndo: !game.resigned && !!previous, settings: game.settings, turn, showHints };
 }

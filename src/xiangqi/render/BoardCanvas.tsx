@@ -3,11 +3,13 @@ import {
   Canvas,
   Circle,
   Group,
+  Image,
   Line,
   LinearGradient,
   Path,
   Rect,
   Skia,
+  useImage,
   vec,
 } from '@shopify/react-native-skia';
 import {
@@ -27,10 +29,22 @@ import {
 import type { BoardMetrics } from '../layout';
 import { COLORS, RATIO } from '../theme';
 import type { BoardState } from '../types';
+import { NIGHT_BOARD } from './nightBoard';
 
 interface Props {
   metrics: BoardMetrics;
   state: BoardState;
+  darkAppearance: boolean;
+}
+
+const DARK_GRAIN = require('../../../assets/xiangqi/dark/charcoal-grain.jpg');
+
+function CharcoalSurface({ width, height }: Pick<BoardMetrics, 'width' | 'height'>) {
+  const image = useImage(DARK_GRAIN);
+  if (image) return <Image image={image} x={0} y={0} width={width} height={height} fit="fill" />;
+  return <Rect x={0} y={0} width={width} height={height}>
+    <LinearGradient start={vec(0, 0)} end={vec(width * 0.22, height)} colors={NIGHT_BOARD.surface} />
+  </Rect>;
 }
 
 /** 生成炮位 / 兵卒位的「L」形角标路径，一次绘制完成 */
@@ -61,12 +75,12 @@ function buildMarksPath(metrics: BoardMetrics) {
 }
 
 /**
- * 纯 Canvas 绘制层：白纸棋盘、墨黑双线外框、9×10 网格（河界断开）、
- * 九宫斜线、炮/兵位角标、棋子图形、选中与可走点高亮。
+ * Canvas 绘制盘面、双线外框、网格、九宫、炮兵位置及行棋标记。
  * 不含任何规则逻辑，只消费 BoardState。
  */
-export const BoardCanvas = memo(function BoardCanvas({ metrics, state }: Props) {
+export const BoardCanvas = memo(function BoardCanvas({ metrics, state, darkAppearance }: Props) {
   const { x, y, width, height, cell, padding, pieceRadius, lineWidth, point } = metrics;
+  const colors = darkAppearance ? NIGHT_BOARD : COLORS;
   const marksPath = useMemo(() => buildMarksPath(metrics), [metrics]);
   const rows = useMemo(() => Array.from({ length: ROWS }, (_, i) => i), []);
   const cols = useMemo(() => Array.from({ length: COLS }, (_, i) => i), []);
@@ -76,16 +90,16 @@ export const BoardCanvas = memo(function BoardCanvas({ metrics, state }: Props) 
 
   return (
     <Canvas style={{ width, height }}>
-      <Rect x={0} y={0} width={width} height={height}>
+      {darkAppearance ? <CharcoalSurface width={width} height={height} /> : <Rect x={0} y={0} width={width} height={height}>
         <LinearGradient start={vec(0, 0)} end={vec(width * 0.35, height)}
           colors={['#F3F3F0', COLORS.boardInner, '#D4D5DA']} />
-      </Rect>
+      </Rect>}
       <Rect
         x={padding - cell * 0.26}
         y={padding - cell * 0.26}
         width={width - 2 * (padding - cell * 0.26)}
         height={height - 2 * (padding - cell * 0.26)}
-        color={COLORS.outerBorder}
+        color={colors.outerBorder}
         style="stroke"
         strokeWidth={lineWidth}
       />
@@ -96,7 +110,7 @@ export const BoardCanvas = memo(function BoardCanvas({ metrics, state }: Props) 
           key={`h-${row}`}
           p1={vec(x(0), y(row))}
           p2={vec(x(COLS - 1), y(row))}
-          color={COLORS.gridLine}
+          color={colors.gridLine}
           strokeWidth={lineWidth}
         />
       ))}
@@ -108,7 +122,7 @@ export const BoardCanvas = memo(function BoardCanvas({ metrics, state }: Props) 
             key={`v-${col}`}
             p1={vec(x(col), y(0))}
             p2={vec(x(col), y(ROWS - 1))}
-            color={COLORS.gridLine}
+            color={colors.gridLine}
             strokeWidth={lineWidth}
           />
         ) : (
@@ -116,13 +130,13 @@ export const BoardCanvas = memo(function BoardCanvas({ metrics, state }: Props) 
             <Line
               p1={vec(x(col), y(0))}
               p2={vec(x(col), y(RIVER_TOP_ROW))}
-              color={COLORS.gridLine}
+              color={colors.gridLine}
               strokeWidth={lineWidth}
             />
             <Line
               p1={vec(x(col), y(RIVER_BOTTOM_ROW))}
               p2={vec(x(col), y(ROWS - 1))}
-              color={COLORS.gridLine}
+              color={colors.gridLine}
               strokeWidth={lineWidth}
             />
           </Group>
@@ -133,25 +147,25 @@ export const BoardCanvas = memo(function BoardCanvas({ metrics, state }: Props) 
       <Line
         p1={vec(x(PALACE_LEFT_COL), y(BLACK_PALACE_TOP_ROW))}
         p2={vec(x(PALACE_RIGHT_COL), y(BLACK_PALACE_BOTTOM_ROW))}
-        color={COLORS.gridLine}
+        color={colors.gridLine}
         strokeWidth={lineWidth}
       />
       <Line
         p1={vec(x(PALACE_RIGHT_COL), y(BLACK_PALACE_TOP_ROW))}
         p2={vec(x(PALACE_LEFT_COL), y(BLACK_PALACE_BOTTOM_ROW))}
-        color={COLORS.gridLine}
+        color={colors.gridLine}
         strokeWidth={lineWidth}
       />
       <Line
         p1={vec(x(PALACE_LEFT_COL), y(RED_PALACE_TOP_ROW))}
         p2={vec(x(PALACE_RIGHT_COL), y(RED_PALACE_BOTTOM_ROW))}
-        color={COLORS.gridLine}
+        color={colors.gridLine}
         strokeWidth={lineWidth}
       />
       <Line
         p1={vec(x(PALACE_RIGHT_COL), y(RED_PALACE_TOP_ROW))}
         p2={vec(x(PALACE_LEFT_COL), y(RED_PALACE_BOTTOM_ROW))}
-        color={COLORS.gridLine}
+        color={colors.gridLine}
         strokeWidth={lineWidth}
       />
 
@@ -161,13 +175,13 @@ export const BoardCanvas = memo(function BoardCanvas({ metrics, state }: Props) 
           path={marksPath}
           style="stroke"
           strokeWidth={lineWidth * 1.3}
-          color={COLORS.gridLine}
+          color={colors.gridLine}
         />
       ) : null}
 
       {origin && (
         <Circle cx={origin.x} cy={origin.y} r={cell * 0.20}
-          style="stroke" strokeWidth={lineWidth * 1.5} color={COLORS.lastMove} />
+          style="stroke" strokeWidth={lineWidth * 1.5} color={colors.lastMove} />
       )}
 
       {/* 可走点提示（规则接入后由 BoardState.legalTargets 驱动） */}
@@ -179,7 +193,7 @@ export const BoardCanvas = memo(function BoardCanvas({ metrics, state }: Props) 
             cx={p.x}
             cy={p.y}
             r={cell * 0.14}
-            color={COLORS.legalDot}
+            color={colors.legalDot}
           />
         );
       })}
@@ -190,7 +204,7 @@ export const BoardCanvas = memo(function BoardCanvas({ metrics, state }: Props) 
           cx={selectedPoint.x}
           cy={selectedPoint.y}
           r={pieceRadius * 1.18}
-          color={COLORS.selection}
+          color={colors.selection}
           style="stroke"
           strokeWidth={lineWidth * 2}
         />
@@ -203,7 +217,7 @@ export const BoardCanvas = memo(function BoardCanvas({ metrics, state }: Props) 
             const cornerY = destination.y + dy * cell * 0.47;
             return <Path key={dx + ',' + dy}
               path={`M ${cornerX - dx * cell * 0.18} ${cornerY} H ${cornerX} V ${cornerY - dy * cell * 0.18}`}
-              style="stroke" strokeWidth={lineWidth * 1.5} color={COLORS.lastMove} />;
+              style="stroke" strokeWidth={lineWidth * 1.5} color={colors.lastMove} />;
           }))}
         </Group>
       )}

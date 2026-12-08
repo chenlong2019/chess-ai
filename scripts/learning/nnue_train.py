@@ -1,0 +1,295 @@
+"""Distil red-relative teacher scores into the XQNNUE1 residual evaluator."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+import numpy as np
+import torch
+from torch import nn
+
+from texel import BOARD, validation_split
+
+
+FEATURES, WIDTH, DIVISOR = 1261, 128, 64
+ACTIVATION = 127
+CP_SCALE = 400.0
+RESIDUAL_LIMIT = 4000
+OTHER_COLOUR = str.maketrans("123456789abcde", "89abcde1234567")
+
+
+def symmetries(board, turn):
+    """Return (board, turn, red-score multiplier) for exact rule symmetries."""
+    ranks = board.split("/")
+    mirror = "/".join(rank[::-1] for rank in ranks)
+    opposite = "black" if turn == "red" else "red"
+    return ((board, turn, 1), (mirror, turn, 1),
+            (board[::-1].translate(OTHER_COLOUR), opposite, -1),
+            (mirror[::-1].translate(OTHER_COLOUR), opposite, -1))
+
+
+def split_labels(path, seed):
+    # Keep one original observation per symmetry class. Track *all* source
+    # groups before splitting, even when the teacher file already deduplicated.
+    classes = {}
+    groups = set()
+    count = 0
+    with path.open(encoding="utf-8-sig") as stream:
+        for i, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            board, turn, cp = row["board"], row["turn"], row["teacherCpRed"]
+            sources = row.get("groups", [row.get("group")])
+            if (not isinstance(board, str) or not BOARD.fullmatch(board) or turn not in ("red", "black")
+                    or type(cp) is not int or not isinstance(sources, list) or not sources
+                    or not all(isinstance(g, str) and g for g in sources)):
+                raise ValueError(f"Invalid NNUE sample on line {i}")
+            count += 1
+            key = min((b, t) for b, t, _ in symmetries(board, turn))
+            _, seen = classes.setdefault(key, ((board, turn, cp), set()))
+            seen.update(sources)
+            groups.update(sources)
+    holdout = validation_split(groups, seed)
+    train, valid = [], []
+    mixed = 0
+    for key in sorted(classes):
+        row, sources = classes[key]
+        if sources <= holdout:
+            valid.append(row)
+        elif sources.isdisjoint(holdout):
+            train.append(row)
+        else:
+            mixed += 1
+    if not train or not valid:
+        raise ValueError("Source split has no independent training or validation positions")
+    return train, valid, {
+        "input_rows": count, "symmetry_classes": len(classes), "cross_split_classes_removed": mixed,
+        "train_groups": sorted(groups - holdout), "validation_groups": sorted(holdout),
+        "train_positions": len(train), "validation_positions": len(valid)
+    }
+
+
+def engine_scores(exe, rows, network=None):
+    """Get the same material/PST skip term used in production, plus the old evaluator."""
+    args = [str(exe.resolve()), "nnue-features"]
+    if network is not None:
+        args.extend(["--nnue", str(network.resolve())])
+    result = []
+    for i in range(0, len(rows), 4096):
+        batch = rows[i:i+4096]
+        proc = subprocess.run(args, text=True,
+                              input="".join(f"{b} {t}\n" for b, t, _ in batch),
+                              capture_output=True, check=True)
+        scores = [list(map(int, line.split())) for line in proc.stdout.splitlines()]
+        if len(scores) != len(batch) or any(len(row) != (3 if network else 2) for row in scores):
+            raise ValueError("Unexpected nnue-features output")
+        result.extend(scores)
+    return np.asarray(result, dtype=np.int32)
+
+
+def active_indices(board, turn):
+    indices = [(int(piece, 16) - 1) * 90 + square for square, piece in
+               enumerate(board.replace("/", "")) if piece != "0"]
+    if turn == "black":
+        indices.append(FEATURES - 1)
+    return indices
+
+
+def inputs(rows, device):
+    positions = [active_indices(b, t) for b, t, _ in rows]
+    ids = np.full((len(rows), max(map(len, positions))), FEATURES, dtype=np.int64)
+    for i, indices in enumerate(positions):
+        ids[i, :len(indices)] = indices
+    return torch.from_numpy(ids).to(device)
+
+
+class Evaluator(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.pieces = nn.Embedding(FEATURES + 1, WIDTH, padding_idx=FEATURES)
+        nn.init.normal_(self.pieces.weight, std=0.025)
+        with torch.no_grad():
+            self.pieces.weight[FEATURES].zero_()
+        self.hidden_bias = nn.Parameter(torch.full((WIDTH,), 0.25))
+        self.output = nn.Linear(WIDTH, 1)
+        nn.init.zeros_(self.output.weight)
+        nn.init.zeros_(self.output.bias)
+
+    def forward(self, ids):
+        accum = self.hidden_bias + self.pieces(ids).sum(dim=1)
+        return self.output(accum.clamp(0, 1)).flatten().clamp(-RESIDUAL_LIMIT/CP_SCALE, RESIDUAL_LIMIT/CP_SCALE)
+
+    def quantize(self):
+        def quantized(tensor, scale, dtype):
+            values = np.rint(tensor.detach().cpu().numpy().astype(np.float64) * scale)
+            bounds = np.iinfo(dtype)
+            if not np.isfinite(values).all() or (values < bounds.min).any() or (values > bounds.max).any():
+                raise ValueError("Model coefficient outside representable range")
+            return values.astype(dtype)
+
+        return (quantized(self.pieces.weight[:FEATURES], ACTIVATION, "<i2"),
+                quantized(self.hidden_bias, ACTIVATION, "<i2"),
+                quantized(self.output.weight.flatten(), CP_SCALE*DIVISOR/ACTIVATION, "<i2"),
+                quantized(self.output.bias, CP_SCALE*DIVISOR, "<i4"))
+
+
+def pack_model(weights):
+    return struct.pack("<8sIII", b"XQNNUE1\0", FEATURES, WIDTH, DIVISOR) + b"".join(w.tobytes() for w in weights)
+
+
+def integer_scores(weights, rows, base):
+    embedding, bias, output, output_bias = weights
+    scores = []
+    for (board, turn, _), material in zip(rows, base):
+        active = embedding[active_indices(board, turn)].sum(axis=0, dtype=np.int32)
+        hidden = np.clip(bias + active, 0, ACTIVATION)
+        total = int(output_bias[0]) + int(hidden.astype(np.int64) @ output.astype(np.int64))
+        residual = (abs(total) // DIVISOR) * (1 if total >= 0 else -1)
+        scores.append(int(material) + max(-RESIDUAL_LIMIT, min(RESIDUAL_LIMIT, residual)))
+    return np.asarray(scores, dtype=np.int32)
+
+
+def metrics(prediction, target):
+    error = np.asarray(prediction, dtype=np.float64) - target
+    return {"mae_cp": float(np.abs(error).mean()), "rmse_cp": float(np.sqrt(np.square(error).mean()))}
+
+
+def classical_scale(hand, teacher):
+    # No intercept: exchanging colours must reverse the calibrated score.
+    hand = np.asarray(hand, dtype=np.float64)
+    teacher = np.asarray(teacher, dtype=np.float64)
+    squared = hand @ hand
+    return float((hand @ teacher) / squared) if squared else 0.0
+
+
+def advantage_sign(teacher, hand, nnue):
+    # A predicted draw on a decisively signed teacher position is a miss.
+    mask = np.abs(teacher) >= 100
+    count = int(mask.sum())
+    result = {"minimum_abs_teacher_cp": 100, "positions": count}
+    expected = np.sign(teacher[mask])
+    for name, prediction in (("classical", hand), ("nnue", nnue)):
+        correct = int(np.count_nonzero(np.sign(prediction[mask]) == expected))
+        result[name] = {"correct": correct, "accuracy": correct / count if count else None}
+    return result
+
+
+def atomic_write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as scratch:
+        name = Path(scratch) / path.name
+        with name.open("wb") as temp:
+            temp.write(data)
+        name.replace(path)
+
+
+def fit(args):
+    # Deterministic CPU replay by default; CUDA also requires a deterministic
+    # cuBLAS workspace before its first matrix multiply.
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    torch.manual_seed(args.seed)
+    torch.set_num_threads(args.threads)
+    torch.use_deterministic_algorithms(True)
+    device = torch.device(args.device)
+    train, valid, split = split_labels(args.labels, args.seed)
+    augmented = []
+    originals = []
+    for board, turn, cp in train:
+        originals.append(len(augmented))
+        seen = set()
+        for b, t, sign in symmetries(board, turn):
+            if (b, t) not in seen:
+                seen.add((b, t))
+                augmented.append((b, t, sign * cp))
+    train_ids = inputs(augmented, device)
+    train_base, train_hand = engine_scores(args.engine, augmented).T
+    cp = np.asarray([x[2] for x in augmented], dtype=np.float32)
+    targets = torch.from_numpy(((cp - train_base) / CP_SCALE).astype(np.float32)).to(device)
+    model = Evaluator().to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    for _ in range(args.epochs):
+        order = torch.randperm(len(augmented), device=device)
+        for batch in order.split(args.batch_size):
+            optimizer.zero_grad(set_to_none=True)
+            loss = nn.functional.smooth_l1_loss(model(train_ids[batch]), targets[batch], beta=0.5)
+            loss.backward()
+            optimizer.step()
+    # The held-out data is first evaluated after all predefined training epochs.
+    model.eval()
+    valid_ids = inputs(valid, device)
+    with torch.no_grad():
+        float_residual = torch.cat([model(part) for part in valid_ids.split(args.batch_size)]).cpu().numpy() * CP_SCALE
+    base, hand = engine_scores(args.engine, valid).T
+    labels = np.asarray([x[2] for x in valid], dtype=np.float64)
+    weights = model.quantize()
+    artifact = pack_model(weights)
+    predicted = integer_scores(weights, valid, base)
+    # Estimate the calibration from the original examples, once per class.
+    scale = classical_scale(train_hand[originals], [x[2] for x in train])
+    scores = dict(material_pst=base, classical=hand, calibrated_classical=hand * scale,
+                  float_nnue=base + float_residual, nnue=predicted)
+    report = {
+        "format": "XQNNUE1", "inputs": FEATURES, "hidden": WIDTH, "model_bytes": len(artifact),
+        "model_sha256": hashlib.sha256(artifact).hexdigest(), "labels_sha256": hashlib.sha256(args.labels.read_bytes()).hexdigest(),
+        "target": "teacherCpRed", "split": split, "train_rows_after_augmentation": len(augmented),
+        "settings": {"seed": args.seed, "epochs": args.epochs, "learning_rate": args.lr, "batch_size": args.batch_size,
+                     "device": str(device), "threads": args.threads, "torch_version": torch.__version__},
+        "holdout": {name: metrics(scoreset, labels) for name, scoreset in scores.items()},
+        "classical_calibration": {"scale": scale, "intercept": 0, "training_positions": len(train)},
+        "holdout_advantage_sign": advantage_sign(labels, hand, predicted),
+        "quantization_mae_cp": float(np.abs(predicted - scores["float_nnue"]).mean()),
+        "parity_examples": [
+            {"board": b, "turn": t, "teacher_cp_red": teacher, "base": int(material), "nnue_cp_red": int(score)}
+            for (b,t,teacher),material,score in zip(valid[:12], base[:12], predicted[:12])],
+    }
+    few_majors = np.asarray([sum(p in "12689d" for p in board) < 6 for board, _, _ in valid])
+    report["holdout_by_material"] = {}
+    for label, mask in [("fewer_than_six_rooks_horses_cannons", few_majors),
+                        ("at_least_six_rooks_horses_cannons", ~few_majors)]:
+        if mask.any():
+            report["holdout_by_material"][label] = {
+                "positions": int(mask.sum()),
+                **{name: metrics(pred[mask], labels[mask]) for name, pred in scores.items()},
+            }
+    args.model.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.model.parent) as scratch:
+        candidate = Path(scratch) / "candidate.nnue"
+        candidate.write_bytes(artifact)
+        native = engine_scores(args.engine, valid, candidate)[:, 2]
+        if not np.array_equal(native, predicted):
+            i = np.flatnonzero(native != predicted)[0]
+            raise ValueError(f"Native NNUE mismatch at {valid[i][:2]}: C++={native[i]}, Python={predicted[i]}")
+        candidate.replace(args.model)
+    report["cpp_integer_parity_positions"] = len(native)
+    atomic_write(args.report, (json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8"))
+    return report
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--labels", type=Path, required=True)
+    cli.add_argument("--engine", type=Path, required=True)
+    cli.add_argument("--model", type=Path, required=True)
+    cli.add_argument("--report", type=Path, required=True)
+    cli.add_argument("--seed", type=int, default=1)
+    cli.add_argument("--epochs", type=int, default=24)
+    cli.add_argument("--batch-size", type=int, default=256)
+    cli.add_argument("--lr", type=float, default=0.002)
+    cli.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    cli.add_argument("--threads", type=int, default=1)
+    args = cli.parse_args()
+    if min(args.epochs, args.batch_size, args.threads) < 1 or not np.isfinite(args.lr) or args.lr <= 0:
+        cli.error("Epochs, batch size, thread count and learning rate must be positive")
+    if len({p.resolve() for p in (args.model, args.report, args.labels, args.engine)}) != 4:
+        cli.error("Model, report, labels and engine paths must be distinct")
+    report = fit(args)
+    print(json.dumps({"split": report["split"], "holdout": report["holdout"]}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

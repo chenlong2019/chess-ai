@@ -64,6 +64,14 @@ function pressure(steps, side) {
     return checksOnly ? 2 : 1
 }
 
+// Compare both players over the same two returns to this position. A check
+// takes precedence over a chase; equal responsibility is an ordinary draw.
+export function repetitionOffender(cycle) {
+    const red = pressure(cycle, 'red'), black = pressure(cycle, 'black')
+    if (red === black) return null
+    return { side: red > black ? 'red' : 'black', reason: Math.max(red, black) === 2 ? '长将' : '长捉' }
+}
+
 // Only inspect continuous, reversible play. A third occurrence includes side to move.
 export function repetitionBans(history, pieces, board, turn) {
     const bans = new Map()
@@ -80,9 +88,9 @@ export function repetitionBans(history, pieces, board, turn) {
         const move = restoringMove(board, step.before, turn === 'red')
         if (!move) continue
         const cycle = [...history.slice(i), { before: board, after: step.before, pieces, turn, move }]
-        const own = pressure(cycle, turn)
-        if (own && own > pressure(cycle, opponent)) {
-            bans.set(moveKey(move.from.col, move.from.row, move.to.col, move.to.row), own === 2 ? '长将' : '长捉')
+        const offender = repetitionOffender(cycle)
+        if (offender?.side === turn) {
+            bans.set(moveKey(move.from.col, move.from.row, move.to.col, move.to.row), offender.reason)
         }
     }
     return bans

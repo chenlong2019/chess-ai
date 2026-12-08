@@ -11,6 +11,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
   s.source_files = 'ios/*.{h,mm,swift}', 'src/*.{hpp,cpp}'
+  s.resources = 'models/xiangqi-v1.nnue' if ENV['XQ_EXPERIMENTAL_NNUE'] == '1'
   s.public_header_files = 'ios/XQEngineBridge.h'
   s.libraries = 'c++'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17', 'GCC_ENABLE_CPP_EXCEPTIONS' => 'YES' }

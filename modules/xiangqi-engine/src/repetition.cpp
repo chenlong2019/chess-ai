@@ -34,12 +34,12 @@ Attacks threats(Position p,int color,const Ids& ids) {
     return result;
 }
 
-int pressure(const std::vector<StepRecord>& line,std::size_t start,StepRecord final,int color) {
+int pressure(const std::vector<StepRecord>& line,std::size_t start,const StepRecord* final,int color) {
     Ids ids; std::iota(ids.begin(),ids.end(),0);
     bool checksOnly=true;
     std::bitset<90> victims; victims.set();
-    for(std::size_t i=start;i<=line.size();++i) {
-        const auto& step=i==line.size()?final:line[i];
+    for(std::size_t i=start;i<line.size()+(final!=nullptr);++i) {
+        const auto& step=i==line.size()?*final:line[i];
         Position after=step.before;
         auto next=ids;
         next[step.move.to]=ids[step.move.from];
@@ -55,8 +55,23 @@ int pressure(const std::vector<StepRecord>& line,std::size_t start,StepRecord fi
     return checksOnly?2:1;
 }
 
+Repetition responsibility(const std::vector<StepRecord>& line,std::size_t start,const StepRecord* final) {
+    const int red=pressure(line,start,final,0),black=pressure(line,start,final,1);
+    if(red==black) return Repetition::draw;
+    return red>black?Repetition::redResponsible:Repetition::blackResponsible;
 }
-std::vector<Move> repetitionBans(Position p,const std::vector<StepRecord>& line) {
+}
+Repetition adjudicateRepetition(const Position& p,const std::vector<StepRecord>& line) {
+    unsigned prior=0;
+    for(std::size_t i=line.size();i-- >0;) {
+        const auto& step=line[i];
+        if(step.before.cells[step.move.to]) break;
+        if(step.before.hash==p.hash && step.before.cells==p.cells && ++prior==2)
+            return responsibility(line,i,nullptr);
+    }
+    return Repetition::none;
+}
+std::vector<Move> repetitionBans(const Position& p,const std::vector<StepRecord>& line) {
     std::vector<Move> result;
     std::set<std::uint64_t> seen,examined;
     for(std::size_t i=line.size();i-- >0;) {
@@ -69,23 +84,34 @@ std::vector<Move> repetitionBans(Position p,const std::vector<StepRecord>& line)
             Position after=p;
             after.make(m);
             if(after.hash!=step.before.hash || after.cells!=step.before.cells) continue;
-            int own=pressure(line,i,{p,m},p.turn);
-            if(own && own>pressure(line,i,{p,m},1-p.turn)) result.push_back(m);
+            const StepRecord final{p,m};
+            if(responsibility(line,i,&final)==(p.turn?Repetition::blackResponsible:Repetition::redResponsible))
+                result.push_back(m);
         }
     }
     return result;
 }
 Options replay(Position& position,const std::vector<Move>& moves,Options options) {
+    if(options.quietPlies<0 || options.quietPlies>nonCaptureLimit)
+        throw std::invalid_argument("quiet plies must be 0..60");
     Position p=position;
-    std::vector<StepRecord> line;
+    auto& line=options.reversibleHistory;
     for(Move m:moves) {
+        if(p.attackingPieces==0)
+            throw std::invalid_argument("history continues with no attacking material");
+        if(options.quietPlies==nonCaptureLimit)
+            throw std::invalid_argument("history continues after the non-capture limit");
+        if(adjudicateRepetition(p,line)==Repetition::draw)
+            throw std::invalid_argument("history continues after a repetition draw");
         auto legal=p.legal(),forbidden=repetitionBans(p,line);
         if(std::find(legal.begin(),legal.end(),m)==legal.end() ||
             std::find(forbidden.begin(),forbidden.end(),m)!=forbidden.end())
             throw std::invalid_argument("illegal history move "+m.code());
         options.history.push_back(p.hash);
-        line.push_back({p,m});
-        p.make(m);
+        if(p.cells[m.to]) line.clear();
+        else line.push_back({p,m});
+        const int captured=p.make(m);
+        options.quietPlies=captured?0:options.quietPlies+1;
     }
     auto forced=repetitionBans(p,line);
     options.banned.insert(options.banned.end(),forced.begin(),forced.end());

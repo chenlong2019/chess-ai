@@ -7,20 +7,25 @@ import {
 } from '../constants';
 import type { BoardMetrics } from '../layout';
 import { COLORS, FONTS, RATIO } from '../theme';
-
+import { NIGHT_BOARD } from './nightBoard';
 
 interface Props {
   metrics: BoardMetrics;
+  darkAppearance: boolean;
 }
 
-export function RiverLabels({ metrics }: Props) {
+export function RiverLabels({ metrics, darkAppearance }: Props) {
   const { x, y, cell, width, height } = metrics;
   const riverY = (y(RIVER_TOP_ROW) + y(RIVER_BOTTOM_ROW)) / 2;
   const riverFontSize = cell * RATIO.riverTextSize;
+  const textStyle = {
+    color: darkAppearance ? NIGHT_BOARD.riverText : COLORS.riverText,
+    fontSize: riverFontSize,
+    letterSpacing: riverFontSize * 0.22,
+  };
 
   return (
     <View style={[styles.overlay, { width, height }]} pointerEvents="none">
-      {/* 楚河汉界：大字、宽字距、墨黑楷体 */}
       <View
         style={[
           styles.centered,
@@ -35,7 +40,7 @@ export function RiverLabels({ metrics }: Props) {
         <Text
           style={[
             styles.riverText,
-            { fontSize: riverFontSize, letterSpacing: riverFontSize * 0.22 },
+            textStyle,
           ]}
         >
           {RIVER_TEXT_LEFT}
@@ -55,7 +60,7 @@ export function RiverLabels({ metrics }: Props) {
         <Text
           style={[
             styles.riverText,
-            { fontSize: riverFontSize, letterSpacing: riverFontSize * 0.22 },
+            textStyle,
           ]}
         >
           {RIVER_TEXT_RIGHT}
@@ -77,7 +82,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   riverText: {
-    color: COLORS.riverText,
     fontFamily: FONTS.calligraphy,
     fontWeight: '600', // 略粗，接近毛笔书法感
     textAlign: 'center',

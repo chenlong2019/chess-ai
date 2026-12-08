@@ -6,8 +6,10 @@ import type { BoardState, GridPoint } from '../types';
 import { BoardCanvas } from './BoardCanvas';
 import { RiverLabels } from './RiverLabels';
 import { PieceLayer } from './PieceLayer';
+import { NIGHT_BOARD } from './nightBoard';
 
 interface Props {
+  darkAppearance?: boolean;
   flipped?: boolean;
   showTargets?: boolean;
   maxWidth?: number;
@@ -21,11 +23,11 @@ interface Props {
 
 function rotate(p: GridPoint) { return {col:8-p.col,row:9-p.row}; }
 
-function PredictionArrow({from,to,cell,name}:{from:{x:number;y:number};to:{x:number;y:number};cell:number;name:string}) {
+function PredictionArrow({from,to,cell,name,color}:{from:{x:number;y:number};to:{x:number;y:number};cell:number;name:string;color:string}) {
   const dx=to.x-from.x, dy=to.y-from.y;
   const length=Math.hypot(dx,dy);
   if (!length) return null;
-  const head=cell*0.28, shaft=cell*0.11, color='#138348';
+  const head=cell*0.28, shaft=cell*0.11;
   // Leave the moving piece visible; anchor the tip at the destination.
   const width=length-cell*0.21;
   const centerX=to.x-dx/length*width/2, centerY=to.y-dy/length*width/2;
@@ -40,7 +42,7 @@ function PredictionArrow({from,to,cell,name}:{from:{x:number;y:number};to:{x:num
 }
 
 /** 棋盘对外唯一入口：负责尺寸计算与三层组合（Canvas / 文字 / 输入） */
-export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, prediction, flipped=false, showTargets=true, exactHit = false, maxWidth = 560 }: Props) {
+export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, prediction, darkAppearance=false, flipped=false, showTargets=true, exactHit = false, maxWidth = 560 }: Props) {
   const state=useMemo(()=>flipped ? {...original,
     pieces:original.pieces.map(p=>({...p,at:rotate(p.at)})),
     selected:original.selected && rotate(original.selected),
@@ -57,11 +59,11 @@ export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, pre
 
   return (
     <View style={[styles.container, { width: metrics.width, height: metrics.height }]}>
-      <BoardCanvas metrics={metrics} state={showTargets ? state : {...state,legalTargets:[]}} />
-      <RiverLabels metrics={metrics} />
-      <PieceLayer key={flipped?'black-bottom':'red-bottom'} metrics={metrics} state={state} />
+      <BoardCanvas metrics={metrics} state={showTargets ? state : {...state,legalTargets:[]}} darkAppearance={darkAppearance} />
+      <RiverLabels metrics={metrics} darkAppearance={darkAppearance} />
+      <PieceLayer key={flipped?'black-bottom':'red-bottom'} metrics={metrics} state={state} darkAppearance={darkAppearance} />
       {prediction && <PredictionArrow from={metrics.point(flipped?rotate(prediction.from):prediction.from)} to={metrics.point(flipped?rotate(prediction.to):prediction.to)}
-        cell={metrics.cell} name={prediction.name}/>}
+        cell={metrics.cell} name={prediction.name} color={darkAppearance ? NIGHT_BOARD.prediction : '#138348'}/>}
       {onPressPoint ? (
         <Pressable
           style={styles.inputLayer}

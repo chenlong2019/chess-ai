@@ -1,10 +1,10 @@
 import { StatusBar } from 'expo-status-bar';
-import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Redirect, router, Slot, usePathname, useLocalSearchParams } from 'expo-router';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Switch, Text as NativeText, type TextProps, useWindowDimensions, View } from 'react-native';
+import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text as NativeText, TextInput, type TextProps, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usesCpp } from './src/xiangqi/analysisClient';
-import { readGameRecord, useGame, type Settings } from './src/xiangqi/useGame';
+import { readGameRecord, serializeRecord, useGame, type Settings } from './src/xiangqi/useGame';
 import { listRecords, loadRecord, saveRecord, deleteRecord } from './src/xiangqi/recordLibrary';
 import type { RecordSummary, SavedRecord } from './src/xiangqi/recordLibrary.types';
 import { moveToString } from './src/xiangqi/engine/chess-ai';
@@ -12,10 +12,14 @@ import type { PieceColor } from './src/xiangqi/types';
 import { SetupEditor } from './src/xiangqi/SetupEditor';
 import { CheckNotice } from './src/xiangqi/render/CheckNotice';
 import { Board } from './src/xiangqi/render/BoardSurface';
+import { getPieceImage } from './src/xiangqi/render/PieceLayer';
 import { MoveAnalysis, formatScore } from './src/xiangqi/render/MoveAnalysis';
 import { COLORS } from './src/xiangqi/theme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { readRecordFile, writeRecordFile } from './src/xiangqi/recordFile';
+import { parseRecordText, updatedAnnotations, withRecordAnnotation } from './src/xiangqi/recordFormat';
+import { loadSelfplayRecord } from './src/xiangqi/selfplayLibrary';
+import { resultLabel, SelfplayArchive } from './src/xiangqi/SelfplayArchive';
 
 import { darkAppearance, lightAppearance, useAppearance, type AppAppearance } from './src/xiangqi/appearance';
 import { AppIcon } from './src/xiangqi/AppIcon';
@@ -126,7 +130,7 @@ function BoardScreen({replay=false,children,bar}:{replay?:boolean;children:React
       <Text numberOfLines={1} style={styles.status}>{replay ? `第 ${game.cursor??game.length} / ${game.length} 手` : hold?'已暂停':game.engineError?'引擎连接异常':game.status}</Text>
       <FlipBoardButton/></View>
     <View style={[styles.body,wide && styles.columns]}>
-      <View style={styles.boardShadow}><Board flipped={game.settings.flipped} showTargets={game.settings.showTargets!==false} prediction={replay?null:game.prediction} state={game.state} maxWidth={boardWidth} onPressPoint={replay?undefined:game.press}/>
+      <View style={styles.boardShadow}><Board darkAppearance={palette.darkBoard} flipped={game.settings.flipped} showTargets={game.settings.showTargets!==false} prediction={replay?null:game.prediction} state={game.state} maxWidth={boardWidth} onPressPoint={replay?undefined:game.press}/>
         {game.checkNotice && <CheckNotice label={game.checkNotice} key={game.checkNotice+game.turn+(game.cursor??game.length)}/>}</View>
       <ScrollView style={[styles.details,wide && styles.sidebar]} contentContainerStyle={styles.detailsContent}>{children}</ScrollView>
     </View>
@@ -303,19 +307,19 @@ export function HomeScreen() {
     <Pressable accessibilityRole="button" accessibilityLabel="人机对弈"
       accessibilityHint={resumeAI?'继续上一局人机对弈':'立即开始人机对弈'}
       onPress={()=>entry.choose({mode:'ai',level,side:'红方'},true)}
-      style={({pressed})=>[entryStyles.hero,{backgroundColor:colors.dark?'#302F70':'#414092',opacity:pressed?0.9:1}]}>
+      style={({pressed})=>[entryStyles.hero,{backgroundColor:colors.hero,opacity:pressed?0.9:1}]}>
       <View style={entryStyles.heroCopy}>
-        <Text style={entryStyles.heroTitle}>人机对弈</Text>
-        <Text style={entryStyles.heroDetail}>{levels[aiLevel]} AI · {chosenSide}{resumeAI ? ' · '+game.length+' 手' : ''}</Text>
-        <View style={entryStyles.heroAction}>
-          <Text style={entryStyles.heroActionText}>{resumeAI?'继续上一局':'开始对弈'}</Text>
-          <AppIcon name="chevron" size={14} color="#34356F"/>
+        <Text style={[entryStyles.heroTitle,{color:colors.heroText}]}>人机对弈</Text>
+        <Text style={[entryStyles.heroDetail,{color:colors.heroDetail}]}>{levels[aiLevel]} AI · {chosenSide}{resumeAI ? ' · '+game.length+' 手' : ''}</Text>
+        <View style={[entryStyles.heroAction,{backgroundColor:colors.heroButton}]}>
+          <Text style={[entryStyles.heroActionText,{color:colors.heroButtonText}]}>{resumeAI?'继续上一局':'开始对弈'}</Text>
+          <AppIcon name="chevron" size={14} color={colors.heroButtonText}/>
         </View>
       </View>
       <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
         <View style={entryStyles.orbit}/>
-        <Image accessible={false} resizeMode="contain" source={require('./assets/xiangqi/black-rook.png')} style={entryStyles.backPiece}/>
-        <Image accessible={false} resizeMode="contain" source={require('./assets/xiangqi/red-horse.png')} style={entryStyles.frontPiece}/>
+        <Image accessible={false} resizeMode="contain" source={getPieceImage('black','rook',colors.darkBoard)} style={entryStyles.backPiece}/>
+        <Image accessible={false} resizeMode="contain" source={getPieceImage('red','horse',colors.darkBoard)} style={entryStyles.frontPiece}/>
       </View>
     </Pressable>
     <View style={[entryStyles.group,{backgroundColor:colors.surface}]}>
@@ -364,10 +368,10 @@ export function ConfigureScreen() {
 const entryStyles = StyleSheet.create({
   hero: {minHeight:160, flexDirection:'row', alignItems:'center', padding:22, borderRadius:22, overflow:'hidden'},
   heroCopy: {flex:1, zIndex:1, paddingRight:'35%', alignItems:'flex-start', gap:4},
-  heroTitle: {color:'#FFFFFF', fontSize:30, fontWeight:'700', letterSpacing:-0.8},
-  heroDetail: {color:'#EEEEFF', fontSize:15},
-  heroAction: {flexDirection:'row', alignItems:'center', gap:6, marginTop:12, paddingHorizontal:13, minHeight:31, borderRadius:16, backgroundColor:'#FFFFFF'},
-  heroActionText: {fontSize:14, fontWeight:'600', color:'#34356F'},
+  heroTitle: {fontSize:30, fontWeight:'700', letterSpacing:-0.8},
+  heroDetail: {fontSize:15},
+  heroAction: {flexDirection:'row', alignItems:'center', gap:6, marginTop:12, paddingHorizontal:13, minHeight:31, borderRadius:16},
+  heroActionText: {fontSize:14, fontWeight:'600'},
   orbit: {position:'absolute', right:-28, bottom:-59, width:214, height:214, borderRadius:107, borderColor:'rgba(255,255,255,0.16)',borderWidth:1},
   backPiece: {position:'absolute',width:87,height:87,right:1,top:6,transform:[{rotate:'12deg'}]},
   frontPiece: {position:'absolute',width:119,height:119,right:33,bottom:0,transform:[{rotate:'-11deg'}]},
@@ -433,7 +437,7 @@ export function PreferencesScreen(){
       const enabled=game.settings[key]??key==='showTargets';
       return <View key={key} style={styles.settingRow}><AppIcon name={icon} color={palette.secondaryText} size={21}/>
         <Text style={styles.settingLabel}>{label}</Text><Switch accessibilityLabel={label} value={enabled}
-          trackColor={{false:palette.separator,true:palette.dark?'#32874B':'#278546'}} onValueChange={v=>change({[key]:v})}/></View>;
+          trackColor={{false:palette.separator,true:palette.switchOn}} onValueChange={v=>change({[key]:v})}/></View>;
     })}</View>
     <Text style={styles.sectionTitle}>默认 AI 难度</Text><View style={styles.actions}>{levels.map((label,i)=><Chip key={label} label={label} selected={(game.settings.defaultLevel??game.settings.level??1)===i} press={()=>change({defaultLevel:i})}/>)}</View></Page>;
 }
@@ -469,9 +473,12 @@ function SaveRecordButton({ label = '保存棋谱' }: { label?: string }) {
 
 export function LibraryScreen() {
   const styles=useStyles();
-  const {id,source}=useLocalSearchParams<{id?:string;source?:string}>();
+  const {id,source,tab,batch}=useLocalSearchParams<{id?:string;source?:string;tab?:string;batch?:string}>();
+  const {game}=useSession();
+  const selfplay=tab==='selfplay';
   const [entries, setEntries] = useState<RecordSummary[] | null>(null);
   const [error, setError] = useState('');
+  const [importing,setImporting]=useState(false);
   useEffect(() => {
     let active = true;
     listRecords().then(rows => { if (active) setEntries(rows); })
@@ -480,6 +487,24 @@ export function LibraryScreen() {
   }, []);
   const [filter,setFilter]=useState('全部');
   const [removing,setRemoving]=useState('');
+  async function importFile() {
+    if(importing) return;
+    setImporting(true); setError('');
+    try {
+      const text=await readRecordFile();
+      if(text===null) return;
+      const {restored,cursor}=readGameRecord(text,game.settings);
+      const body=serializeRecord(restored,cursor);
+      const resultCode=restored.recordResult ?? '*';
+      const title=restored.pgnHeaders?.Event?.trim() || ('导入棋谱'+(resultCode==='*'?'':' · '+resultLabel(resultCode)));
+      const summary:SavedRecord={id:restored.id,saved:Date.now(),title,
+        plies:restored.history.length,result:resultCode==='*'?'进行中':resultCode==='1/2-1/2'?'和棋':'已结束',body};
+      await saveRecord(summary);
+      setEntries(old=>[summary,...(old??[])]);
+      router.push({pathname:'/records/[id]',params:{id:summary.id,source:'records'}});
+    } catch(e) { setError(e instanceof Error ? e.message : '导入失败，请重试'); }
+    finally { setImporting(false); }
+  }
   async function remove(id:string){
     try{await deleteRecord(id);setEntries(rows=>rows?.filter(r=>r.id!==id)??[]);setRemoving('');}
     catch{setError('删除失败，请重试');}
@@ -488,9 +513,15 @@ export function LibraryScreen() {
   // Keep links to the earlier /records?id=… format usable.
   if(id) return <Redirect href={{pathname:'/records/[id]',params:{id,source:source==='home'?'home':'records'}}}/>;
   return <View style={styles.screen}>
-    <View style={styles.libraryTitle}><Text style={styles.largeTitle}>我的棋谱</Text>
-      <Text style={styles.status}>{entries ? `共 ${entries.length} 局` : ''}</Text></View>
-    <View style={styles.body}><ScrollView style={styles.details} contentContainerStyle={styles.detailsContent}>
+    <View style={styles.libraryTitle}><Text style={styles.largeTitle}>棋谱</Text>
+      {!selfplay && <Button label={importing?'正在导入…':'导入棋谱'} disabled={importing} onPress={importFile}/>}</View>
+    <View style={styles.libraryTabs}>{([['我的棋谱',false],['自对弈',true]] as const).map(([label,remote])=><Pressable
+      key={label} accessibilityRole="tab" accessibilityState={{selected:selfplay===remote}}
+      style={[styles.libraryTab,selfplay===remote && styles.libraryTabActive]} onPress={()=>router.setParams({tab:remote?'selfplay':'local'})}>
+      <Text style={selfplay===remote ? styles.buttonText : styles.status}>{label}</Text></Pressable>)}</View>
+    {selfplay ? <SelfplayArchive initialBatch={batch} onSelectBatch={id=>router.setParams({batch:id})}
+      onOpen={(selected,item)=>router.push({pathname:'/records/[id]',params:{id:'selfplay:'+selected.id+':'+item.id,
+        source:'selfplay',batch:selected.id,gameId:item.id,number:String(item.number)}})}/> : <View style={styles.body}><ScrollView style={styles.details} contentContainerStyle={styles.detailsContent}>
       {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
         {!error && !entries?.length && <Text>{entries ? '还没有棋谱。下棋时可在菜单里点「保存对局」。' : '正在读取…'}</Text>}
         <View style={styles.actions}>{['全部','胜利','失败','和棋'].map(v=><Chip label={v} key={v} selected={v===filter} press={()=>setFilter(v)}/>)}</View>
@@ -505,37 +536,119 @@ export function LibraryScreen() {
           <><Button label="取消" onPress={()=>setRemoving('')}/><Button label="确认删除棋谱" onPress={()=>remove(entry.id)}/></> :
           <Button label="删除" onPress={()=>setRemoving(entry.id)}/>}</View></View>)}
 
-    </ScrollView></View>
+    </ScrollView></View>}
     <Navigation/>
   </View>;
+}
+
+function MoveAnnotation({ply,name,note,onEdit,onSave}:{
+  ply:number; name?:string; note:string; onEdit?:()=>void; onSave:(value:string)=>void|Promise<void>;
+}) {
+  const styles=useStyles();
+  const colors=useAppearance();
+  const [open,setOpen]=useState(false);
+  const [draft,setDraft]=useState('');
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState('');
+  const title=ply ? `第 ${ply} 手${name ? ' · '+name : ''}` : '起始局面';
+  const close=()=>{if(!saving)setOpen(false);};
+  async function save() {
+    if(saving) return;
+    setSaving(true); setError('');
+    try { await onSave(draft.trim()); setOpen(false); }
+    catch(e) { setError(e instanceof Error ? e.message : '注解保存失败，请重试'); }
+    finally { setSaving(false); }
+  }
+  return <View style={styles.noteCard}>
+    <View style={styles.noteHeading}><Text style={styles.recordTitle}>{title}</Text>
+      <Button label={note?'编辑注解':'添加注解'} onPress={()=>{onEdit?.();setDraft(note);setError('');setOpen(true);}}/></View>
+    {!!note && <Text selectable style={styles.noteText}>{note}</Text>}
+    <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
+      <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS==='ios'?'padding':undefined}>
+        <Pressable accessible={false} focusable={false} style={StyleSheet.absoluteFill} onPress={close}/>
+        <View style={styles.card} accessibilityViewIsModal>
+          <ScrollView keyboardShouldPersistTaps="handled" style={styles.settingsScroll} contentContainerStyle={styles.form}>
+            <Text accessibilityRole="header" style={styles.heading}>{title}</Text>
+            <View style={styles.noteHeading}><Text style={styles.recordTitle}>棋谱注解</Text>
+              {!!draft && <Button label="清空" disabled={saving} onPress={()=>setDraft('')}/>}</View>
+            <TextInput accessibilityLabel="棋谱注解" multiline value={draft} onChangeText={setDraft} editable={!saving}
+              placeholder="写下这一步的想法" placeholderTextColor={colors.secondaryText} style={styles.noteInput}/>
+            {!!error && <Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{error}</Text>}
+          </ScrollView>
+          <View style={styles.dialogFooter}><Pressable accessibilityRole="button" disabled={saving} onPress={close}
+            style={styles.cancelButton}><Text style={styles.cancelText}>取消</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={saving} onPress={save} style={styles.confirmButton}>
+              <Text style={styles.confirmText}>{saving?'保存中…':'保存注解'}</Text></Pressable></View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  </View>;
+}
+
+function MovePicker({notation,cursor,annotations,onPick,onOpen}:{
+  notation:{turn:PieceColor;name:string}[]; cursor:number; annotations:Record<number,string>; onPick:(ply:number)=>void; onOpen?:()=>void;
+}) {
+  const styles=useStyles();
+  const [open,setOpen]=useState(false);
+  const {height,fontScale}=useWindowDimensions();
+  const rowHeight=Math.max(48,Math.ceil(fontScale*24)+16);
+  return <>
+    <Button label="着法列表" disabled={!notation.length} onPress={()=>{onOpen?.();setOpen(true);}}/>
+    {open && <DismissibleModal visible onClose={()=>setOpen(false)} backdropStyle={styles.backdrop}>
+      <View accessibilityViewIsModal style={[styles.card,{height:Math.min(height*0.78,600)}]}>
+        <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>着法列表</Text>
+          <Button label="关闭" onPress={()=>setOpen(false)}/></View>
+        <FlatList data={notation} initialScrollIndex={Math.max(0,cursor-1)} keyExtractor={(_,i)=>String(i)}
+          getItemLayout={(_,i)=>({index:i,length:rowHeight,offset:i*rowHeight})}
+          renderItem={({item,index})=><Pressable accessibilityRole="button" accessibilityState={{selected:cursor===index+1}}
+            onPress={()=>{onPick(index+1);setOpen(false);}} style={[styles.moveChoice,{height:rowHeight},cursor===index+1 && styles.libraryTabActive]}>
+            <Text style={styles.status}>{index+1}. {item.turn==='red'?'红':'黑'}</Text>
+            <Text style={cursor===index+1 ? styles.buttonText : undefined}>{item.name}</Text>
+            {!!annotations[index+1] && <Text style={styles.recordDate}>有注解</Text>}
+          </Pressable>}/>
+      </View>
+    </DismissibleModal>}
+  </>;
 }
 
 export function RecordReviewScreen() {
   const styles=useStyles();
   const palette=useAppearance();
   const {game}=useSession();
-  const {id,source}=useLocalSearchParams<{id:string;source?:string}>();
+  const {id,source,batch,gameId,number}=useLocalSearchParams<{id:string;source?:string;batch?:string;gameId?:string;number?:string}>();
   const home=source==='home';
-  const destination=home?'/':'/records';
+  const destination=home?'/' : source==='selfplay'?{pathname:'/records' as const,params:{tab:'selfplay',batch}}:'/records';
   const [review,setReview]=useState<ReturnType<typeof readGameRecord>['restored'] | null>(null);
-  const [summary,setSummary]=useState('');
+  const [record,setRecord]=useState<SavedRecord|null>(null);
   const [error,setError]=useState('');
+  const [retry,setRetry]=useState(0);
+  const [exporting,setExporting]=useState(false);
   const [cursor,setCursor]=useState(0);
   const [playing,setPlaying]=useState(false);
   const {width,height}=useWindowDimensions();
   // Keep the decoded record and playback cursor when only the viewing direction changes.
   const [recordSettings]=useState(game.settings);
   useEffect(()=>{
-    let active=true;
-    setReview(null); setError(''); setCursor(0); setPlaying(false);
-    loadRecord(id).then(record=>{
-      if(!active) return;
-      if(!record) throw Error('未找到棋谱');
-      setReview(readGameRecord(record.body,recordSettings).restored);
-      setSummary(record.title);
-    }).catch(e=>{if(active)setError(e instanceof Error ? e.message : '读取棋谱失败');});
-    return ()=>{active=false;};
-  },[id,recordSettings]);
+    const request=new AbortController();
+    setReview(null); setRecord(null); setError(''); setCursor(0); setPlaying(false);
+    async function open() {
+      let saved=await loadRecord(id);
+      if(request.signal.aborted) return;
+      if(!saved && source==='selfplay' && batch && gameId) {
+        const body=await loadSelfplayRecord(batch,gameId,request.signal);
+        if(request.signal.aborted) return;
+        const data=JSON.parse(body);
+        const result=data.result ?? '*';
+        saved={id,saved:Date.now(),body,title:`自对弈 · 第 ${number??gameId} 局 · ${resultLabel(result)}`,
+          result:result==='1/2-1/2'?'和棋':'已结束',plies:data.moves.length};
+      }
+      if(!saved) throw Error('未找到棋谱');
+      setReview(readGameRecord(saved.body,recordSettings).restored);
+      setRecord(saved);
+    }
+    open().catch(e=>{if(!request.signal.aborted)setError(e instanceof Error ? e.message : '读取棋谱失败');});
+    return ()=>request.abort();
+  },[id,source,batch,gameId,number,recordSettings,retry]);
   useEffect(()=>{
     if(!playing || !review)return;
     if(cursor>=review.history.length){setPlaying(false);return;}
@@ -543,6 +656,32 @@ export function RecordReviewScreen() {
     return ()=>clearTimeout(timer);
   },[playing,review,cursor]);
   const position = review?.history[cursor] ?? review;
+  const notation=useMemo(()=>review?.history.map(({move:{from,to},before,turn})=>({turn,
+    name:moveToString({fx:from.col,fy:from.row,tx:to.col,ty:to.row,piece:before[from.row][from.col]})}))??[],[review?.history]);
+  function select(ply:number){setPlaying(false);setCursor(ply);}
+  async function saveNote(value:string) {
+    if(!record || !review) return;
+    const body=withRecordAnnotation(record.body,cursor,value);
+    const saved={...record,body};
+    // A saved snapshot may still be the live game. Its continuation can
+    // change after an undo, so copy notes only along the shared line.
+    let alsoLive=false;
+    if(game.id===record.id && cursor<=game.length) {
+      const live=parseRecordText(game.body), archived=parseRecordText(record.body);
+      alsoLive=live.setup===archived.setup && live.initialTurn===archived.initialTurn &&
+        JSON.stringify(live.moves.slice(0,cursor))===JSON.stringify(archived.moves.slice(0,cursor));
+    }
+    await saveRecord(saved);
+    if(alsoLive) game.setAnnotation(cursor,value);
+    setReview({...review,annotations:updatedAnnotations(review.annotations,cursor,value)}); setRecord(saved);
+  }
+  async function exportPgn() {
+    if(!record || exporting) return;
+    setPlaying(false);setExporting(true);setError('');
+    try {await writeRecordFile(record.body,record.title);}
+    catch(e){setError(e instanceof Error?e.message:'导出失败');}
+    finally {setExporting(false);}
+  }
   const wide = width >= 768 && width > height;
   return <View style={styles.screen}>
     <View style={styles.header}>
@@ -555,22 +694,21 @@ export function RecordReviewScreen() {
       {review && <FlipBoardButton/>}
     </View>
     <View style={[styles.body,review && wide ? styles.columns : null]}>
-    {review && position && <View style={styles.boardShadow}><Board flipped={game.settings.flipped} maxWidth={Math.min(560,wide?width-330:width-32,Math.max(180,(height-(wide?120:210))*0.89))}
+    {review && position && <View style={styles.boardShadow}><Board darkAppearance={palette.darkBoard} flipped={game.settings.flipped} maxWidth={Math.min(560,wide?width-330:width-32,Math.max(180,(height-(wide?120:210))*0.89))}
       state={{pieces:position.pieces,turn:position.turn,selected:null,legalTargets:[],lastMove:review.history[cursor-1]?.move}}/></View>}
     <ScrollView style={[styles.details,review && wide ? styles.sidebar : null]} contentContainerStyle={styles.detailsContent}>
-      {review && <Text style={styles.status}>{summary}</Text>}{!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
-      {review && <View style={styles.actions}><Button label={playing?"暂停":"自动播放"} disabled={!review.history.length} onPress={()=>{if(cursor===review.history.length)setCursor(0);setPlaying(!playing);}}/><Button label="末局" onPress={()=>{setPlaying(false);setCursor(review.history.length);}}/>{review.history.map(({move:{from,to},before,turn},i)=>{
-        const name = moveToString({fx:from.col,fy:from.row,tx:to.col,ty:to.row,piece:before[from.row][from.col]});
-        return <Pressable key={i} accessibilityRole="button" accessibilityState={{selected:cursor===i+1}}
-          style={[styles.button,cursor===i+1 && styles.active]} onPress={()=>setCursor(i+1)}>
-          <Text style={cursor===i+1 && styles.activeText}>{i+1}. {turn==='red'?'红':'黑'} {name}</Text></Pressable>;
-      })}</View>}
+      {record && <Text style={styles.status}>{record.title}</Text>}{!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
+      {!record && !!error && <Button label="重新加载棋谱" onPress={()=>setRetry(v=>v+1)}/>}
+      {review && <MoveAnnotation key={id+':'+cursor} ply={cursor} name={notation[cursor-1]?.name} note={review.annotations[cursor]??''} onEdit={()=>setPlaying(false)} onSave={saveNote}/>}
+      {review && <View style={styles.actions}><Button label={playing?"暂停":"自动播放"} disabled={!review.history.length} onPress={()=>{if(cursor===review.history.length)setCursor(0);setPlaying(!playing);}}/><Button label="末局" onPress={()=>select(review.history.length)}/>
+        <MovePicker notation={notation} cursor={cursor} annotations={review.annotations} onOpen={()=>setPlaying(false)} onPick={select}/>
+        <Button label={exporting?'正在导出…':'导出 PGN'} disabled={exporting} onPress={exportPgn}/></View>}
       {!review && !error && <Text style={styles.status}>正在读取棋谱…</Text>}
     </ScrollView></View>
     {review && <View style={styles.bar}>
-      <Button label="起局" disabled={!cursor} onPress={()=>setCursor(0)}/>
-      <Button label="上一步" disabled={!cursor} onPress={()=>setCursor(cursor-1)}/>
-      <Button label="下一步" disabled={cursor===review.history.length} onPress={()=>setCursor(cursor+1)}/>
+      <Button label="起局" disabled={!cursor} onPress={()=>select(0)}/>
+      <Button label="上一步" disabled={!cursor} onPress={()=>select(cursor-1)}/>
+      <Button label="下一步" disabled={cursor===review.history.length} onPress={()=>select(cursor+1)}/>
     </View>}
   </View>;
 }
@@ -606,19 +744,20 @@ export function ReplayScreen() {
     <Button label="返回对局" onPress={leave}/><Button label="上一步" disabled={!cursor} onPress={()=>game.setCursor(cursor-1)}/>
     <Button label="下一步" disabled={cursor===game.length} onPress={()=>game.setCursor(cursor+1)}/>
   </>}>
-    <Text style={styles.heading}>{game.lastName??'起始局面'}</Text>
+    <MoveAnnotation key={game.id+':'+cursor} ply={cursor} name={game.lastName??undefined}
+      note={game.annotations[cursor]??''} onSave={value=>game.setAnnotation(cursor,value)}/>
     {game.finished && <Text>{game.status}</Text>}
     <View style={styles.actions}>
       <Button label="起局" disabled={!cursor} onPress={()=>game.setCursor(0)}/><Button label="末局" disabled={cursor===game.length} onPress={()=>game.setCursor(game.length)}/>
+      <MovePicker notation={game.notation} cursor={cursor} annotations={game.annotations} onPick={game.setCursor}/>
       <Button label={cursor<game.length?'从此续下（舍弃后续）':'继续对局'} onPress={()=>{game.continueHere();setHold(false);leave();}}/>
     </View>
     <View style={styles.actions}>
-      <Button label="导入棋谱" disabled={busy} onPress={()=>recordAction('import')}/><Button label="导出棋谱" disabled={busy} onPress={()=>recordAction('export')}/>
+      <Button label="导入棋谱" disabled={busy} onPress={()=>recordAction('import')}/><Button label="导出 PGN" disabled={busy} onPress={()=>recordAction('export')}/>
       <SaveRecordButton/><Button label="我的棋谱" onPress={()=>router.push('/records')}/>
       <Button label="读取旧存档" disabled={busy} onPress={()=>recordAction('load')}/>
     </View>
     {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
-    <View style={styles.actions}>{game.notation.map(({turn,name},i)=><Button key={i} label={`${i+1}. ${turn==='red'?'红':'黑'}　${name}`} onPress={()=>game.setCursor(i+1)}/>)}</View>
   </BoardScreen>;
 }
 export default function App() {
@@ -662,7 +801,7 @@ export default function App() {
             {game.liveEvaluation ? <Text>AI 搜索中　评分 {formatScore(game.liveEvaluation.score, game.turn)}　深度 {game.liveEvaluation.depth} 层</Text>
               : game.lastAI && <Text>{game.lastAI.sample.timing?.path === 'cpp' ? 'C++' : 'AI'} 上一步　{game.lastAI.name}　{game.lastAI.evaluation
                 ? `评分 ${formatScore(game.lastAI.evaluation.score, game.lastAI.turn)}　${game.lastAI.sample.timing?.graph ? (game.lastAI.sample.timing.graph.distance === null ? '残局图和棋' : '距终局 ' + game.lastAI.sample.timing.graph.distance + ' 手') : '深度 ' + game.lastAI.evaluation.depth + ' 层'}`
-                : game.lastAI.sample.source === 'forced' ? '唯一合法着' : '备用着法 · 暂无评分'}</Text>}
+                : game.lastAI.sample.source === 'book' ? '开局谱' : game.lastAI.sample.source === 'forced' ? '唯一合法着' : '备用着法 · 暂无评分'}</Text>}
             <MoveAnalysis moves={game.candidates} turn={game.turn} finished={game.finished} />
           </>}
           {game.showHints && <View>
@@ -757,6 +896,8 @@ function createStyles(p:AppAppearance) {
     largeTitle:{fontSize:33,lineHeight:42,fontWeight:'700',letterSpacing:-1.2,color:p.text},
     libraryTitle:{width:'100%',maxWidth:640,alignSelf:'center',paddingHorizontal:20,paddingTop:14,minHeight:79,
       flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
+    libraryTabs:{width:'92%',maxWidth:608,alignSelf:'center',flexDirection:'row',padding:3,marginBottom:8,borderRadius:14,backgroundColor:p.secondarySurface},
+    libraryTab:{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:11}, libraryTabActive:{backgroundColor:p.surface},
     header:{minHeight:54,paddingHorizontal:16,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
     heading:{fontSize:21,fontWeight:'700',letterSpacing:-0.5,color:p.text},
     sectionTitle:{fontSize:17,fontWeight:'600',color:p.text,marginTop:6},
@@ -778,6 +919,11 @@ function createStyles(p:AppAppearance) {
     recordRow:{minHeight:70,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:16,paddingVertical:12,backgroundColor:p.surface},
     recordSummary:{flex:1,gap:5}, recordTitle:{fontSize:17,fontWeight:'600',color:p.text},
     recordDate:{fontSize:13,lineHeight:18,color:p.secondaryText},
+    noteCard:{borderRadius:14,paddingHorizontal:14,paddingVertical:6,backgroundColor:p.surface},
+    noteHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
+    moveChoice:{flexDirection:'row',alignItems:'center',gap:16,paddingHorizontal:20,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
+    noteText:{fontSize:16,lineHeight:23,color:p.text,paddingBottom:8},
+    noteInput:{minHeight:100,maxHeight:170,fontSize:16,lineHeight:23,textAlignVertical:'top',padding:12,borderRadius:12,color:p.text,backgroundColor:p.secondarySurface},
     pressed:{opacity:0.72},disabled:{opacity:0.44},backdrop:{flex:1,backgroundColor:p.backdrop,justifyContent:'flex-end',alignItems:'center'},
     card:{width:'100%',maxWidth:520,maxHeight:'90%',backgroundColor:p.surface,borderTopLeftRadius:22,borderTopRightRadius:22,overflow:'hidden'},
     settingsScroll:{flexGrow:0,flexShrink:1,minHeight:0},form:{paddingHorizontal:20,paddingVertical:18,gap:12},
@@ -797,7 +943,7 @@ function createStyles(p:AppAppearance) {
     scoreValue:{fontSize:28,fontWeight:'600',fontVariant:['tabular-nums']},
     iconButton:{width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:22,backgroundColor:p.surface},
     backLink:{alignSelf:'flex-start',minHeight:44,flexDirection:'row',alignItems:'center',gap:2},
-    boardShadow:{backgroundColor:COLORS.board,shadowColor:'#4A4A44',shadowOpacity:0.22,shadowRadius:14,shadowOffset:{width:0,height:8},elevation:8},
+    boardShadow:{backgroundColor:p.darkBoard?p.bg:COLORS.board,shadowColor:p.darkBoard?p.bg:'#4A4A44',shadowOpacity:0.22,shadowRadius:14,shadowOffset:{width:0,height:8},elevation:8},
   });
 }
 const dayStyles=createStyles(lightAppearance);

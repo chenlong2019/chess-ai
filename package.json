@@ -35,7 +35,12 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
+    "engine:batch": "python -X utf8 scripts/learning/batch.py",
+    "engine:batch:train": "python -X utf8 scripts/learning/batch_train.py",
+    "engine:learn": "python scripts/learning/run.py",
+    "engine:learn:test": "python -B -m unittest discover -s scripts/learning && node --test scripts/learning/arena.test.mjs",
     "engine:serve": "node scripts/serve-chess-cpp.mjs",
+    "records:serve": "node scripts/serve-selfplay.mjs",
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",

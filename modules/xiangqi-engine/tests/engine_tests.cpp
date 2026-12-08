@@ -1,6 +1,7 @@
 #include "xiangqi.hpp"
 #include <algorithm>
 #include "endgame.hpp"
+#include "endgame_key.hpp"
 #include <chrono>
 #include <thread>
 #include <fstream>
@@ -9,6 +10,147 @@
 #include <stdexcept>
 using namespace xiangqi;
 void require(bool ok,const std::string& message) { if(!ok) throw std::runtime_error(message); }
+void checkEndgameKeys(Position& p,endgame_key::Key parent,int depth,int& captures) {
+    for(Move move:p.legal()) {
+        const auto child=endgame_key::afterMove(parent,move,p.cells[move.from]);
+        const int captured=p.make(move);
+        captures+=captured!=0;
+        require(child==endgame_key::pack(p),"endgame child key for "+move.code());
+        if(depth>1) checkEndgameKeys(p,child,depth-1,captures);
+        p.undo(move,captured);
+        require(parent==endgame_key::pack(p),"restored endgame key for "+move.code());
+    }
+}
+void requireAttackScore(const Position& p,const AttackState& attacks,const std::string& label) {
+    const auto attackers=std::count_if(p.cells.begin(),p.cells.end(),[](int piece) {
+        return piece==1 || piece==2 || piece==6 || piece==7 || piece==8 || piece==9 || piece==13 || piece==14;
+    });
+    require(attackers==p.attackingPieces,label+" incremental attacking material");
+    const int expected=p.evaluate(),actual=attacks.evaluate(p);
+    if(actual!=expected) throw std::runtime_error(label+" hash "+std::to_string(p.hash)+
+        " incremental score "+std::to_string(actual)+" expected "+std::to_string(expected));
+    const auto full=p.evalSample(),incremental=attacks.evalSample(p);
+    require(full.base==expected && incremental.base==expected && full.features==incremental.features,
+            label+" incremental model features");
+}
+
+void checkAttackLine(const char* board,const std::vector<Move>& line) {
+    auto p=Position::parse(board,0);
+    AttackState attacks(p);
+    AttackState deferred(p);
+    std::vector<int> captured(line.size());
+    for(std::size_t i=0;i<line.size();++i) {
+        auto moves=p.legal();
+        require(std::find(moves.begin(),moves.end(),line[i])!=moves.end(),"attack line legality");
+        captured[i]=p.make(line[i]);
+        attacks.markChanged(line[i]);
+        deferred.markChanged(line[i]);
+        requireAttackScore(p,attacks,"attack line");
+    }
+    // Interior nodes need not be evaluated during search.
+    requireAttackScore(p,deferred,"deferred attack line");
+    for(std::size_t i=line.size();i>0;--i) {
+        p.undo(line[i-1],captured[i-1]);
+        attacks.markChanged(line[i-1]);
+        deferred.markChanged(line[i-1]);
+        requireAttackScore(p,attacks,"attack line undo");
+    }
+    requireAttackScore(p,deferred,"deferred attack line undo");
+}
+void checkLastAttacker() {
+    // Game 27, before Red's 191st half-move: taking the last pawn draws.
+    auto position=Position::parse("000b00000/00000c000/000ba0000/000000000/000000000/000000000/000000000/300000000/000000000/000e50000",0);
+    const Move takePawn{85,84};
+    Options options;
+    options.depth=6;
+    for(int threads:{1,2}) {
+        options.threads=threads;
+        auto result=search(position,options);
+        require(result.best==takePawn && result.score==0,"game 27 can save the draw");
+    }
+    for(Move m:position.legal()) if(!(m==takePawn)) options.banned.push_back(m);
+    options.depth=32;
+    auto forced=search(position,options);
+    require(forced.best==takePawn && forced.score==0 && forced.depth==1 && forced.nodes==1,
+            "immediate material draw needs only one child");
+    std::atomic<bool> cancelled{true};
+    options.cancel=&cancelled;
+    require(search(position,options).score==0,"interrupted last-pawn capture still draws");
+
+    int pawn=position.make(takePawn);
+    options={};
+    const auto drawn=search(position,options);
+    require(position.attackingPieces==0 && drawn.best.from<0 && drawn.score==0 && !drawn.nodes,
+            "no attacking material at root");
+    auto legal=position.legal();
+    require(!legal.empty(),"game 27 still has legal moves on the board");
+    options.banned=legal;
+    require(search(position,options).score==-998999,"no playable move takes priority over material draw");
+    bool rejected=false;
+    try { replay(position,{legal.front()}); } catch(const std::invalid_argument&) { rejected=true; }
+    require(rejected,"history must end at last-attacker capture");
+    position.undo(takePawn,pawn);
+    require(position.attackingPieces==1,"undo restores last pawn on back rank");
+
+    // One ply earlier the last capture is only visible inside quiescence.
+    auto previous=Position::parse("000b00000/00000c000/000ba0000/000000000/000000000/000000000/000000000/300000000/000e00000/000250000",1);
+    options={};
+    options.depth=1;
+    const Move takeHorse{75,84};
+    for(Move m:previous.legal()) if(!(m==takeHorse)) options.banned.push_back(m);
+    auto horizon=search(previous,options);
+    require(horizon.best==takeHorse && horizon.score==0,"game 27 material draw inside quiescence");
+}
+void checkNonCaptureClock() {
+    const auto board="00000cd00/002000000/000000000/000200000/000000000/000000000/000000000/300030000/00e04e000/000450000";
+    auto position=Position::parse(board,0);
+    const auto legal=position.legal();
+    require(legal.size()==20,"game 33 legal root moves");
+    Options options;
+    options.quietPlies=nonCaptureLimit-1;
+    options.depth=12;
+    for(Move selected:legal) {
+        options.banned=legal;
+        options.banned.erase(std::find(options.banned.begin(),options.banned.end(),selected));
+        const auto result=search(position,options);
+        require(result.best==selected && result.score==0 && result.depth==1,
+                "game 33 immediate 60-ply draw after "+selected.code());
+    }
+    options.banned.clear();
+    std::atomic<bool> cancelled{true};
+    options.cancel=&cancelled;
+    auto immediate=search(position,options);
+    require(immediate.best.from>=0 && immediate.score==0,"interrupted clock-boundary fallback");
+    options.cancel=nullptr;
+    options.quietPlies=nonCaptureLimit;
+    auto drawn=search(position,options);
+    require(drawn.best.from<0 && drawn.score==0,"already drawn root");
+    // A quiet child at clock 59 must actually play a move, even at depth zero.
+    auto previous=Position::parse("0000c0d00/002000000/000000000/000200000/000000000/000000000/000000000/300030000/00e04e000/000450000",1);
+    options.quietPlies=nonCaptureLimit-2;
+    options.depth=1;
+    for(Move m:previous.legal()) if(m.code()!="4050") options.banned.push_back(m);
+    require(search(previous,options).score==0,"game 33 quiet horizon must respect draw clock");
+
+    auto capture=Position::parse("0000c0000/000000000/000000000/000000000/800000000/000000000/700000000/000000000/600000000/000500000",0);
+    options.banned.clear();
+    options.quietPlies=nonCaptureLimit-1;
+    for(int threads:{1,4}) {
+        options.threads=threads;
+        const auto result=search(capture,options);
+        require(result.best.code()=="0804" && result.score>0,"a capture can avoid a clock draw");
+    }
+    const auto reset=replay(capture,{{72,36}},options);
+    require(reset.quietPlies==0,"history capture resets clock");
+    require(replay(capture,{capture.legal().front()},reset).quietPlies==1,"history updates clock after reset");
+    auto mate=Position::parse("0000c0000/100000000/010000000/000000000/000000000/000000000/000000000/000000000/000000000/000500000",0);
+    const auto win=search(mate,options);
+    require(win.score==998998,"winning quiet move on 60th ply precedes draw");
+    auto terminal=replay(mate,{win.best},options);
+    require(terminal.quietPlies==nonCaptureLimit && search(mate,terminal).score==-998999,
+            "no playable move takes precedence at root");
+}
+
 int main(int argc,char** argv) {
     try {
         require(argc==2,"need fixtures");
@@ -27,19 +169,29 @@ int main(int argc,char** argv) {
             std::string m;
             while(row>>m) expected.push_back(m);
             auto original=p;
+            AttackState attacks(p);
+            requireAttackScore(p,attacks,id);
             require(p.hasLegalMove()==!expected.empty(),id+" hasLegalMove");
             require(original.hash==p.hash && original.base==p.base && original.cells==p.cells &&
                     original.king==p.king && original.turn==p.turn,id+" early exit undo");
             for(auto move:p.legal()) {
                 actual.push_back(move.code());
                 int cap=p.make(move);
+                attacks.markChanged(move);
+                requireAttackScore(p,attacks,id);
                 auto child=p;
                 for(auto reply:p.legal()) {
                     int taken=p.make(reply);
+                    attacks.markChanged(reply);
+                    requireAttackScore(p,attacks,id);
                     p.undo(reply,taken);
+                    attacks.markChanged(reply);
+                    requireAttackScore(p,attacks,id);
                     require(child.hash==p.hash && child.base==p.base && child.cells==p.cells && child.king==p.king && child.turn==p.turn,id+" reply undo");
                 }
                 p.undo(move,cap);
+                attacks.markChanged(move);
+                requireAttackScore(p,attacks,id);
                 require(original.hash==p.hash && original.base==p.base && original.cells==p.cells && original.king==p.king && original.turn==p.turn,id+" undo");
             }
             std::sort(actual.begin(),actual.end()); std::sort(expected.begin(),expected.end());
@@ -47,9 +199,66 @@ int main(int argc,char** argv) {
             ++rows;
         }
         require(rows>=24,"missing fixtures");
+        checkLastAttacker();
+        {
+            // Both colours, rook captures, moves across other occupied squares
+            // and successors that are reached through different move orders.
+            for(int turn:{0,1}) {
+                auto rooks=Position::parse("0000c0000/000000000/000000000/800000000/000000000/100000000/000000000/000000000/000000000/000500000",turn);
+                int captures=0;
+                checkEndgameKeys(rooks,endgame_key::pack(rooks),4,captures);
+                require(captures>0,"test must exercise endgame captures");
+            }
+        }
+        checkNonCaptureClock();
+        // Removing a cannon screen also uncovers a horse leg. The rook takes
+        // the cannon and the horse recaptures; later both kings move.
+        checkAttackLine("000c00000/000000000/00a000000/000000000/000000000/607008000/002000000/000000000/000000000/000050000",
+                        {{47,38},{50,45},{56,45},{20,0},{85,76},{0,20},{38,29},{20,36},{45,64},{3,12}});
+        // The two cannons cover the same palace exit through different screens.
+        // Moving the vertical cannon away leaves the horizontal one in control.
+        checkAttackLine("000060000/0000c0000/607000000/000000000/000000000/000000000/000000000/000000000/000000000/000500000",{{4,5}});
+        // The pawn steps away from the black horse, leaving only a rook attacking it.
+        checkAttackLine("000c00000/000000000/000000000/000790000/000000000/000000000/000010000/000000000/000000000/000050000",{{30,21}});
         auto p=Position::parse(initial,0);
         require(perft(p,3)==79666,"start perft 3");
         require(perft(p,4)==3290240,"start perft 4");
+        {
+            // The capturing rook vacates the sole intervening square.
+            // This opens a rook's line, but removes a cannon's screen.
+            const Move capture{38,40};
+            auto rook=Position::parse("000c00000/000000000/000000000/000000000/8010e0000/000000000/000000000/000000000/000000000/000005000",0);
+            auto cannon=Position::parse("000c00000/000000000/000000000/000000000/d010e0000/000000000/000000000/000000000/000000000/000005000",0);
+            require(rook.captureTargetDefended(capture),"uncovered rook recapture");
+            require(!cannon.captureTargetDefended(capture),"capture removes cannon screen");
+            auto horse=Position::parse("000c00000/000000000/000000000/000000000/000000000/000000000/000000000/00000e000/000940000/000005000",0);
+            require(horse.captureTargetDefended({76,68}),"capture unblocks defender's horse leg");
+        }
+        {
+            auto horseNet=Position::parse("00abc8000/0000b0000/a000d0000/e02000000/00e00000e/000060010/7000e0000/000000000/000040000/000054300",0);
+            Options o;
+            o.depth=6;
+            o.milliseconds=60000;
+            QStats stats;
+            o.stats=&stats;
+            auto r=search(horseNet,o);
+            require(r.best.code()=="2311" && r.score==998999-5,"quiet horse move must retain the five-ply mate");
+            require(stats.mateDistanceCutoffs>0 && stats.firstMoveCutoffs>0 &&
+                    stats.firstMoveCutoffs<=stats.betaCutoffs && stats.sortedLists<stats.multiMoveLists,
+                    "mate bounds and first-move cutoffs exercised at depth six");
+        }
+        // Legality can depend on a new cannon screen at the destination
+        // or an uncovered horse leg at the source.
+        auto cannotExposeKing=[](const char* board,Move move) {
+            auto position=Position::parse(board,0);
+            require(!position.check(0),"expected safe starting position");
+            auto moves=position.legal();
+            require(std::find(moves.begin(),moves.end(),move)==moves.end(),"unsafe move "+move.code());
+            position.make(move);
+            require(position.check(0),"expected check after "+move.code());
+        };
+        cannotExposeKing("000c00000/000000000/000000000/000000000/000000000/000000000/000000000/001000000/000000000/d00050000",{65,83});
+        cannotExposeKing("000c00000/000000000/000000000/000000000/000000000/000000000/000000000/000000000/009100000/000050000",{75,57});
         auto cycle=[](const std::string& board,std::vector<Move> sequence,bool banned) {
             auto start=Position::parse(board,0);
             auto line=sequence;
@@ -90,6 +299,18 @@ int main(int argc,char** argv) {
             horse.make(answer->move);
             auto reply=solver.solve(horse,suffix,{},5000,&cancel);
             require(reply && reply->cached && reply->distance==33,"mobile graph reuse");
+        }
+        {
+            auto position=Position::parse("000c00000/000000000/100000000/000000000/000000000/000000000/000000000/000000000/000000000/000050000",0);
+            Options options;
+            options.depth=1;
+            // The first rook move sets a bound. The second wins by stalemate at the quiet horizon.
+            for(Move m:position.legal())
+                if(m.code()!="0222" && m.code()!="0201") options.banned.push_back(m);
+            auto r=search(position,options);
+            require(r.best.code()=="0201" && r.score==998998,"stand pat cannot hide stalemate");
+            position.make(r.best);
+            require(!position.check(position.turn) && !position.hasLegalMove(),"expected stalemate");
         }
         auto puzzle=Position::parse("0000c0000/100000000/010000000/000000000/000000000/000000000/000000000/000000000/000000000/000500000",0);
         for(int threads:{1,4}) {

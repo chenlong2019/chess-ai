@@ -2,7 +2,8 @@ import { execFile, spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { drawReason } from '../src/xiangqi/engine/draw.js';
+import { drawReason, reversibleHistory } from '../src/xiangqi/engine/draw.js';
+import { ruleHistoryArgs } from './cpp-rule-history.mjs';
 import { advance, input, replay } from './strength-replay.mjs';
 import { moveKey } from '../src/xiangqi/engine/repetition.js';
 
@@ -52,6 +53,7 @@ async function match(ms, depth, color) {
       let code;
       if (turn===color) {
         const flags = state.history.slice(-128).flatMap(h=>['--history',h.toString(16)]);
+        flags.push(...ruleHistoryArgs(reversibleHistory(game.board,turn,game.history)));
         for (const k of banned) {
           const from=Math.floor(k/90), to=k%90;
           flags.push('--ban',''+from%9+Math.floor(from/9)+to%9+Math.floor(to/9));

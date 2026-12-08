@@ -2,6 +2,12 @@
 
 项目内的 C++17 源码位于 `src/`。桌面服务和 iOS 原生模块共享走法、局势评估、搜索、禁着和残局图实现。桌面程序入口位于 `cli/`，iOS 的 CocoaPods 构建只编译核心及 `ios/` 桥接源码。
 
+## 局面和走法
+
+C++ 主局面为每方和每种有色棋子维护 90 位位棋盘，以两个 64 位整数表示。行、列占用掩码供车炮查表使用。另有每格一个字节的索引，用于直接查询落点棋种。落子和撤销同时更新这些表示。吃子时，落点上的棋子换了归属，该格仍计为已占用。
+
+生成合法着法时，按格序枚举行棋方位棋盘里的棋子。车、炮从行列占用查出直达格及隔一子的格子，马、象按马腿和象眼筛选。普通走法、只吃子和是否至少有一着共用这一路径。需要验证将帅安全时，生成器只读当前局面，计算走后的占用。可用 `ctest --test-dir modules/xiangqi-engine/build/release -R bitboard-parity --output-on-failure` 对照独立的数组规则实现，检查着法顺序及走子、撤销后的状态。
+
 ## 桌面及网页
 
 安装 CMake、支持 C++17 的编译器后，在应用根目录运行：
@@ -13,6 +19,25 @@ npm run engine:serve
 ```
 
 四子残局协议测试还需要 Python 3。网页使用 8787 服务。环境变量 `CHESS_CPP_EXE` 可以覆盖默认可执行文件。
+
+单线程命令 `chess-cpp search start red 6 60000 1 --profile` 可用来检查排序收益。`first_move_cutoffs / beta_cutoffs` 是主搜索中由第一步可走着法触发的 beta 截断占比。`multi_move_lists` 统计根节点以下有多个候选的列表，包含静态搜索，其中执行完整排序的次数记为 `sorted_lists`。`mate_distance_cutoffs` 单独记录因杀棋距离超出当前搜索窗口而截断的次数。
+
+`legal_move_queries` 是搜索查询“行棋方是否还有合法着”的总次数，`legal_move_cache_hits` 是直接复用盘面结果的次数。可能涉及长将或长捉时，引擎按本分支的历史重新判断，这些查询计入 `legal_move_history_checks`。
+
+## NNUE 实验评估
+
+`models/xiangqi-v1.nnue` 是用本项目自对弈局面和 Fairy-Stockfish 14 LB 评分蒸馏出的候选模型。普通搜索默认使用手工评估。在仓库根目录的 PowerShell 中可以对同一局面比较两种评估。
+
+```powershell
+$engine = ".\modules\xiangqi-engine\build\release\chess-cpp.exe"
+$model = ".\modules\xiangqi-engine\models\xiangqi-v1.nnue"
+& $engine search start red 32 5000 1
+& $engine search start red 32 5000 1 --nnue $model
+```
+
+网页 C++ 服务在启动时读取 `CHESS_CPP_NNUE` 模型路径，`GET /health` 的 `evaluator` 返回 `nnue`、`classical` 或 `texel`。需要在另一端口同时运行实验服务时，可设置 `CHESS_CPP_PORT`，网页通过 `EXPO_PUBLIC_CHESS_CPP_URL` 选择该地址。iOS 实验构建在安装 Pods 时设置 `XQ_EXPERIMENTAL_NNUE=1` 即会将候选模型打包进应用，首次普通搜索时加载，后续请求共用。四子残局图和重复裁决沿用原来的入口。
+
+特征编码、重训方法和评测口径见 [NNUE 第一版实验](../../docs/xiangqi-nnue.md)。
 
 ## iOS
 

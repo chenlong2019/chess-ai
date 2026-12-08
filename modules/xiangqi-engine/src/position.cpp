@@ -1,4 +1,5 @@
 #include "xiangqi.hpp"
+#include "attack_geometry.hpp"
 #include "square_values.hpp"
 #include <algorithm>
 #include <cstdlib>
@@ -12,6 +13,34 @@ constexpr int directions[][2]={{1,0},{-1,0},{0,1},{0,-1}};
 constexpr int diagonals[][2]={{1,1},{-1,1},{1,-1},{-1,-1}};
 constexpr int horses[][2]={{-2,-1},{-2,1},{2,-1},{2,1},{-1,-2},{1,-2},{-1,2},{1,2}};
 int signedValue(int p,int s) { return (side(p)?-1:1)*squareValue[p][s]; }
+
+constexpr auto squareBits=[] {
+    std::array<Bitboard,90> bits{};
+    for(int s=0;s<90;++s) (s<64?bits[s].lo:bits[s].hi)=std::uint64_t{1}<<(s%64);
+    return bits;
+}();
+
+void toggleOccupiedSquare(Position& pos,int square) {
+    const int x=square%9,y=square/9;
+    pos.ranks[y]^=1u<<x;
+    pos.files[x]^=1u<<y;
+}
+
+// The same XOR delta makes and unmakes a move. A capture changes ownership of
+// the target square, but leaves that square occupied in its rank and file.
+void toggleMoveBits(Position& pos,Move move,int moving,int captured) {
+    const Bitboard destination=squareBits[move.to];
+    const Bitboard displacement=squareBits[move.from]|destination;
+    pos.pieces[moving]^=displacement;
+    pos.own[side(moving)]^=displacement;
+    toggleOccupiedSquare(pos,move.from);
+    if(captured) {
+        pos.pieces[captured]^=destination;
+        pos.own[side(captured)]^=destination;
+    } else {
+        toggleOccupiedSquare(pos,move.to);
+    }
+}
 }
 Geometry::Geometry() {
     std::uint64_t seed=0x72b51a09;
@@ -62,8 +91,13 @@ Position Position::parse(const std::string& board,int color) {
         char ch=board[i];
         int p= ch>='0'&&ch<='9'?ch-'0':ch>='a'&&ch<='e'?10+ch-'a':-1;
         if(p<0) throw std::invalid_argument("invalid piece");
+        if(!p) continue;
         pos.cells[s]=p;
-        if(p) pos.hash^=geometry().keys[s][p];
+        pos.attackingPieces+=attackingPiece(p);
+        pos.hash^=geometry().keys[s][p];
+        pos.pieces[p]|=squareBits[s];
+        pos.own[side(p)]|=squareBits[s];
+        toggleOccupiedSquare(pos,s);
         if(kind(p)==5) {
             if(pos.king[side(p)]>=0 || !palace(s%9,s/9,side(p))) throw std::invalid_argument("invalid king");
             pos.king[side(p)]=s;
@@ -75,9 +109,13 @@ Position Position::parse(const std::string& board,int color) {
 }
 int Position::make(Move m) {
     int p=cells[m.from], cap=cells[m.to];
+    toggleMoveBits(*this,m,p,cap);
     const auto& g=geometry();
     hash^=g.keys[m.from][p]^g.keys[m.to][p]^g.turnKey;
-    if(cap) hash^=g.keys[m.to][cap];
+    if(cap) {
+        hash^=g.keys[m.to][cap];
+        attackingPieces-=attackingPiece(cap);
+    }
     base+=signedValue(p,m.to)-signedValue(p,m.from)-signedValue(cap,m.to);
     cells[m.from]=0; cells[m.to]=p;
     if(kind(p)==5) king[turn]=m.to;
@@ -86,79 +124,151 @@ int Position::make(Move m) {
 }
 void Position::undo(Move m,int cap) {
     int p=cells[m.to];
+    toggleMoveBits(*this,m,p,cap);
     turn^=1;
     const auto& g=geometry();
     hash^=g.keys[m.from][p]^g.keys[m.to][p]^g.turnKey;
-    if(cap) hash^=g.keys[m.to][cap];
+    if(cap) {
+        hash^=g.keys[m.to][cap];
+        attackingPieces+=attackingPiece(cap);
+    }
     base-=signedValue(p,m.to)-signedValue(p,m.from)-signedValue(cap,m.to);
     cells[m.from]=p; cells[m.to]=cap;
     if(kind(p)==5) king[turn]=m.from;
 }
-bool Position::check(int color) const {
-    const int s=king[color], enemy=color^1;
-    const auto& g=geometry();
-    for(int d=0;d<4;++d) {
-        bool screen=false;
-        for(int to:g.rays[s][d]) {
-            int p=cells[to];
-            if(!p) continue;
-            if(side(p)==enemy) {
-                if(screen && kind(p)==6) return true;
-                if(!screen && (kind(p)==1 || (d>=2 && kind(p)==5))) return true;
-            }
-            if(screen) break;
-            screen=true;
-        }
-    }
-    // The reverse horse step has a different leg from the forward step.
-    for(auto st:g.steps[2][s]) if(cells[st.to]==2+enemy*7) {
-        int dx=s%9-st.to%9,dy=s/9-st.to/9;
-        if(!cells[st.to+9*(dy/2)+dx/2]) return true;
-    }
-    int x=s%9,y=s/9,py=y+(enemy?-1:1),pawn=7+7*enemy;
-    if(inside(x,py) && cells[9*py+x]==pawn) return true;
-    return (enemy?y>=5:y<=4) && ((x && cells[s-1]==pawn)||(x<8 && cells[s+1]==pawn));
-}
 namespace {
-// The visitor runs only after undo, including when it stops enumeration early.
-template<class Visitor>
-bool visitLegal(Position& pos,bool capturesOnly,Visitor visit) {
-    const auto& cells=pos.cells;
-    const int turn=pos.turn;
-    const auto& g=geometry();
-    for(int s=0;s<90;++s) {
-        int p=cells[s];
-        if(!p || side(p)!=turn) continue;
-        auto add=[&](int to) {
-            int dest=cells[to];
-            if(dest?(side(dest)==turn||kind(dest)==5):capturesOnly) return false;
-            Move m{s,to};
-            int cap=pos.make(m);
-            bool safe=!pos.check(turn);
-            pos.undo(m,cap);
-            return safe && visit(m);
-        };
-        if(kind(p)==1 || kind(p)==6) for(const auto& ray:g.rays[s]) {
-            bool screen=false;
-            for(int to:ray) {
-                if(!cells[to]) { if(!screen && !capturesOnly && add(to)) return true; continue; }
-                if(kind(p)==1 || screen) { if(add(to)) return true; break; }
-                screen=true;
-            }
+template<bool kingTarget,bool afterMove>
+bool squareAttacked(const Position& pos,int s,int enemy,Move m={}) {
+    const int x=s%9,y=s/9,offset=7*enemy;
+    unsigned rank=pos.ranks[y], file=pos.files[x];
+    if constexpr(afterMove) {
+        if(m.from/9==y) rank&=~(1u<<(m.from%9));
+        if(m.from%9==x) file&=~(1u<<(m.from/9));
+        if(m.to/9==y) rank|=1u<<(m.to%9);
+        if(m.to%9==x) file|=1u<<(m.to/9);
+    }
+    const auto reach=attack::lineReach(s,rank,file);
+    if constexpr(kingTarget) {
+        const int other=pos.king[enemy];
+        if(other%9==x && reach.direct.has(other)) return true;
+    }
+    auto attackers=(reach.direct & pos.pieces[offset+1]) | (reach.beyond & pos.pieces[offset+6])
+                  | (attack::pawnSources(s,enemy) & pos.pieces[offset+7]);
+    if constexpr(afterMove) attackers.reset(m.to);
+    if(attackers.any()) return true;
+
+    auto occupied=[&](int square) {
+        if constexpr(afterMove) {
+            if(square==m.to) return true;
+            if(square==m.from) return false;
         }
-        for(auto st:g.steps[p][s]) if((st.block<0 || !cells[st.block]) && add(st.to)) return true;
+        return pos.cells[square]!=0;
+    };
+    auto horses=attack::horseSources(s) & pos.pieces[offset+2];
+    if constexpr(afterMove) horses.reset(m.to);
+    while(horses.any()) {
+        const int h=horses.pop();
+        const int leg=h+9*((y-h/9)/2)+(x-h%9)/2;
+        if(!occupied(leg)) return true;
+    }
+    if constexpr(!kingTarget) {
+        // Advisors, elephants and the general use reversible steps within
+        // their own half or palace. Only the elephant eye can be obstructed.
+        for(int k:{3,4,5}) {
+            if(k==3 ? (enemy?y>4:y<5) : !palace(x,y,enemy)) continue;
+            const int defender=k+offset;
+            for(auto step:geometry().steps[defender][s])
+                if(pos.cells[step.to]==defender && (step.block<0 || !occupied(step.block))) return true;
+        }
     }
     return false;
 }
 }
-bool Position::hasLegalMove() {
-    return visitLegal(*this,false,[](Move){return true;});
+bool Position::check(int color) const {
+    return squareAttacked<true,false>(*this,king[color],1-color);
 }
-void Position::legal(std::vector<Move>& out,bool capturesOnly) {
+bool Position::captureTargetDefended(Move m) const {
+    return squareAttacked<false,true>(*this,m.to,1-turn,m);
+}
+namespace {
+// Enumerate the ascending ray followed by the descending ray, each nearest
+// square first. This is also the historical tie-break for equal search scores.
+struct BitIndices {
+    std::uint8_t lowest[1024]{}, highest[1024]{};
+    constexpr BitIndices() {
+        for(unsigned i=1;i<1024;++i) {
+            lowest[i]=i&1u?0:lowest[i>>1]+1;
+            highest[i]=i>1?highest[i>>1]+1:0;
+        }
+    }
+};
+constexpr BitIndices bitIndices;
+
+template<class Visitor>
+bool visitLine(unsigned targets,int index,int base,int step,Visitor&& visit) {
+    const unsigned lowerMask=(1u<<index)-1;
+    for(unsigned upper=targets & ~lowerMask;upper;upper&=upper-1)
+        if(visit(base+step*bitIndices.lowest[upper])) return true;
+    for(unsigned lower=targets & lowerMask;lower;) {
+        const int bit=bitIndices.highest[lower];
+        if(visit(base+step*bit)) return true;
+        lower^=1u<<bit;
+    }
+    return false;
+}
+
+template<class Visitor>
+bool visitLegal(const Position& pos,bool capturesOnly,bool inCheck,Visitor visit) {
+    const int turn=pos.turn;
+    const int king=pos.king[turn], kx=king%9, ky=king/9;
+    const auto& g=geometry();
+    auto targets=capturesOnly ? pos.own[1-turn] : ~pos.own[turn];
+    targets.reset(pos.king[1-turn]);
+    auto sources=pos.own[turn];
+    while(sources.any()) {
+        const int s=sources.pop(), p=pos.cells[s], k=kind(p);
+        // Emptying a square can expose a rook, cannon, flying general or horse leg.
+        const int dx=std::abs(s%9-kx), dy=std::abs(s/9-ky);
+        const bool sensitive=inCheck || !dx || !dy || (dx==1 && dy==1);
+        auto add=[&](int to) {
+            Move m{s,to};
+            // A capture leaves its target occupied. A quiet move onto a king
+            // ray could instead supply a new cannon screen.
+            if(!sensitive && (pos.cells[to] || (to%9!=kx && to/9!=ky))) return visit(m);
+            return !squareAttacked<true,true>(pos,s==king?to:king,1-turn,m) && visit(m);
+        };
+        if(k==1 || k==6) {
+            const int x=s%9,y=s/9;
+            const unsigned rank=pos.ranks[y],file=pos.files[x];
+            const auto reach=attack::linePatterns(s,rank,file);
+            auto lineTargets=[&](attack::LinePattern line,unsigned occupied) {
+                return ((k==6?line.beyond:line.direct)&occupied) |
+                       (capturesOnly?0u:line.direct & ~occupied);
+            };
+            auto trySquare=[&](int to) { return targets.has(to) && add(to); };
+            if(visitLine(lineTargets(reach.rank,rank),x,9*y,1,trySquare) ||
+               visitLine(lineTargets(reach.file,file),y,x,9,trySquare)) return true;
+        } else {
+            const auto steps=attack::stepAttacks(pos,s) & targets;
+            if(steps.any()) for(auto st:g.steps[p][s])
+                if(steps.has(st.to) && add(st.to)) return true;
+        }
+    }
+    return false;
+}
+}
+bool Position::hasLegalMove() const {
+    // Only one witness is needed, so directly verify candidates.
+    return visitLegal(*this,false,true,[](Move){return true;});
+}
+void Position::legal(std::vector<Move>& out,bool capturesOnly) const {
+    legal(out,capturesOnly,check(turn));
+}
+void Position::legal(std::vector<Move>& out,bool capturesOnly,bool inCheck) const {
     out.clear();
-    visitLegal(*this,capturesOnly,[&](Move m){out.push_back(m); return false;});
+    visitLegal(*this,capturesOnly,inCheck,[&](Move m){out.push_back(m); return false;});
 }
-std::vector<Move> Position::legal(bool capturesOnly) {
+std::vector<Move> Position::legal(bool capturesOnly) const {
     std::vector<Move> out;
     out.reserve(48);
     legal(out,capturesOnly);

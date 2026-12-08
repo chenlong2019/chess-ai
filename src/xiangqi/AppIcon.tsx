@@ -1,4 +1,5 @@
 import Svg, { Path } from 'react-native-svg';
+import { Platform } from 'react-native';
 
 const paths = {
   home: 'M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z',
@@ -21,7 +22,7 @@ const paths = {
 };
 
 export function AppIcon({name, size = 22, color}: {name: keyof typeof paths; size?: number; color: string}) {
-  return <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessible={false} aria-hidden>
+  return <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessible={Platform.OS === 'web' ? undefined : false} aria-hidden>
     <Path d={paths[name]} stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"/>
   </Svg>;
 }

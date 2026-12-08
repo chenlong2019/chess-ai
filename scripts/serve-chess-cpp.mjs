@@ -1,15 +1,28 @@
 import { graphQuery } from './endgame-worker.mjs';
-import { dirname, join } from 'node:path';
+import { ruleHistoryArgs } from './cpp-rule-history.mjs';
+import { dirname, join, resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { access, mkdir } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 const exe = process.env.CHESS_CPP_EXE ?? fileURLToPath(new URL(
   '../modules/xiangqi-engine/build/release/chess-cpp' + (process.platform === 'win32' ? '.exe' : ''), import.meta.url));
 await access(exe);
+const weights = process.env.CHESS_CPP_WEIGHTS ? resolve(process.env.CHESS_CPP_WEIGHTS) : null;
+const nnue = process.env.CHESS_CPP_NNUE ? resolve(process.env.CHESS_CPP_NNUE) : null;
+if (weights && nnue) throw Error('è¯·åªé€‰æ‹©ä¸€ç§è¯„ä¼°æ¨¡å‹ï¼šCHESS_CPP_NNUE æˆ– CHESS_CPP_WEIGHTS');
+const modelArgs = nnue ? ['--nnue', nnue] : weights ? ['--weights', weights] : [];
+if (modelArgs.length) {
+  try {
+    await promisify(execFile)(exe, ['eval', 'start', 'red', ...modelArgs], {windowsHide:true, timeout:5000});
+  } catch (error) {
+    throw new Error(modelArgs[0] + ': ' + (error.stderr?.trim() || error.message));
+  }
+}
 const host = process.env.CHESS_CPP_HOST ?? '0.0.0.0';
 const port = Number(process.env.CHESS_CPP_PORT ?? 8787);
 let active = 0;
@@ -29,16 +42,18 @@ function log(message) {
   if (!logfile.destroyed) logfile.write(line + '\n');
 }
 
-function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], history = [] }) {
+function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], history = [], reversible, quietPlies }) {
   if (!Array.isArray(board) || board.length !== 10 || !board.every(row =>
-    Array.isArray(row) && row.length === 9 && row.every(p => Number.isInteger(p) && p >= 0 && p <= 14))) throw Error('ÆåÅÌ±ØĞëÊÇ 10¡Á9 µÄÆå×Ó±àÂëÊı×é');
-  if (!['red', 'black'].includes(turn)) throw Error('turn ±ØĞëÊÇ red »ò black');
+    Array.isArray(row) && row.length === 9 && row.every(p => Number.isInteger(p) && p >= 0 && p <= 14))) throw Error('æ£‹ç›˜å¿…é¡»æ˜¯ 10Ã—9 çš„æ£‹å­ç¼–ç æ•°ç»„');
+  if (!['red', 'black'].includes(turn)) throw Error('turn å¿…é¡»æ˜¯ red æˆ– black');
   if (!Number.isInteger(timeMs) || timeMs < 50 || timeMs > 60000 ||
-      (threads !== 'auto' && (!Number.isInteger(threads) || threads < 1 || threads > 32))) throw Error('ÓÃÊ±·¶Î§Îª 50¨C60000 ms£¬Ïß³ÌÊıÎª auto »ò 1¨C32');
+      (threads !== 'auto' && (!Number.isInteger(threads) || threads < 1 || threads > 32))) throw Error('ç”¨æ—¶èŒƒå›´ä¸º 50â€“60000 msï¼Œçº¿ç¨‹æ•°ä¸º auto æˆ– 1â€“32');
   if (!Array.isArray(banned) || banned.length > 400 || !banned.every(m => Number.isInteger(m) && m >= 0 && m < 8100) ||
-      !Array.isArray(history) || history.length > 128 || !history.every(h => typeof h === 'string' && /^[0-9a-f]{1,16}$/i.test(h))) throw Error('½û×Å»òÀúÊ·¹şÏ£ÎŞĞ§');
+      !Array.isArray(history) || history.length > 128 || !history.every(h => typeof h === 'string' && /^[0-9a-f]{1,16}$/i.test(h))) throw Error('ç¦ç€æˆ–å†å²å“ˆå¸Œæ— æ•ˆ');
   const workers = Math.min(threads === 'auto' ? autoThreads : threads, pool - allocated);
   const args = ['search', board.map(row => row.map(p => p.toString(16)).join('')).join('/'), turn, '32', String(timeMs), String(workers)];
+  args.push(...ruleHistoryArgs(reversible, quietPlies));
+  args.push(...modelArgs);
   for (const key of banned) {
     const from = Math.floor(key/90), to = key%90;
     args.push('--ban', [from%9, Math.floor(from/9), to%9, Math.floor(to/9)].join(''));
@@ -55,40 +70,36 @@ createServer(async (req, res) => {
     if (req.headers.origin) {
       const origin = new URL(req.headers.origin);
       if (!['http:', 'https:'].includes(origin.protocol) || origin.hostname !== new URL('http://' + req.headers.host).hostname)
-        return reply(403, {error:'ÇëÍ¨¹ıÏàÍ¬Ö÷»úÃû·ÃÎÊÒ³ÃæºÍ·şÎñ'});
+        return reply(403, {error:'è¯·é€šè¿‡ç›¸åŒä¸»æœºåè®¿é—®é¡µé¢å’ŒæœåŠ¡'});
       res.setHeader('Access-Control-Allow-Origin', origin.origin);
       res.setHeader('Vary','Origin');
     }
-    if (req.url === '/health' && req.method === 'GET') return reply(200, {engine:'chess-cpp', logical, autoThreads, pool, allocated, active});
-    if (req.url !== '/api/search') return reply(404, {error:'½Ó¿Ú²»´æÔÚ'});
+    if (req.url === '/health' && req.method === 'GET') return reply(200, {engine:'chess-cpp', evaluator:nnue?'nnue':weights?'texel':'classical', rulesVersion:2, logical, autoThreads, pool, allocated, active});
+    if (req.url !== '/api/search') return reply(404, {error:'æ¥å£ä¸å­˜åœ¨'});
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Methods','POST, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers','Content-Type');
       return res.writeHead(204).end();
     }
-    if (req.method !== 'POST') return reply(405, {error:'ĞèÒª POST'});
-    if (req.headers['content-type']?.split(';')[0] !== 'application/json') return reply(415,{error:'ĞèÒª application/json'});
+    if (req.method !== 'POST') return reply(405, {error:'éœ€è¦ POST'});
+    if (req.headers['content-type']?.split(';')[0] !== 'application/json') return reply(415,{error:'éœ€è¦ application/json'});
     let size = 0;
     const chunks = [];
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > 32768) return reply(413, {error:'ÇëÇó¹ı´ó'});
+      if (size > 32768) return reply(413, {error:'è¯·æ±‚è¿‡å¤§'});
       chunks.push(chunk);
     }
     const input=JSON.parse(Buffer.concat(chunks).toString());
     const args=argsFor(input);
-    if (active >= 2 || allocated >= pool) return reply(429, {error:'ÒıÇæÕıÃ¦£¬ÇëÉÔºóÖØÊÔ'});
+    if (active >= 2 || allocated >= pool) return reply(429, {error:'å¼•æ“æ­£å¿™ï¼Œè¯·ç¨åé‡è¯•'});
     const workers = Number(args[5]), id = ++sequence;
     log(`#${id} start turn=${args[2]} budgetMs=${args[4]} allocatedThreads=${workers}`);
     const suffix=input.reversible;
     const small=input.board.flat().filter(Boolean).length<=4;
     // Legacy hash-only history cannot reconstruct check/chase responsibility.
-    if(small && (suffix || !input.history?.length)) {
+    if(small && (suffix || (!input.history?.length && !input.quietPlies))) {
       const {origin=args[1],first=input.turn,moves=[]}=suffix ?? {};
-      if(typeof origin!=='string' || !/^[0-9a-e]{9}(\/[0-9a-e]{9}){9}$/.test(origin) ||
-          !['red','black'].includes(first) || !Array.isArray(moves) || moves.length>60 ||
-          !moves.every(m=>typeof m==='string' && /^[0-8][0-9][0-8][0-9]$/.test(m)))
-        return reply(400,{error:'ÎŞĞ§µÄ²Ğ¾ÖÀúÊ·'});
       const controller=new AbortController();
       const closed=()=>{if(!res.writableEnded) controller.abort();};
       res.on('close',closed);
@@ -120,9 +131,9 @@ createServer(async (req, res) => {
       active--;
       allocated -= workers;
       log(`#${id} ${err ? 'stop '+(err.signal || err.code) : 'done'} ${stdout.trim()} ${stderr.trim()}`.trimEnd());
-      if (err) return reply(err.code === 1 ? 400 : 503, {error:stderr.trim() || 'C++ ÒıÇæÖ´ĞĞÊ§°Ü'});
+      if (err) return reply(err.code === 1 ? 400 : 503, {error:stderr.trim() || 'C++ å¼•æ“æ‰§è¡Œå¤±è´¥'});
       const m = /^bestmove (none|[0-8][0-9][0-8][0-9]) score (-?\d+) depth (\d+) nodes (\d+) ms (\d+)(?: threads (\d+))?$/.exec(stdout.trim());
-      if (!m) return reply(502, {error:'ÎŞ·¨½âÎö C++ Êä³ö'});
+      if (!m) return reply(502, {error:'æ— æ³•è§£æ C++ è¾“å‡º'});
       reply(200, {engine:'chess-cpp', move:m[1]==='none'?null:m[1], score:Number(m[2]), depth:Number(m[3]),
         nodes:Number(m[4]), elapsedMs:Number(m[5]), threads:Number(m[6] ?? workers)});
     });

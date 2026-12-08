@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Board } from './render/BoardSurface';
-import { pieceImages } from './render/PieceLayer';
+import { getPieceImage } from './render/PieceLayer';
 import { facingKings, placementError } from './setup';
 import { INITIAL_PIECES } from './initialPosition';
 import { PIECE_LABEL } from './constants';
@@ -63,7 +63,7 @@ export function SetupEditor({initial,side,onSave,onCancel}:{initial:Piece[];side
         accessibilityLabel={sideName+PIECE_LABEL[color][kind]+' 剩余'+count} accessibilityState={{disabled:!count,selected:active}}
         style={({pressed})=>[styles.slot,active && {backgroundColor:palette.tint,borderColor:palette.accent},pressed && styles.pressed]}
         onPress={()=>{clearTools();if(!active)setBrush({kind,color});}}>
-        <Image source={pieceImages[color][kind]} style={[styles.stone,!count && styles.empty]} />
+        <Image source={getPieceImage(color,kind,palette.darkBoard)} style={[styles.stone,!count && styles.empty]} />
         <Text style={[styles.count,{backgroundColor:active?palette.accent:palette.secondarySurface,color:active?palette.onAccent:palette.secondaryText}]}>{count}</Text>
       </Pressable>;
     })}</View>;
@@ -84,7 +84,7 @@ export function SetupEditor({initial,side,onSave,onCancel}:{initial:Piece[];side
     <ScrollView contentContainerStyle={styles.content}>
       <View style={{width:Math.min(width-24,Math.max(boardWidth,288))}}>
         {tray(top)}
-        <Board maxWidth={boardWidth} state={{pieces:flipped?pieces.map(p=>({...p,at:rotate(p.at)})):pieces,turn,
+        <Board darkAppearance={palette.darkBoard} maxWidth={boardWidth} state={{pieces:flipped?pieces.map(p=>({...p,at:rotate(p.at)})):pieces,turn,
           selected:selected?(flipped?rotate(selected.at):selected.at):null,legalTargets:[]}} onPressPoint={press} exactHit />
         {tray(flipped?'black':'red')}
         <View style={styles.message}><Text accessibilityLiveRegion="polite" style={[styles.hint,{color:error?palette.danger:palette.secondaryText}]}>
