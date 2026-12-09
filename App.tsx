@@ -114,7 +114,11 @@ export function GameLayout() {
   },[game.ready,game.finished,game.archived,game.id,game.body,cursor,path]); // eslint-disable-line react-hooks/exhaustive-deps
   return <SessionContext.Provider value={{reviewFromStart,game,hold,setHold,dialog,setDialog,editing,setEditing}}>
     <TextColorContext.Provider value={palette.text}><SafeAreaView style={styles.root}><StatusBar style={palette.dark ? "light" : "dark"}/>{!!(game.storageError || archiveError) && <Text>{game.storageError || archiveError}</Text>}{game.ready ? <Stack
-      screenOptions={{headerShown:false, fullScreenGestureEnabled:Platform.OS==='ios', animation:'slide_from_right'}}/> : <Text>正在恢复对局…</Text>}</SafeAreaView></TextColorContext.Provider>
+      screenOptions={{headerShown:false, fullScreenGestureEnabled:Platform.OS==='ios', animation:'slide_from_right'}}>
+      <Stack.Screen name="index" options={{gestureEnabled:false}}/>
+      <Stack.Screen name="records" options={{gestureEnabled:false}}/>
+      <Stack.Screen name="profile" options={{gestureEnabled:false}}/>
+    </Stack> : <Text>正在恢复对局…</Text>}</SafeAreaView></TextColorContext.Provider>
   </SessionContext.Provider>;
 }
 function FlipBoardButton() {
@@ -237,7 +241,7 @@ function Navigation() {
   return <View style={styles.bar}>{tabs.map(([url,label,icon])=>{
     const selected=path===url;
     return <Pressable key={url} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{selected}}
-      style={({pressed})=>[styles.navItem,pressed && styles.pressed]} onPress={()=>{if(!selected)router.replace(url);}}>
+      style={({pressed})=>[styles.navItem,pressed && styles.pressed]} onPress={()=>{if(!selected)router.dismissTo(url);}}>
       <AppIcon name={icon} size={22} color={selected?palette.accent:palette.secondaryText}/>
       <Text style={[styles.tabLabel,selected && styles.selectedTab]}>{label}</Text>
     </Pressable>;
