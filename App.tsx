@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Redirect, router, Slot, useFocusEffect, usePathname, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, Stack, useFocusEffect, usePathname, useLocalSearchParams } from 'expo-router';
 import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text as NativeText, TextInput, type TextProps, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usesCpp } from './src/xiangqi/analysisClient';
@@ -24,6 +24,7 @@ import { applyStudyMove, deleteRecordVariation, getReviewPosition, maxRecordChar
 import { studyBoardInput } from './src/xiangqi/studyInput';
 import { variationForks, variationNeighbors, type VariationFork } from './src/xiangqi/recordNavigation';
 import { ReplayNavigation, useReplayPlayback } from './src/xiangqi/ReplayNavigation';
+import { useGameAudio, type MoveSound } from './src/xiangqi/useGameAudio';
 import { downloadSelfplayRecord, selfplayRecordId } from './src/xiangqi/selfplayRecords';
 import { resultLabel } from './src/xiangqi/selfplayLibrary';
 import { SelfplayArchive } from './src/xiangqi/SelfplayArchive';
@@ -112,7 +113,8 @@ export function GameLayout() {
     return ()=>{active=false;};
   },[game.ready,game.finished,game.archived,game.id,game.body,cursor,path]); // eslint-disable-line react-hooks/exhaustive-deps
   return <SessionContext.Provider value={{reviewFromStart,game,hold,setHold,dialog,setDialog,editing,setEditing}}>
-    <TextColorContext.Provider value={palette.text}><SafeAreaView style={styles.root}><StatusBar style={palette.dark ? "light" : "dark"}/>{!!(game.storageError || archiveError) && <Text>{game.storageError || archiveError}</Text>}{game.ready ? <Slot/> : <Text>正在恢复对局…</Text>}</SafeAreaView></TextColorContext.Provider>
+    <TextColorContext.Provider value={palette.text}><SafeAreaView style={styles.root}><StatusBar style={palette.dark ? "light" : "dark"}/>{!!(game.storageError || archiveError) && <Text>{game.storageError || archiveError}</Text>}{game.ready ? <Stack
+      screenOptions={{headerShown:false, fullScreenGestureEnabled:Platform.OS==='ios', animation:'slide_from_right'}}/> : <Text>正在恢复对局…</Text>}</SafeAreaView></TextColorContext.Provider>
   </SessionContext.Provider>;
 }
 function FlipBoardButton() {
@@ -165,6 +167,36 @@ function BoardAction({label,icon,onPress,disabled=false}:{label:string;icon:Comp
 function durationText(ms:number) {
   const seconds=Math.max(0,Math.floor(ms/1000));
   return seconds>=60 ? Math.floor(seconds/60)+' 分 '+seconds%60+' 秒' : seconds+' 秒';
+}
+function TimeSetting({value,change}:{value:number;change:(ms:number)=>void}) {
+  const styles=useStyles();
+  const [text,setText]=useState(()=>String(value/1000));
+  useEffect(()=>setText(String(value/1000)),[value]);
+  function update(raw:string) {
+    if(!/^\d{0,2}(?:\.\d{0,2})?$/.test(raw)) return;
+    setText(raw);
+    const seconds=Number(raw);
+    if(seconds>0) change(Math.round(Math.min(60,Math.max(0.05,seconds))*1000));
+  }
+  return <View style={styles.settingBlock}>
+    <Text style={styles.label}>AI 每步用时</Text>
+    <View style={styles.options}>
+      {[5000,60000].map(preset => {
+        const active=value===preset;
+        return <Pressable key={preset} accessibilityRole="radio" accessibilityLabel={preset===5000?'AI 每步用时 5 秒':'AI 每步用时 1 分钟'}
+          aria-checked={active} accessibilityState={{checked:active}} onPress={()=>change(preset)}
+          style={[styles.option,active&&styles.active]}>
+          <Text style={active&&styles.activeText}>{preset/1000} 秒</Text>
+        </Pressable>;
+      })}
+    </View>
+    <View style={styles.timeField}>
+      <TextInput accessibilityLabel="自定义 AI 每步秒数" value={text} onChangeText={update}
+        onBlur={()=>setText(String(value/1000))} keyboardType="decimal-pad" inputMode="decimal"
+        style={styles.timeInput}/>
+      <Text style={styles.secondaryLabel}>秒（0.05–60）</Text>
+    </View>
+  </View>;
 }
 function makeRecord(game: ReturnType<typeof useGame>): SavedRecord {
   const player = game.settings.red==='human' && game.settings.black==='ai' ? '红' :
@@ -946,6 +978,15 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   },[id,source,batch,gameId,number,recordSettings,retry,stop,liveStudy]);
   const position = review?.history[cursor] ?? review;
   const notice=useMemo(()=>liveStudy && review ? reviewCheckNotice(review,cursor) : null,[liveStudy,review,cursor]);
+  const replayNotice=useMemo(()=>review ? reviewCheckNotice(review,cursor) : null,[review,cursor]);
+  const replaySound=useMemo<MoveSound | undefined>(()=>{
+    const step=review?.history[cursor];
+    if(!step) return undefined;
+    const captured=step.before[step.move.to.row][step.move.to.col] !== 0;
+    if(replayNotice==='将军') return 'check';
+    return captured ? 'capture' : 'move';
+  },[review,cursor,replayNotice]);
+  useGameAudio(false,recordSettings.soundEffects,replaySound===undefined?undefined:{kind:replaySound},replayNotice==='绝杀');
   const notation=useMemo(()=>review?.history.map(({move:{from,to},before,turn})=>({turn,
     name:moveToString({fx:from.col,fy:from.row,tx:to.col,ty:to.row,piece:before[from.row][from.col]})}))??[],[review?.history]);
   function select(ply:number) {
@@ -1208,6 +1249,7 @@ export default function App() {
           onSave={(pieces,turn)=>{game.startSetup(pieces,turn);setEditing(false);setHold(false);}} /> :
       <BoardScreen bar={<>
         <BoardAction icon="menu" label="菜单" onPress={()=>{setMenuAction(null);setMenu(true);}}/>
+        <BoardAction icon="sliders" label="设置" onPress={()=>{setMenuAction(null);open('settings');}}/>
         <BoardAction icon="undo" label="悔棋" disabled={!game.canUndo} onPress={()=>{setHold(game.undoReturnsToAI);game.undo();}}/>
         <BoardAction icon="book" label="打谱" onPress={()=>router.push('/replay')}/>
         <BoardAction icon="hint" label="提示" disabled={game.finished || game.settings[game.turn]==='ai'} onPress={game.requestHint}/>
@@ -1248,7 +1290,6 @@ export default function App() {
           {menu && <SaveRecordButton label="保存对局"/>}
           <Button label="我的棋谱" onPress={()=>{setMenu(false);router.push('/records');}}/>
           <Button label="开始新局" onPress={()=>{setMenu(false);open('new');}}/>
-          <Button label="对局设置" onPress={()=>{setMenu(false);open('settings');}}/>
           <Button label="重开本局" onPress={()=>setMenuAction('restart')}/>
           <Button label="摆设棋局" onPress={()=>{setMenu(false);setEditing(true);}}/>
           <Button label="关闭" onPress={()=>setMenu(false)}/></>}
@@ -1282,8 +1323,7 @@ export default function App() {
                 <Text style={draft.cppThreads === n && styles.activeText}>{n === 'auto' ? '自动' : n + ' 线程'}</Text>
               </Pressable>)}
             </View>}
-            {usesCpp && <Choice label="AI 每步用时" options={[draft.moveTimeMs===60000?'5 秒':draft.moveTimeMs/1000+' 秒', '1 分钟']} value={draft.moveTimeMs !== 60000}
-              change={short => setDraft({ ...draft, moveTimeMs: short ? 5000 : 60000 })} />}
+            {usesCpp && <TimeSetting value={draft.moveTimeMs} change={moveTimeMs=>setDraft({...draft,moveTimeMs})}/>}
             {dialog === 'settings' && <View>
               <Text style={styles.heading}>AI 性能采样（{game.samples.length}/30）</Text>
               <Text>本次运行最近的非开局库 AI 着法。整步耗时从本次思考开始计至提交落子。</Text>
@@ -1379,6 +1419,11 @@ function createStyles(p:AppAppearance) {
     cancelText:{fontSize:16,fontWeight:'600',color:p.text},confirmText:{fontSize:16,fontWeight:'600',color:p.onAccent},
     row:{minHeight:48,flexDirection:'row',alignItems:'center',gap:6},label:{flex:1,fontSize:15,fontWeight:'500',color:p.text},
     option:{minHeight:44,minWidth:50,paddingHorizontal:10,justifyContent:'center',alignItems:'center',borderRadius:10,backgroundColor:p.secondarySurface},
+    settingBlock:{gap:8},options:{flexDirection:'row',flexWrap:'wrap',gap:8},
+    timeField:{minHeight:48,flexDirection:'row',alignItems:'center',gap:8},
+    timeInput:{minWidth:74,minHeight:44,paddingHorizontal:12,borderRadius:10,backgroundColor:p.secondarySurface,
+      fontSize:16,color:p.text},
+    secondaryLabel:{fontSize:14,color:p.secondaryText},
     active:{backgroundColor:p.accent},activeText:{fontWeight:'600',color:p.onAccent},
     group:{backgroundColor:p.surface,borderRadius:17,paddingHorizontal:16,overflow:'hidden'},
     infoRow:{minHeight:48,flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderTopWidth:StyleSheet.hairlineWidth,borderColor:p.separator},

@@ -283,7 +283,7 @@ export function useGame(externallyPaused: boolean) {
     let active = true;
     const started = performance.now();
     const budget = computer ? game.settings.moveTimeMs : 5000;
-    const deepSearch = budget === 60000;
+    const deepSearch = budget >= 30000;
     const deadline = Date.now() + budget + 250;
     const controller = new AbortController();
     function publish(reply: { from: GridPoint; to: GridPoint }, evaluation?: SearchEvaluation, timing?: SearchTiming, source: Sample['source'] = 'backup') {

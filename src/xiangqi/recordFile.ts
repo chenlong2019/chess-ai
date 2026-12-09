@@ -22,5 +22,16 @@ export async function writeRecordFile(body: string, title?: string) {
   const file = new File(Paths.cache, 'xiangqi-record.pgn');
   file.create({ overwrite: true });
   await file.write(pgn);
-  await shareAsync(file.uri, { mimeType: 'application/x-chess-pgn', dialogTitle: '导出 PGN 棋谱' });
+  let shareError: unknown;
+  let releaseTimeout: (() => void) | undefined;
+  const shared = shareAsync(file.uri, {
+    mimeType: 'application/x-chess-pgn', dialogTitle: '导出 PGN 棋谱',
+  }).catch(error => { shareError = error; });
+  const timeout = new Promise<void>(resolve => {
+    const timer = setTimeout(resolve, 5000);
+    releaseTimeout = () => { clearTimeout(timer); resolve(); };
+  });
+  await Promise.race([shared, timeout]);
+  releaseTimeout?.();
+  if (shareError) throw shareError;
 }
