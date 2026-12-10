@@ -28,7 +28,7 @@ def position_command(row):
 
 
 @contextmanager
-def new_teacher(exe, pv):
+def new_teacher(exe, pv, network=None):
     with subprocess.Popen([str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           encoding="utf8", errors="replace") as proc:
         timer = threading.Timer(70, proc.kill)
@@ -38,7 +38,10 @@ def new_teacher(exe, pv):
             options = list(until(proc,"uciok"))
             if not any(l.startswith("option name UCI_Variant ") and " var xiangqi " in l+" " for l in options):
                 raise ValueError("A large-board teacher with xiangqi support is required")
-            send(proc, "setoption name UCI_Variant value xiangqi\nsetoption name Use NNUE value false\n"
+            if network and not any(l.startswith("option name Use NNUE type check") for l in options):
+                raise ValueError("Teacher does not advertise Use NNUE")
+            use_nnue = "true" if network else "false"
+            send(proc, f"setoption name UCI_Variant value xiangqi\nsetoption name Use NNUE value {use_nnue}\n"
                        "setoption name Threads value 1\nsetoption name Hash value 4\n"
                        f"setoption name MultiPV value {pv}\nucinewgame\nisready")
             list(until(proc,"readyok"))
@@ -52,11 +55,18 @@ def new_teacher(exe, pv):
                 proc.kill()
 
 
-def candidates(exe, row):
+def search_lines(proc, command, network):
+    send(proc, command)
+    lines = list(until(proc, "bestmove"))
+    if network and f"info string NNUE evaluation using {network} enabled" not in lines:
+        raise ValueError(f"Teacher did not confirm activation of {network}")
+    return lines
+
+
+def candidates(exe, row, network=None):
     ranks = defaultdict(dict)
-    with new_teacher(exe, 2) as proc:
-        send(proc, position_command(row)+"\ngo depth 5")
-        for line in until(proc,"bestmove"):
+    with new_teacher(exe, 2, network) as proc:
+        for line in search_lines(proc, position_command(row)+"\ngo depth 5", network):
             parts = line.split()
             if parts[:2] == ["info", "depth"] and "pv" in parts and "multipv" in parts and "score" in parts:
                 if "upperbound" in parts or "lowerbound" in parts:
@@ -79,14 +89,16 @@ def child_state(row, move):
             "quietPlies":len(rev["moves"]),"reversible":rev}
 
 
-def label_child(exe, row, budget):
+def label_child(exe, row, budget, network=None):
     latest, mate = None, False
-    with new_teacher(exe, 1) as proc:
-        send(proc,position_command(row)+f"\ngo nodes {budget}")
-        for line in until(proc,"bestmove"):
+    best = None
+    with new_teacher(exe, 1, network) as proc:
+        for line in search_lines(proc, position_command(row)+f"\ngo nodes {budget}", network):
             parts = line.split()
-            if parts[:1] == ["bestmove"] and parts[1] in ("(none)", "0000"):
-                return None, "terminal"
+            if parts[:1] == ["bestmove"]:
+                if parts[1] in ("(none)", "0000"):
+                    return None, "terminal"
+                best = code_uci(parts[1])
             if parts[:2] != ["info", "depth"] or any(k not in parts for k in ("score","pv","nodes")):
                 continue
             unit, value = parts[parts.index("score")+1:parts.index("score")+3]
@@ -98,6 +110,8 @@ def label_child(exe, row, budget):
     if not latest or mate or latest[0] != "cp":
         return None, "mateOrMissingExact"
     _,cp,depth,nodes,pv = latest
+    if network and (not pv or pv[0] != best):
+        return None, "bestmoveChangedAfterExactIteration"
     if history_risk(row,pv):
         return None, "historyRisk"
     return {k:row[k] for k in ("move","board","turn")} | {
@@ -109,7 +123,7 @@ def label_parent(args, row, blocked, work):
     if path.exists():
         return read_json(path)
     choices, skips = [], Counter()
-    moves = candidates(args.teacher,row)
+    moves = candidates(args.teacher,row,args.teacher_nnue)
     if len(moves)>=2:
         for move in moves:
             child = child_state(row,move)
@@ -119,7 +133,7 @@ def label_parent(args, row, blocked, work):
             if child["quietPlies"] >= 50 or max(history(child).values()) > 1:
                 skips["ruleChild"] += 1
                 continue
-            score, reason = label_child(args.teacher,child,args.nodes)
+            score, reason = label_child(args.teacher,child,args.nodes,args.teacher_nnue)
             if reason:
                 skips[reason] += 1
             else:
@@ -148,6 +162,9 @@ def run(args):
                 "parentIds":[r["id"] for r in selected],"excludedSha256":hashlib.sha256(json.dumps(keys).encode()).hexdigest(),
                 "validatedSourceGames":sum(bool(rs) for rs,_,_ in games),"excludedClasses":len(blocked),
                 "familyDevelopment":["ccpd-national-tournament","ccpd-silver-litchi"],"quotasBeforeFiltering":QUOTAS}
+        if args.teacher_nnue:
+            config["teacherNetwork"] = args.teacher_nnue
+            config["requireMatchingFinalBestmove"] = True
         config_path=work/"config.json"
         if config_path.exists() and read_json(config_path)!=config:
             raise ValueError("Parent data, teacher or exclusions changed. Choose a new output path.")
@@ -193,6 +210,7 @@ if __name__=="__main__":
     p.add_argument("--root",type=Path,default=Path("play/learning"))
     p.add_argument("--sources",type=Path,default=Path("play/learning/nnue-v3/pairs-public-records"))
     p.add_argument("--teacher",type=Path,required=True);p.add_argument("--engine",type=Path,required=True)
+    p.add_argument("--teacher-nnue", metavar="NETWORK", help="Enable Fairy NNUE and require the named active network in every search.")
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--nodes",type=int,default=65536);p.add_argument("--workers",type=int,default=8)
     args=p.parse_args()

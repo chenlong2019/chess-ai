@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from nnue_decision_pairs import child_state, label_child, history
+from nnue_decision_pairs import child_state, label_child, history, search_lines
 from nnue_teacher_v2 import play
 from openings import START
 
@@ -28,3 +28,20 @@ class DecisionPairTests(unittest.TestCase):
             result, reason=label_child(None,row,65536)
             self.assertIsNone(reason)
             self.assertEqual((result["teacherCpRed"],result["depth"],result["nodes"]),(-42,9,40000))
+
+    def test_requires_confirmation_for_the_requested_network(self):
+        lines = ["info string NNUE evaluation using wrong.nnue enabled", "bestmove a7a6"]
+        with patch("nnue_decision_pairs.send"), patch("nnue_decision_pairs.until", return_value=lines):
+            with self.assertRaisesRegex(ValueError, "expected.nnue"):
+                search_lines(None, "go depth 1", "expected.nnue")
+
+    def test_nnue_teacher_skips_unstable_final_move(self):
+        row = child_state({"id":"test","board":START,"turn":"red",
+                           "reversible":{"origin":START,"first":"red","moves":[]}}, "0605")
+        lines = ["info string NNUE evaluation using expected.nnue enabled",
+                 "info depth 9 score cp 42 nodes 40000 pv a7a6",
+                 "info depth 10 score cp 13 nodes 65536 pv c7c6", "bestmove c7c6"]
+        with patch("nnue_decision_pairs.new_teacher"), patch("nnue_decision_pairs.send"), patch(
+                "nnue_decision_pairs.until", return_value=lines):
+            self.assertEqual(label_child(None, row, 65536, "expected.nnue"),
+                             (None, "bestmoveChangedAfterExactIteration"))
