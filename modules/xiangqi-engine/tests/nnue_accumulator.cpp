@@ -12,15 +12,46 @@ void compare(const NnueAccumulator& incremental, const NnueModel& net, const Pos
     if (!(incremental == fresh) || incremental.evaluate(pos) != fresh.evaluate(pos))
         throw std::runtime_error("incremental NNUE differs from full rebuild");
 }
+
+void compareKingChanges(const NnueModel& net) {
+    Position pos = Position::parse(
+        "000c00000/080000000/0d0000000/000000000/000000000/000000000/000000000/000000060/000000000/10005d000", 0);
+    // Red E0xF0 takes a cannon, black D9-E9 changes file. Both kings then
+    // move up their current file. Evaluate the deferred path only at its leaf.
+    const Move moves[] = {{85, 86}, {3, 4}, {86, 77}, {4, 13}};
+    NnueAccumulator incremental(net, pos), deferred(net, pos);
+    std::vector<int> captures;
+    for (Move move : moves) {
+        const auto legal = pos.legal();
+        if (std::find(legal.begin(), legal.end(), move) == legal.end())
+            throw std::runtime_error("invalid king-change fixture");
+        const int captured = pos.make(move);
+        captures.push_back(captured);
+        incremental.afterMake(pos, move, captured);
+        deferred.afterMake(pos, move, captured);
+        compare(incremental, net, pos);
+    }
+    compare(deferred, net, pos);
+    if (captures.front() != 13) throw std::runtime_error("expected a captured black cannon");
+    for (int i = 3; i >= 0; --i) {
+        pos.undo(moves[i], captures[i]);
+        incremental.afterUndo();
+        deferred.afterUndo();
+        compare(incremental, net, pos);
+        compare(deferred, net, pos);
+    }
+}
 }
 
 int main(int argc, char** argv) {
     try {
         if (argc != 2) throw std::invalid_argument("expected model file");
         const auto net = NnueModel::load(argv[1]);
+        compareKingChanges(*net);
         std::mt19937 rng(42);
-        int captures = 0;
+        int plies = 0, captures = 0;
         std::array<int, 2> kingMoves{};
+        std::array<int, 2> kingFileChanges{};
         for (int turn : {0, 1}) {
             Position pos = Position::parse(initial, turn);
             const Position root = pos;
@@ -32,7 +63,11 @@ int main(int argc, char** argv) {
                     const auto moves = pos.legal();
                     if (moves.empty()) break;
                     const Move move = moves[rng() % moves.size()];
-                    kingMoves[pos.turn] += kind(pos.cells[move.from]) == 5;
+                    ++plies;
+                    if (kind(pos.cells[move.from]) == 5) {
+                        ++kingMoves[pos.turn];
+                        kingFileChanges[pos.turn] += move.from % 9 != move.to % 9;
+                    }
                     const int captured = pos.make(move);
                     accumulator.afterMake(pos, move, captured);
                     deferred.afterMake(pos, move, captured);
@@ -63,8 +98,11 @@ int main(int argc, char** argv) {
                 compare(deferred, *net, pos);
             }
         }
-        if (captures == 0 || kingMoves[0] == 0 || kingMoves[1] == 0)
+        if (captures == 0 || kingFileChanges[0] == 0 || kingFileChanges[1] == 0)
             throw std::runtime_error("missing capture or king move coverage");
+        std::cout << "random plies " << plies << ", captures " << captures << ", king moves "
+                  << kingMoves[0] << "/" << kingMoves[1] << ", king file changes "
+                  << kingFileChanges[0] << "/" << kingFileChanges[1] << '\n';
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

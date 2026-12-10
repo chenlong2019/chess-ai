@@ -1,4 +1,4 @@
-"""Exercise the fixed v1 binary, Red-score convention and search integration."""
+"""Exercise NNUE file formats, Red-score convention and search integration."""
 from pathlib import Path
 import random
 import struct
@@ -10,6 +10,7 @@ import tempfile
 ENGINE, ACCUMULATOR_TEST = sys.argv[1:]
 START = "89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321"
 HEADER = struct.pack("<8sIII", b"XQNNUE1\0", 1261, 128, 64)
+KING_HEADER = struct.pack("<8sIII", b"XQNNUE2\0", 3421, 128, 64)
 ROW = struct.Struct("<128h")
 
 
@@ -22,6 +23,54 @@ def move_board(board, code):
     cells = list(board.replace("/", ""))
     cells[9 * ty + tx], cells[9 * y + x] = cells[9 * y + x], "0"
     return "/".join("".join(cells[i:i + 9]) for i in range(0, 90, 9))
+
+
+def test_king_rows(model):
+    rng = random.Random(1803)
+    inputs = [[rng.randrange(-4, 5) for _ in range(128)] for _ in range(3421)]
+    bias = [50] * 128
+    output = [rng.randrange(-64, 65) for _ in range(128)]
+    model.write_bytes(KING_HEADER + b"".join(ROW.pack(*r) for r in inputs + [bias, output]) + bytes(4))
+    subprocess.run([ACCUMULATOR_TEST, str(model)], check=True)
+
+    lines, expected = [], []
+    for red_file in (3, 4, 5):
+        for black_file in (3, 4, 5):
+            cells = list("0" * 90)
+            cells[81 + red_file], cells[black_file] = "5", "c"
+            for sq, piece in [(45, "1"), (79, "6"), (17, "8"), (28, "d"), (39, "7"), (40, "7"), (41, "7")]:
+                cells[sq] = piece
+            board = "/".join("".join(cells[i:i + 9]) for i in range(0, 90, 9))
+            for turn in ("red", "black"):
+                lines.append(f"{board} {turn}\n")
+                indices = [(int(p, 16) - 1) * 90 + s for s, p in enumerate(cells) if p != "0"]
+                if turn == "black":
+                    indices.append(1260)
+                for s, p in enumerate(cells):
+                    if p in "168d":
+                        offset = "168d".index(p) * 90 + s
+                        indices.append(1261 + (red_file - 3) * 360 + offset)
+                        indices.append(1261 + black_file * 360 + offset)
+                sums = [max(0, min(127, b + sum(inputs[f][i] for f in indices))) for i, b in enumerate(bias)]
+                expected.append(int(sum(a * w for a, w in zip(sums, output)) / 64))
+    rows = run("nnue-features", "--nnue", model, stdin="".join(lines)).splitlines()
+    assert len(rows) == len(expected)
+    for row, correction in zip(rows, expected):
+        base, _, evaluation = map(int, row.split())
+        assert evaluation == base + correction
+
+    # The three folded weights at the red rook on A0 sum to 32816. Narrowing
+    # before adding the negative hidden bias would erase the 48-point residual.
+    data = bytearray(KING_HEADER + bytes(3423 * ROW.size) + bytes(4))
+    for row, weight in [(81, 32760), (1261 + 360 + 81, 26), (1261 + 4 * 360 + 81, 30),
+                        (3421, -32768), (3422, 64)]:
+        struct.pack_into("<h", data, len(KING_HEADER) + row * ROW.size, weight)
+    model.write_bytes(data)
+    base, _, evaluation = map(int, run("nnue-features", "--nnue", model, stdin="start red\n").split())
+    assert evaluation == base + 48
+    for header in (HEADER, KING_HEADER[:8] + HEADER[8:], HEADER[:8] + KING_HEADER[8:]):
+        model.write_bytes(header + data[len(header):])
+        assert subprocess.run([ENGINE, "eval", "start", "red", "--nnue", str(model)], capture_output=True).returncode != 0
 
 
 def main(model):
@@ -128,3 +177,4 @@ def main(model):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         main(Path(directory) / "test.nnue")
+        test_king_rows(Path(directory) / "test-king.nnue")

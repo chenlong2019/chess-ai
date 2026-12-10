@@ -15,10 +15,37 @@
 
 namespace xiangqi {
 namespace {
-constexpr std::array<unsigned char, 8> magic{'X', 'Q', 'N', 'N', 'U', 'E', '1', 0};
+constexpr std::array<unsigned char, 8> magicV1{'X', 'Q', 'N', 'N', 'U', 'E', '1', 0};
+constexpr std::array<unsigned char, 8> magicV2{'X', 'Q', 'N', 'N', 'U', 'E', '2', 0};
 constexpr int turnFeature = NnueModel::features - 1;
+constexpr int relatedRows = 4 * 90;
+constexpr int bucketCount = 4; // D/E/F and an absent general.
+constexpr int relatedPieces[] = {1, 6, 8, 13}; // Red rook, red cannon, black rook, black cannon.
+constexpr int relatedType[] = {-1, 0,-1,-1,-1,-1, 1,-1, 2,-1,-1,-1,-1, 3,-1};
 
 int pieceFeature(int piece, int square) { return (piece - 1) * 90 + square; }
+
+int kingBucket(const Position& position, int color) {
+    const int square = position.king[color];
+    if (square < 0 || position.cells[square] != 5 + 7 * color) return 3;
+    const int file = square % 9, rank = square / 9;
+    if (file < 3 || file > 5 || (color == 0 ? rank < 7 : rank > 2)) return 3;
+    return file - 3;
+}
+
+int kingBuckets(const Position& position) {
+    return kingBucket(position, 0) * bucketCount + kingBucket(position, 1);
+}
+
+int foldedFeature(int buckets, int piece, int square) {
+    const int type = relatedType[piece];
+    if (type < 0) return pieceFeature(piece, square);
+    return NnueModel::features + buckets * relatedRows + type * 90 + square;
+}
+
+constexpr std::size_t modelBytes(int featureCount) {
+    return magicV1.size() + 3 * 4 + (featureCount + 2) * NnueModel::hidden * 2 + 4;
+}
 
 #if defined(XIANGQI_NNUE_SSE2)
 __m128i loadFourSignedWeights(const std::int16_t* weights) {
@@ -41,25 +68,52 @@ std::int32_t readSigned(const unsigned char*& cursor, int bytes) {
 }
 
 std::shared_ptr<const NnueModel> NnueModel::load(const std::string& path) {
-    constexpr std::size_t byteCount = magic.size() + 3 * 4 + (features + 2) * hidden * 2 + 4;
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) throw std::invalid_argument("cannot open NNUE model: " + path);
+    const bool kingConditioned = file.tellg() == static_cast<std::streamoff>(modelBytes(features + kingFeatures));
+    const int featureCount = features + (kingConditioned ? kingFeatures : 0);
+    const auto byteCount = modelBytes(featureCount);
     if (file.tellg() != static_cast<std::streamoff>(byteCount))
         throw std::invalid_argument("incorrect NNUE model length");
     std::vector<unsigned char> bytes(byteCount);
     file.seekg(0);
     if (!file.read(reinterpret_cast<char*>(bytes.data()), byteCount))
         throw std::invalid_argument("incomplete NNUE model");
+    const auto& magic = kingConditioned ? magicV2 : magicV1;
     if (!std::equal(magic.begin(), magic.end(), bytes.begin()))
         throw std::invalid_argument("unsupported NNUE model format");
     const unsigned char* cursor = bytes.data() + magic.size();
-    if (readLittle(cursor, 4) != features || readLittle(cursor, 4) != hidden ||
+    if (readLittle(cursor, 4) != static_cast<unsigned>(featureCount) || readLittle(cursor, 4) != hidden ||
         readLittle(cursor, 4) != divisor) throw std::invalid_argument("unsupported NNUE architecture");
     auto net = std::shared_ptr<NnueModel>(new NnueModel);
     auto readRow = [&](Row& row) {
         for (auto& weight : row) weight = static_cast<std::int16_t>(readSigned(cursor, 2));
     };
     for (auto& row : net->input) readRow(row);
+    if (kingConditioned) {
+        std::vector<Row> relations(kingFeatures);
+        for (auto& row : relations) readRow(row);
+        net->foldedInput.resize(features + bucketCount * bucketCount * relatedRows);
+        for (int f = 0; f < features; ++f)
+            std::copy(net->input[f].begin(), net->input[f].end(), net->foldedInput[f].begin());
+        for (int red = 0; red < bucketCount; ++red) {
+            for (int black = 0; black < bucketCount; ++black) {
+                const int buckets = red * bucketCount + black;
+                for (int type = 0; type < 4; ++type) {
+                    for (int sq = 0; sq < 90; ++sq) {
+                        const int f = type * 90 + sq, piece = relatedPieces[type];
+                        const auto& base = net->input[pieceFeature(piece, sq)];
+                        auto& row = net->foldedInput[foldedFeature(buckets, piece, sq)];
+                        for (int i = 0; i < hidden; ++i) {
+                            row[i] = base[i];
+                            if (red < 3) row[i] += relations[red * relatedRows + f][i];
+                            if (black < 3) row[i] += relations[(3 + black) * relatedRows + f][i];
+                        }
+                    }
+                }
+            }
+        }
+    }
     readRow(net->hiddenBias);
     readRow(net->output);
     net->outputBias = readSigned(cursor, 4);
@@ -69,6 +123,15 @@ std::shared_ptr<const NnueModel> NnueModel::load(const std::string& path) {
 NnueAccumulator::NnueAccumulator(const NnueModel& network, const Position& position) : model(network), frames(1) {
     auto& sums = frames.front().sums;
     std::copy(model.hiddenBias.begin(), model.hiddenBias.end(), sums.begin());
+    if (!model.foldedInput.empty()) {
+        const int buckets = kingBuckets(position);
+        kingFrames.push_back({buckets, {}});
+        (position.own[0] | position.own[1]).forEach([&](int sq) {
+            const auto& row = model.foldedInput[foldedFeature(buckets, position.cells[sq], sq)];
+            for (int i = 0; i < NnueModel::hidden; ++i) sums[i] += row[i];
+        });
+        return;
+    }
     auto add = [&](int feature) {
         const auto& row = model.input[feature];
         int i = 0;
@@ -96,6 +159,26 @@ void NnueAccumulator::afterMake(const Position& position, Move move, int capture
     if (++ply == frames.size()) frames.emplace_back();
     auto& frame = frames[ply];
     const int moving = position.cells[move.to];
+    if (!kingFrames.empty()) {
+        if (ply == kingFrames.size()) kingFrames.emplace_back();
+        const int before = kingFrames[ply - 1].buckets;
+        auto& state = kingFrames[ply];
+        const int after = (kind(moving) == 5 || kind(captured) == 5) ? kingBuckets(position) : before;
+        state.buckets = after;
+        state.rebucket.clear();
+        frame.source = foldedFeature(before, moving, move.from);
+        frame.destination = foldedFeature(after, moving, move.to);
+        frame.captured = captured ? foldedFeature(before, captured, move.to) : -1;
+        if (before != after) {
+            for (int piece : relatedPieces) {
+                position.pieces[piece].forEach([&](int sq) {
+                    if (sq != move.to)
+                        state.rebucket.emplace_back(foldedFeature(before, piece, sq), foldedFeature(after, piece, sq));
+                });
+            }
+        }
+        return;
+    }
     frame.source = pieceFeature(moving, move.from);
     frame.destination = pieceFeature(moving, move.to);
     frame.captured = captured ? pieceFeature(captured, move.to) : -1;
@@ -108,6 +191,25 @@ void NnueAccumulator::afterUndo() {
 
 const NnueAccumulator::Sums& NnueAccumulator::values() const {
     // A cutoff or cached static score can discard a branch without evaluating it.
+    if (!kingFrames.empty()) {
+        static constexpr NnueModel::WideRow zero{};
+        const auto& rows = model.foldedInput;
+        while (computed < ply) {
+            const auto& parent = frames[computed].sums;
+            const auto& child = frames[++computed];
+            const auto& from = rows[child.source];
+            const auto& to = rows[child.destination];
+            const auto& removed = child.captured >= 0 ? rows[child.captured] : zero;
+            for (int i = 0; i < NnueModel::hidden; ++i)
+                child.sums[i] = parent[i] + to[i] - from[i] - removed[i];
+            for (const auto& [previous, current] : kingFrames[computed].rebucket) {
+                const auto& oldRow = rows[previous];
+                const auto& newRow = rows[current];
+                for (int i = 0; i < NnueModel::hidden; ++i) child.sums[i] += newRow[i] - oldRow[i];
+            }
+        }
+        return frames[ply].sums;
+    }
     static constexpr NnueModel::Row empty{};
     while (computed < ply) {
         const auto& parent = frames[computed].sums;

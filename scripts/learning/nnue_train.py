@@ -16,6 +16,8 @@ from texel import BOARD, validation_split
 
 
 FEATURES, WIDTH, DIVISOR = 1261, 128, 64
+KING_FILE_FEATURES = FEATURES + 2 * 3 * 4 * 90
+MODEL_MAGIC = {FEATURES: b"XQNNUE1\0", KING_FILE_FEATURES: b"XQNNUE2\0"}
 ACTIVATION = 127
 CP_SCALE = 400.0
 RESIDUAL_LIMIT = 4000
@@ -107,17 +109,26 @@ def engine_scores(exe, rows, network=None):
     return np.asarray(result, dtype=np.int32)
 
 
-def active_indices(board, turn):
+def active_indices(board, turn, features=FEATURES):
+    squares = board.replace("/", "")
     indices = [(int(piece, 16) - 1) * 90 + square for square, piece in
-               enumerate(board.replace("/", "")) if piece != "0"]
+               enumerate(squares) if piece != "0"]
     if turn == "black":
         indices.append(FEATURES - 1)
+    if features == KING_FILE_FEATURES:
+        majors = [(square, "168d".index(p)) for square, p in enumerate(squares) if p in "168d"]
+        for side, king in enumerate("5c"):
+            rank, file = divmod(squares.find(king), 9)
+            palace = range(7, 10) if side == 0 else range(3)
+            if rank in palace and 3 <= file <= 5:
+                bucket = side * 3 + file - 3
+                indices.extend(FEATURES + (bucket * 4 + kind) * 90 + square for square, kind in majors)
     return indices
 
 
-def inputs(rows, device):
-    positions = [active_indices(b, t) for b, t, _ in rows]
-    ids = np.full((len(rows), max(map(len, positions))), FEATURES, dtype=np.int64)
+def inputs(rows, device, features=FEATURES):
+    positions = [active_indices(b, t, features) for b, t, _ in rows]
+    ids = np.full((len(rows), max(map(len, positions))), features, dtype=np.int64)
     for i, indices in enumerate(positions):
         ids[i, :len(indices)] = indices
     return torch.from_numpy(ids).to(device)
@@ -132,12 +143,15 @@ def quantized(tensor, scale, dtype):
 
 
 class Evaluator(nn.Module):
-    def __init__(self):
+    def __init__(self, features=FEATURES):
         super().__init__()
-        self.pieces = nn.Embedding(FEATURES + 1, WIDTH, padding_idx=FEATURES)
+        if features not in MODEL_MAGIC:
+            raise ValueError("Unknown NNUE feature set")
+        self.features = features
+        self.pieces = nn.Embedding(features + 1, WIDTH, padding_idx=features)
         nn.init.normal_(self.pieces.weight, std=0.025)
         with torch.no_grad():
-            self.pieces.weight[FEATURES].zero_()
+            self.pieces.weight[FEATURES:].zero_()
         self.hidden_bias = nn.Parameter(torch.full((WIDTH,), 0.25))
         self.output = nn.Linear(WIDTH, 1)
         nn.init.zeros_(self.output.weight)
@@ -148,31 +162,38 @@ class Evaluator(nn.Module):
         return self.output(accum.clamp(0, 1)).flatten().clamp(-RESIDUAL_LIMIT/CP_SCALE, RESIDUAL_LIMIT/CP_SCALE)
 
     def quantize(self):
-        return (quantized(self.pieces.weight[:FEATURES], ACTIVATION, "<i2"),
+        return (quantized(self.pieces.weight[:self.features], ACTIVATION, "<i2"),
                 quantized(self.hidden_bias, ACTIVATION, "<i2"),
                 quantized(self.output.weight.flatten(), CP_SCALE*DIVISOR/ACTIVATION, "<i2"),
                 quantized(self.output.bias, CP_SCALE*DIVISOR, "<i4"))
 
 
 def pack_model(weights):
-    return struct.pack("<8sIII", b"XQNNUE1\0", FEATURES, WIDTH, DIVISOR) + b"".join(w.tobytes() for w in weights)
+    features = len(weights[0])
+    return struct.pack("<8sIII", MODEL_MAGIC[features], features, WIDTH, DIVISOR) + b"".join(w.tobytes() for w in weights)
 
 
 def initialize_from_export(model, path):
     blob = path.read_bytes()
-    header = struct.pack("<8sIII", b"XQNNUE1\0", FEATURES, WIDTH, DIVISOR)
-    expected = len(header) + 2 * WIDTH * (FEATURES + 2) + 4
-    if not blob.startswith(header) or len(blob) != expected:
-        raise ValueError("Invalid XQNNUE1 model for warm start")
-    words = np.frombuffer(blob, dtype="<i2", offset=len(header), count=(FEATURES + 2) * WIDTH)
-    inp, bias, out = np.split(words.astype(np.float32), [FEATURES * WIDTH, (FEATURES + 1)*WIDTH])
+    header_size = struct.calcsize("<8sIII")
+    if len(blob) < header_size:
+        raise ValueError("Truncated NNUE header")
+    magic, stored, width, divisor = struct.unpack_from("<8sIII", blob)
+    expected = header_size + 2 * WIDTH * (stored + 2) + 4
+    if (MODEL_MAGIC.get(stored) != magic or stored > model.features or width != WIDTH
+            or divisor != DIVISOR or len(blob) != expected):
+        raise ValueError("Incompatible NNUE model for warm start")
+    words = np.frombuffer(blob, dtype="<i2", offset=header_size, count=(stored + 2) * WIDTH)
+    inp, bias, out = np.split(words.astype(np.float32), [stored * WIDTH, (stored + 1)*WIDTH])
     out_bias = struct.unpack_from("<i", blob, len(blob)-4)[0]
     with torch.no_grad():
-        model.pieces.weight[:FEATURES].copy_(torch.from_numpy(inp.reshape(FEATURES,WIDTH) / ACTIVATION))
+        model.pieces.weight[stored:].zero_()
+        model.pieces.weight[:stored].copy_(torch.from_numpy(inp.reshape(stored, WIDTH) / ACTIVATION))
         model.hidden_bias.copy_(torch.from_numpy(bias / ACTIVATION))
         model.output.weight.copy_(torch.from_numpy(out * (ACTIVATION / (CP_SCALE * DIVISOR))))
         model.output.bias.fill_(out_bias / (CP_SCALE * DIVISOR))
-    if pack_model(model.quantize()) != blob:
+    embedding, *output_params = model.quantize()
+    if np.any(embedding[stored:]) or pack_model((embedding[:stored], *output_params)) != blob:
         raise ValueError("Warm-start coefficients failed an exact integer round trip")
 
 
@@ -180,7 +201,7 @@ def integer_scores(weights, rows, base):
     embedding, bias, output, output_bias = weights
     scores = []
     for (board, turn, _), material in zip(rows, base):
-        active = embedding[active_indices(board, turn)].sum(axis=0, dtype=np.int32)
+        active = embedding[active_indices(board, turn, len(embedding))].sum(axis=0, dtype=np.int32)
         hidden = np.clip(bias + active, 0, ACTIVATION)
         total = int(output_bias[0]) + int(hidden.astype(np.int64) @ output.astype(np.int64))
         residual = (abs(total) // DIVISOR) * (1 if total >= 0 else -1)

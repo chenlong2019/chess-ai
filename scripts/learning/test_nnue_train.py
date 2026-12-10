@@ -8,6 +8,32 @@ from pathlib import Path
 @unittest.skipUnless(importlib.util.find_spec("numpy") and importlib.util.find_spec("torch"),
                      "optional NNUE trainer requires NumPy and PyTorch")
 class NnueDatasetTests(unittest.TestCase):
+    def test_king_file_rows_use_the_absolute_board_and_preserve_v1_on_upgrade(self):
+        from nnue_train import (FEATURES, KING_FILE_FEATURES, Evaluator, active_indices,
+                                initialize_from_export, pack_model)
+
+        # Red king D0, black king F9, red cannon E2 and black rook A9.
+        board = "80000c000/000000000/000000000/000000000/000000000/000000000/000000000/000060000/000000000/000500000"
+        old = active_indices(board, "black")
+        extra = active_indices(board, "black", KING_FILE_FEATURES)[len(old):]
+        self.assertEqual(extra, [FEATURES+2*90, FEATURES+90+67, FEATURES+22*90, FEATURES+21*90+67])
+        no_black = board.replace("c", "0")
+        self.assertEqual(active_indices(no_black, "red", KING_FILE_FEATURES),
+                         active_indices(no_black, "red") + extra[:2])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "test.nnue"
+            v1 = Evaluator()
+            path.write_bytes(pack_model(v1.quantize()))
+            v2 = Evaluator(KING_FILE_FEATURES)
+            initialize_from_export(v2, path)
+            extended, *heads = v2.quantize()
+            self.assertFalse(extended[FEATURES:].any())
+            self.assertEqual(pack_model((extended[:FEATURES], *heads)), path.read_bytes())
+            path.write_bytes(pack_model(v2.quantize()))
+            initialize_from_export(v2, path)
+            with self.assertRaises(ValueError):
+                initialize_from_export(v1, path)
+
     def test_exported_checkpoint_is_exact_after_warm_start(self):
         import torch
         from nnue_train import Evaluator, initialize_from_export, pack_model
