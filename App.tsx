@@ -28,6 +28,7 @@ import { useGameAudio, type MoveSound } from './src/xiangqi/useGameAudio';
 import { downloadSelfplayRecord, selfplayRecordId } from './src/xiangqi/selfplayRecords';
 import { resultLabel } from './src/xiangqi/selfplayLibrary';
 import { SelfplayArchive } from './src/xiangqi/SelfplayArchive';
+import { useKeepAwake } from 'expo-keep-awake';
 
 import { darkAppearance, lightAppearance, useAppearance, type AppAppearance } from './src/xiangqi/appearance';
 import { AppIcon } from './src/xiangqi/AppIcon';
@@ -115,9 +116,9 @@ export function GameLayout() {
   return <SessionContext.Provider value={{reviewFromStart,game,hold,setHold,dialog,setDialog,editing,setEditing}}>
     <TextColorContext.Provider value={palette.text}><SafeAreaView style={styles.root}><StatusBar style={palette.dark ? "light" : "dark"}/>{!!(game.storageError || archiveError) && <Text>{game.storageError || archiveError}</Text>}{game.ready ? <Stack
       screenOptions={{headerShown:false, fullScreenGestureEnabled:Platform.OS==='ios', animation:'slide_from_right'}}>
-      <Stack.Screen name="index" options={{gestureEnabled:false}}/>
-      <Stack.Screen name="records" options={{gestureEnabled:false}}/>
-      <Stack.Screen name="profile" options={{gestureEnabled:false}}/>
+      <Stack.Screen name="index" options={{gestureEnabled:false, animation:'none'}}/>
+      <Stack.Screen name="records" options={{gestureEnabled:false, animation:'none'}}/>
+      <Stack.Screen name="profile" options={{gestureEnabled:false, animation:'none'}}/>
     </Stack> : <Text>正在恢复对局…</Text>}</SafeAreaView></TextColorContext.Provider>
   </SessionContext.Provider>;
 }
@@ -141,6 +142,7 @@ function useBoardLayout(replay:boolean,hasForks=false) {
   return {wide,boardWidth:Math.min(560,wide?width-330:width-32,Math.max(replay?150:180,(availableHeight-reserved)*0.89))};
 }
 function BoardScreen({children,bar}:{children:ReactNode;bar:ReactNode}) {
+  useKeepAwake();
   const styles=useStyles();
   const palette=useAppearance();
   const {game,hold}=useSession();
@@ -1206,6 +1208,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   </View>;
 }
 export function ReplayScreen() {
+  useKeepAwake();
   const {game}=useSession();
   // GameLayout chooses the opening for a finished-game review and the last
   // move for a normal entry. Wait for that choice before capturing the line.
