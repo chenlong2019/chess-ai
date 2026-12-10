@@ -79,6 +79,27 @@ def main(model):
         cmd = [ENGINE, "eval", "start", "red", "--nnue", str(model)]
         assert subprocess.run(cmd, capture_output=True).returncode != 0
 
+    # Only the last four lanes contribute. Widen the signed turn weights before
+    # adding them to the accumulators, then clamp the activations to [0, 127].
+    prefix = [0] * 124
+    tempo = ROW.pack(*prefix, -32768, 32767, -2, 1)
+    hidden_bias = ROW.pack(*prefix, 127, 0, 3, 126)
+    output_weights = ROW.pack(*prefix, 64, -192, 256, -128)
+    model.write_bytes(HEADER + bytes(1260 * ROW.size) + tempo + hidden_bias + output_weights + bytes(4))
+    assert int(run("eval", "start", "red", "--nnue", model)) == 127 + 4 * 3 - 2 * 126
+    assert int(run("eval", "start", "black", "--nnue", model)) == -3 * 127 + 4 - 2 * 127
+
+    # The hidden sums can exceed int16. Add the signed turn row before packing:
+    # 32800 - 32768 produces 32, and 32800 - 32674 produces 126.
+    inputs = bytearray(1261 * ROW.size)
+    red_general = (5 - 1) * 90 + 85
+    inputs[red_general * ROW.size:(red_general + 1) * ROW.size] = ROW.pack(*([0] * 120 + [12800] * 8))
+    inputs[1260 * ROW.size:] = ROW.pack(*([0] * 120 + [-32768] * 4 + [-32674] * 4))
+    bias = ROW.pack(*([0] * 120 + [20000] * 8))
+    output = ROW.pack(*([0] * 120 + [64] * 4 + [-64] * 4))
+    model.write_bytes(HEADER + inputs + bias + output + bytes(4))
+    assert int(run("eval", "start", "black", "--nnue", model)) == 4 * (32 - 126)
+
     # A valid file can have arbitrary int16 weights and int32 bias. In this
     # fixture adding the bias in 32 bits would even reverse the output sign.
     zeros = bytes(1261 * ROW.size)

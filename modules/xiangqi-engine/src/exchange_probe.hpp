@@ -21,8 +21,9 @@ public:
         const Options& options,std::chrono::steady_clock::time_point searchDeadline,std::uint64_t& attempts) {
         using Clock=std::chrono::steady_clock;
         using Ms=std::chrono::milliseconds;
-        if(!options.exchangeProbe || options.milliseconds<200 || (root.own[0]|root.own[1]).count()!=5) return {};
-        const auto deadline=std::min(searchDeadline,Clock::now()+Ms(std::min(500,options.milliseconds/10)));
+        if(!options.exchangeProbe || (!options.fixedDepth && options.milliseconds<200) || (root.own[0]|root.own[1]).count()!=5) return {};
+        const int budget=options.fixedDepth ? 500 : std::min(500,options.milliseconds/10);
+        const auto deadline=std::min(searchDeadline,Clock::now()+Ms(budget));
         struct Seed {Position child; int victimValue;};
         std::vector<Seed> seeds;
         auto collect=[&](Position& parent,const std::vector<Move>& moves) {

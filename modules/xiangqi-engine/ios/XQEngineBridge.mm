@@ -59,8 +59,21 @@ using Clock = std::chrono::steady_clock;
         auto elapsed = [&] { return int(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-start).count()); };
         Position p=Position::parse([input[@"board"] UTF8String], [input[@"black"] boolValue]);
         Options o;
+        o.setGameplayPreset(true);
+        NSNumber *hintDepth=input[@"hintDepth"];
+        if (hintDepth) {
+            if (![hintDepth isKindOfClass:[NSNumber class]] || hintDepth.intValue<1 || hintDepth.intValue>64 ||
+                hintDepth.doubleValue!=hintDepth.intValue) throw std::invalid_argument("invalid hint depth");
+            o.fixedDepth=true;
+            o.depth=hintDepth.intValue;
+        }
         int budget=std::clamp([input[@"timeMs"] intValue],1,60000);
-        o.threads=std::clamp([input[@"threads"] intValue],1,2);
+        int threadCount;
+        if ([input[@"threads"] isKindOfClass:[NSString class]]) {
+            const NSInteger cores=NSProcessInfo.processInfo.activeProcessorCount;
+            threadCount=static_cast<int>(std::clamp<NSInteger>(cores-1,2,4));
+        } else threadCount=[input[@"threads"] intValue];
+        o.threads=std::clamp(threadCount,1,4);
         o.cancel=cancel.get();
         for (NSNumber *key in input[@"banned"]) {
             int v=key.intValue;
@@ -81,7 +94,7 @@ using Clock = std::chrono::steady_clock;
             if (input[@"quietPlies"] && o.quietPlies!=count) throw std::invalid_argument("quiet clock mismatch");
             o.quietPlies=count;
         }
-        if (suffix && std::count_if(p.cells.begin(),p.cells.end(),[](int k){return k!=0;})<=4) {
+        if (!o.fixedDepth && suffix && std::count_if(p.cells.begin(),p.cells.end(),[](int k){return k!=0;})<=5) {
             if (!_solver) _solver=std::make_unique<EndgameSolver>(true);
             auto graph=_solver->solve(p,o.reversibleHistory,o.banned,std::max(1,budget*7/10),cancel.get());
             if (graph && !cancel->load()) {
@@ -97,11 +110,16 @@ using Clock = std::chrono::steady_clock;
         if (!_nnueModel) _nnueModel = NnueModel::load(_nnuePath.fileSystemRepresentation);
         o.nnue = _nnueModel;
 #endif
-        o.milliseconds=std::max(1,budget-elapsed());
+        if (!o.fixedDepth) o.milliseconds=std::max(1,budget-elapsed());
         auto result=search(p,o);
         if(cancel->load()) return @{@"error":@"cancelled"};
-        return @{@"move":@(result.best.code().c_str()),@"score":@(result.score),@"depth":@(result.depth),
-            @"threads":@(result.workers),@"elapsedMs":@(elapsed())};
+        NSMutableDictionary *response=[@{@"move":@(result.best.code().c_str()),@"score":@(result.score),@"depth":@(result.depth),
+            @"threads":@(result.workers),@"elapsedMs":@(elapsed())} mutableCopy];
+        if (o.fixedDepth) {
+            response[@"hintDepth"]=hintDepth;
+            response[@"proven"]=@(result.proven);
+        }
+        return response;
     } catch(const std::exception& e) {return @{@"error":@(e.what())};}
 }
 @end

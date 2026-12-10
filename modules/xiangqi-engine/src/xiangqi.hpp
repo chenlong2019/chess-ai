@@ -48,7 +48,10 @@ struct Position {
     std::vector<Move> legal(bool capturesOnly=false) const;
     void legal(std::vector<Move>& out,bool capturesOnly=false) const;
     void legal(std::vector<Move>& out,bool capturesOnly,bool inCheck) const;
+    void legalCapturesTo(std::vector<Move>& out,int target) const;
     bool hasLegalMove() const;
+    bool hasLegalMove(bool inCheck) const;
+    Move firstLegalMove(bool inCheck) const;
     int evaluate() const;
     EvalSample evalSample() const;
 };
@@ -65,11 +68,21 @@ public:
 };
 std::uint64_t perft(Position& p,int depth);
 struct QStats {
+    int seldepth=0;
     std::uint64_t nodes=0, captureLists=0, captures=0, standPatCuts=0, unusedCaptures=0;
     std::uint64_t captureNs=0, unusedCaptureNs=0, evalCalls=0, evalNs=0, evalHits=0;
     // Below-root move lists, including quiescence. Cutoff counts cover main search only.
     std::uint64_t multiMoveLists=0, sortedLists=0, betaCutoffs=0, firstMoveCutoffs=0;
     std::uint64_t mateDistanceCutoffs=0;
+    std::uint64_t ttProbes=0, ttHits=0, ttRuleMisses=0, ttCutoffs=0;
+    std::uint64_t seeCalls=0, seeCuts=0, seeNs=0, deltaPrunes=0;
+    std::uint64_t nullTries=0, nullCutoffs=0;
+    std::uint64_t reverseFutilityPrunes=0, razorTries=0, razorCuts=0, futilityPrunes=0, lmpPrunes=0;
+    std::uint64_t singularTries=0, singularExtensions=0;
+    std::uint64_t mainExpanded=0, lmrTrials=0, lmrResearches=0, pvsTrials=0, pvsResearches=0;
+    std::array<std::uint64_t,65> iterationNodes{}; // Indexed by completed depth (1..64).
+    std::uint64_t tempoPenalties=0;
+    std::uint64_t rootRechecks=0, rootRecheckNodes=0;
     std::uint64_t exchangeSeeds=0,exchangeMs=0,exchangeLookups=0,exchangeHits=0;
     std::uint64_t legalMoveQueries=0, legalMoveCacheHits=0, legalMoveHistoryChecks=0;
 };
@@ -89,11 +102,27 @@ struct Options {
     int quietPlies=0; // Consecutive non-capturing half-moves before this position.
     std::shared_ptr<const NnueModel> nnue;
     bool exchangeProbe=true; // Pre-solve selected five-to-four-piece captures.
+    bool rootVerification=false; // Recheck a changed best move in time-limited gameplay searches.
+    bool aspiration=true; // Retry the root depth with wider windows after a bound failure.
+    bool ttIsolation=false; // Candidate rechecks use a salted TT namespace.
+    bool forwardPruning=false; // Reverse futility, razoring and late quiet pruning.
+    bool singularExtension=false; // Extend a TT move after checking its alternatives.
+    bool rootHeuristics=false; // Apply root move penalties and avoidable repetition filters.
+    bool fixedDepth=false; // Use depth and cancellation as the limits, ignoring milliseconds.
+
+    void setGameplayPreset(bool enabled) {
+        rootVerification=enabled;
+        forwardPruning=enabled;
+        singularExtension=enabled;
+        rootHeuristics=enabled;
+    }
 };
-struct Result { Move best; int score=0, depth=0; std::uint64_t nodes=0; int workers=0; };
+struct Result { Move best; int score=0, depth=0; std::uint64_t nodes=0; int seldepth=0, workers=0; bool proven=false; };
 Result search(const Position& p,const Options& options);
 // Replay actual game moves and derive history-dependent bans for the next turn.
 std::vector<Move> repetitionBans(const Position& p,const std::vector<StepRecord>& line);
+std::vector<Move> avoidableRepeatingChecks(const Position& p,const std::vector<StepRecord>& line);
+std::vector<Move> avoidableRepeatedTempoMoves(const Position& p,const std::vector<StepRecord>& line);
 Options replay(Position& position,const std::vector<Move>& moves,Options options={});
 }
 

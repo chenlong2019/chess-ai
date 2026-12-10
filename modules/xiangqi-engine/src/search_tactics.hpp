@@ -4,6 +4,35 @@
 
 namespace xiangqi::detail {
 
+enum class RootBound { exact, upper, lower };
+struct RootCandidate {
+    Result result;
+    RootBound bound=RootBound::upper;
+};
+inline RootBound rootBound(int score,int alpha,int beta) {
+    if(score<=alpha) return RootBound::upper;
+    if(score>=beta) return RootBound::lower;
+    return RootBound::exact;
+}
+inline Result bestCompletedRoot(const std::vector<RootCandidate>& candidates,int depth) {
+    RootCandidate best;
+    for(const auto& candidate:candidates) {
+        if(candidate.result.depth!=depth) continue; // A fail-high can leave other slots unsearched.
+        // A worker may have searched against another candidate's exact score.
+        // A fail-low tied with that score cannot establish an equally good move.
+        const bool exactTie=candidate.result.score==best.result.score &&
+            candidate.bound==RootBound::exact && best.bound!=RootBound::exact;
+        if(!best.result.depth || candidate.result.score>best.result.score || exactTie) best=candidate;
+    }
+    return best.result;
+}
+// Apply this only after the whole root iteration has finished within its window.
+inline bool shouldPublishIteration(const Options& options,const Result& completed,
+                                   const Result& iteration,bool leaderConfirmed) {
+    return !options.rootVerification || leaderConfirmed || iteration.depth==options.depth ||
+        completed.depth==0 || iteration.best==completed.best;
+}
+
 // Both positions are distinct coordinates on one rank or file.
 inline unsigned occupiedBetween(unsigned occupancy,int a,int b) {
     return occupancy & ((1u<<std::max(a,b))-(1u<<(std::min(a,b)+1)));

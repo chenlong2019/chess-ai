@@ -77,7 +77,7 @@ class Graph {
             n.turn=p.turn;
             n.pieces=pieceCount;
             n.pressure=p.check(p.turn);
-            if(!n.pressure && n.pieces==4) {
+            if(!n.pressure && n.pieces==5) {
                 // Conservative chase test: no eligible attack after the move
                 // implies no newly created chase under the project's rules.
                 p.turn^=1; p.hash^=geometry().turnKey;
@@ -236,6 +236,8 @@ public:
     Answer solve(Position p,std::vector<StepRecord>& history,const std::vector<Move>& bans,Clock::time_point end,bool mobileLimits,const std::atomic<bool>* token) {
         mobile=mobileLimits; cancel=token;
         deadline=end;
+        if(std::count_if(p.cells.begin(),p.cells.end(),[](int piece){return piece!=0;})>5)
+            throw std::invalid_argument("endgame graph supports at most five pieces");
         const bool drawn=history.size()>=nonCaptureLimit || p.attackingPieces==0 || adjudicateRepetition(p,history)==Repetition::draw;
         if(drawn || !bans.empty()) {
             auto moves=p.legal();

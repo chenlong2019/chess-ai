@@ -1,27 +1,38 @@
 """Cross-root repetition tests from self-play games 5 and 36, plus peaceful cycles."""
 import subprocess
 import sys
+import os
 
 exe = sys.argv[1]
 
 
-def search(board, turn, moves, only=None, stats=None):
+def position_after(board, turn, moves):
+    rows = [list(rank) for rank in board.split("/")]
+    for code in moves:
+        x, y, u, v = map(int, code)
+        rows[v][u], rows[y][x] = rows[y][x], "0"
+        turn = "red" if turn == "black" else "black"
+    return "/".join(map("".join, rows)), turn
+
+
+def bookcheck(origin, first, moves, candidate):
+    board, turn = position_after(origin, first, moves)
+    return subprocess.check_output([exe, "bookcheck", board, turn, candidate, origin, first,
+                                    "".join(moves) or "-"], text=True).strip()
+
+
+def search(board, turn, moves, only=None, stats=None, provisional=False, depth=3):
     flags = [arg for code in moves for arg in ("--play", code)]
     if stats is not None:
         flags.append("--profile")
     if only is not None:
-        rows = [list(rank) for rank in board.split("/")]
-        side = turn
-        for code in moves:
-            x, y, u, v = map(int, code)
-            rows[v][u], rows[y][x] = rows[y][x], "0"
-            side = "red" if side == "black" else "black"
-        current = "/".join(map("".join, rows))
+        current, side = position_after(board, turn, moves)
         choices = subprocess.check_output([exe, "legal", current, side], text=True).split()
         assert only in choices
         flags += [arg for code in choices if code != only for arg in ("--ban", code)]
-    words = subprocess.check_output([exe, "search", board, turn, "3", "10000", "1", *flags],
-                                    text=True, stderr=subprocess.PIPE).split()
+    env = {**os.environ, "CHESS_CPP_STABLE_ROOT": "1"} if provisional else None
+    words = subprocess.check_output([exe, "search", board, turn, str(depth), "10000", "1", *flags],
+                                    text=True, stderr=subprocess.PIPE, env=env).split()
     if stats is not None:
         stats.update(zip(words[::2], words[1::2]))
     return words[1], int(words[3])
@@ -32,6 +43,13 @@ search("start", "red", [], stats=opening_stats)
 assert int(opening_stats["legal_move_cache_hits"]) > 0
 assert int(opening_stats["legal_move_history_checks"]) == 0
 
+# After a single horse move no previous board has occurred twice. Loading
+# that move twice used to send quiet replies through repetition adjudication.
+one_move_stats = {}
+search("start", "red", ["1927"], stats=one_move_stats, depth=1)
+assert int(one_move_stats["legal_move_queries"]) > 0
+assert int(one_move_stats["legal_move_history_checks"]) == 0
+
 
 for board, side, cycle in [
     ("000010a00/0000b0100/00000c090/000000000/00a00000e/706000000/0000e00d7/000030000/000040000/083504000",
@@ -39,6 +57,13 @@ for board, side, cycle in [
     ("00abc0000/0000b0000/0000a0900/e20000000/000000000/700000001/000000000/000d34000/000050000/003000080",
      "black", ["7978", "4849", "7879", "4948"]),
 ]:
+    # One completed checking cycle is enough to prefer a non-repeating move,
+    # before the formal third-occurrence ban applies.
+    one_cycle = search(board, side, cycle, provisional=True)
+    assert one_cycle[0] != cycle[0], one_cycle
+    assert bookcheck(board, side, [], cycle[0]) == "ok"
+    assert bookcheck(board, side, cycle[:-1], cycle[-1]) == "skip"  # would repeat
+    assert bookcheck(board, side, cycle, one_cycle[0]) == "skip"  # prior root
     # The defender restores the third position one ply inside the search.
     line = cycle * 2
     stats = {}
@@ -54,6 +79,7 @@ for board, side, cycle in [
     assert move not in ("none", cycle[0])
     move, score = search(board, side, line, only=cycle[0])
     assert move == "none" and score < -998900
+    assert bookcheck(board, side, line, cycle[0]) == "skip"  # forbidden long check
 
 # Peaceful repeated layouts from an unbalanced position. After one cycle a
 # second occurrence remains playable. At three, the root and its parent agree.
@@ -69,3 +95,25 @@ except subprocess.CalledProcessError as error:
     assert "after a repetition draw" in error.stderr
 else:
     raise AssertionError("replay continued a neutral threefold")
+
+assert bookcheck(board, "red", cycle * 2, "0807") == "skip"  # terminal threefold
+assert bookcheck(board, "red", [], "0809") == "ok"
+assert bookcheck(board, "red", [], "0800") == "skip"  # rook blocked by own pawn
+bare = "00000c000/000000000/000000000/000000000/000000000/000000000/000000000/000000000/000000000/000050000"
+assert bookcheck(bare, "red", [], "4948") == "skip"  # legal move after a material draw
+
+# A 61-ply geometrically legal line with distinct positions and no captures.
+# The same quiet moves become sensitive to the draw clock after ply 58.
+horse = "000000000/0000c0000/00000b000/000000000/000000000/000000000/000000000/000000020/000000000/000500000"
+sequence = ("415177585150583750513749524139385152495741325745324145645251648551528573524273544252544641324658"
+            "525138395152394932414948413258463241484741504665504165445242475741524425424125044151042351502315"
+            "5040152340302315303115363141362841402849524149284150")
+line = [sequence[i:i+4] for i in range(0, len(sequence), 4)]
+for ply, expected in [(58, "ok"), (59, "skip"), (60, "skip")]:
+    assert bookcheck(horse, "black", line[:ply], line[ply]) == expected
+
+for move, origin, first, moves in [("9988", board, "red", "-"), ("0807", board, "green", "-"),
+                                   ("0807", horse, "black", "-"), ("0807", board, "red", "088")]:
+    error = subprocess.run([exe, "bookcheck", board, "red", move, origin, first, moves],
+                           text=True, capture_output=True)
+    assert error.returncode == 1 and not error.stdout and error.stderr

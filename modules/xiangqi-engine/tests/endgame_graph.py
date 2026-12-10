@@ -1,4 +1,4 @@
-"""Protocol regressions for the resident four-piece solver."""
+"""Protocol regressions for the resident up-to-five-piece solver."""
 import random
 import subprocess
 import sys
@@ -103,4 +103,11 @@ with subprocess.Popen([graph],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=
     worker.stdin.write(f"{after} 1 5000 {quiet} 0 {''.join(silent)}0807\n")
     worker.stdin.flush()
     assert worker.stdout.readline().startswith('error history continues after a repetition draw')
+    # Five pieces are accepted by the graph protocol. Hard positions may hit
+    # the bounded-memory/time limit and must fall back without corrupting it.
+    five='000bc0000/000000000/000000000/000000000/000000000/700000000/000000000/100000000/000000000/000500000'
+    worker.stdin.write(f"{five} 0 250 {five} 0 -\n")
+    worker.stdin.flush()
+    result=worker.stdout.readline().split()
+    assert result[0] in ('ok','limit'), result
     worker.stdin.close()

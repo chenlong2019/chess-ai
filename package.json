@@ -52,7 +52,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "engine:build": "cmake -S modules/xiangqi-engine -B modules/xiangqi-engine/build/release -DCMAKE_BUILD_TYPE=Release && cmake --build modules/xiangqi-engine/build/release --config Release",
-    "engine:test": "ctest --test-dir modules/xiangqi-engine/build/release -C Release --output-on-failure"
+    "engine:test": "ctest --test-dir modules/xiangqi-engine/build/release -C Release --output-on-failure",
+    "engine:benchmark": "node scripts/benchmark-xiangqi-cpp.mjs"
   },
   "private": true
 }

@@ -5,12 +5,27 @@
 #include <stdexcept>
 #include <vector>
 
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#define XIANGQI_NNUE_SSE2 1
+#elif defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#define XIANGQI_NNUE_NEON 1
+#endif
+
 namespace xiangqi {
 namespace {
 constexpr std::array<unsigned char, 8> magic{'X', 'Q', 'N', 'N', 'U', 'E', '1', 0};
 constexpr int turnFeature = NnueModel::features - 1;
 
 int pieceFeature(int piece, int square) { return (piece - 1) * 90 + square; }
+
+#if defined(XIANGQI_NNUE_SSE2)
+__m128i loadFourSignedWeights(const std::int16_t* weights) {
+    const auto packed = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(weights));
+    return _mm_unpacklo_epi16(packed, _mm_srai_epi16(packed, 15));
+}
+#endif
 
 std::uint32_t readLittle(const unsigned char*& cursor, int bytes) {
     std::uint32_t bits = 0;
@@ -56,7 +71,21 @@ NnueAccumulator::NnueAccumulator(const NnueModel& network, const Position& posit
     std::copy(model.hiddenBias.begin(), model.hiddenBias.end(), sums.begin());
     auto add = [&](int feature) {
         const auto& row = model.input[feature];
-        for (int i = 0; i < NnueModel::hidden; ++i) sums[i] += row[i];
+        int i = 0;
+#if defined(XIANGQI_NNUE_SSE2)
+        for (; i + 4 <= NnueModel::hidden; i += 4) {
+            const auto base = _mm_loadu_si128(reinterpret_cast<const __m128i*>(sums.data()+i));
+            const auto weight = loadFourSignedWeights(row.data()+i);
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(sums.data()+i),_mm_add_epi32(base,weight));
+        }
+#elif defined(XIANGQI_NNUE_NEON)
+        for (; i + 4 <= NnueModel::hidden; i += 4) {
+            const auto base = vld1q_s32(sums.data()+i);
+            const auto weight = vmovl_s16(vld1_s16(reinterpret_cast<const std::int16_t*>(row.data()+i)));
+            vst1q_s32(sums.data()+i,vaddq_s32(base,weight));
+        }
+#endif
+        for (; i < NnueModel::hidden; ++i) sums[i] += row[i];
     };
     (position.own[0] | position.own[1]).forEach([&](int square) {
         add(pieceFeature(position.cells[square], square));
@@ -86,7 +115,27 @@ const NnueAccumulator::Sums& NnueAccumulator::values() const {
         const auto& from = model.input[child.source];
         const auto& to = model.input[child.destination];
         const auto& removed = child.captured >= 0 ? model.input[child.captured] : empty;
-        for (int i = 0; i < NnueModel::hidden; ++i)
+        int i = 0;
+#if defined(XIANGQI_NNUE_SSE2)
+        for (; i + 4 <= NnueModel::hidden; i += 4) {
+            const auto base = _mm_loadu_si128(reinterpret_cast<const __m128i*>(parent.data()+i));
+            const auto added = loadFourSignedWeights(to.data()+i);
+            const auto moved = loadFourSignedWeights(from.data()+i);
+            const auto captured = loadFourSignedWeights(removed.data()+i);
+            const auto value = _mm_sub_epi32(_mm_add_epi32(base,added),_mm_add_epi32(moved,captured));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(child.sums.data()+i),value);
+        }
+#elif defined(XIANGQI_NNUE_NEON)
+        for (; i + 4 <= NnueModel::hidden; i += 4) {
+            const auto base = vld1q_s32(parent.data()+i);
+            const auto added = vmovl_s16(vld1_s16(reinterpret_cast<const std::int16_t*>(to.data()+i)));
+            const auto moved = vmovl_s16(vld1_s16(reinterpret_cast<const std::int16_t*>(from.data()+i)));
+            const auto captured = vmovl_s16(vld1_s16(reinterpret_cast<const std::int16_t*>(removed.data()+i)));
+            const auto value = vsubq_s32(vaddq_s32(base,added),vaddq_s32(moved,captured));
+            vst1q_s32(child.sums.data()+i,value);
+        }
+#endif
+        for (; i < NnueModel::hidden; ++i)
             child.sums[i] = parent[i] + to[i] - from[i] - removed[i];
     }
     return frames[ply].sums;
@@ -98,7 +147,46 @@ int NnueAccumulator::evaluate(const Position& position) const {
     const auto& sums = values();
     static constexpr NnueModel::Row zero{};
     const auto& tempo = position.turn ? model.input[turnFeature] : zero;
-    for (int i = 0; i < NnueModel::hidden; ++i)
+    int i = 0;
+#if defined(XIANGQI_NNUE_SSE2)
+    const __m128i low=_mm_setzero_si128();
+    const __m128i high=_mm_set1_epi16(127);
+    __m128i accumulator=low;
+    for (; i + 8 <= NnueModel::hidden; i += 8) {
+        const auto turnWeights=_mm_loadu_si128(reinterpret_cast<const __m128i*>(tempo.data()+i));
+        const auto sign=_mm_srai_epi16(turnWeights,15);
+        const auto first=_mm_add_epi32(
+            _mm_loadu_si128(reinterpret_cast<const __m128i*>(sums.data()+i)),_mm_unpacklo_epi16(turnWeights,sign));
+        const auto next=_mm_add_epi32(
+            _mm_loadu_si128(reinterpret_cast<const __m128i*>(sums.data()+i+4)),_mm_unpackhi_epi16(turnWeights,sign));
+        // Saturating to int16 first preserves every value inside the activation range.
+        const auto packed=_mm_min_epi16(_mm_max_epi16(_mm_packs_epi32(first,next),low),high);
+        const auto weights=_mm_loadu_si128(reinterpret_cast<const __m128i*>(model.output.data()+i));
+        accumulator=_mm_add_epi32(accumulator,_mm_madd_epi16(packed,weights));
+    }
+    accumulator=_mm_add_epi32(accumulator,_mm_shuffle_epi32(accumulator,_MM_SHUFFLE(1,0,3,2)));
+    accumulator=_mm_add_epi32(accumulator,_mm_shuffle_epi32(accumulator,_MM_SHUFFLE(2,3,0,1)));
+    dot=_mm_cvtsi128_si32(accumulator);
+#elif defined(XIANGQI_NNUE_NEON)
+    const int16x8_t low=vdupq_n_s16(0),high=vdupq_n_s16(127);
+    int32x4_t accumulator=vdupq_n_s32(0);
+    for (; i + 8 <= NnueModel::hidden; i += 8) {
+        const auto turnWeights=vld1q_s16(tempo.data()+i);
+        const auto first=vaddw_s16(vld1q_s32(sums.data()+i),vget_low_s16(turnWeights));
+        const auto next=vaddw_s16(vld1q_s32(sums.data()+i+4),vget_high_s16(turnWeights));
+        const auto packed=vminq_s16(vmaxq_s16(vcombine_s16(vqmovn_s32(first),vqmovn_s32(next)),low),high);
+        const auto weights=vld1q_s16(model.output.data()+i);
+        accumulator=vmlal_s16(accumulator,vget_low_s16(packed),vget_low_s16(weights));
+        accumulator=vmlal_s16(accumulator,vget_high_s16(packed),vget_high_s16(weights));
+    }
+#if defined(__aarch64__) || defined(_M_ARM64)
+    dot=vaddvq_s32(accumulator);
+#else
+    dot=vgetq_lane_s32(accumulator,0)+vgetq_lane_s32(accumulator,1)+
+        vgetq_lane_s32(accumulator,2)+vgetq_lane_s32(accumulator,3);
+#endif
+#endif
+    for (; i < NnueModel::hidden; ++i)
         dot += std::clamp<std::int32_t>(sums[i] + tempo[i], 0, 127) * model.output[i];
     const auto correction = (std::int64_t(dot) + model.outputBias) / NnueModel::divisor;
     return position.base + static_cast<int>(std::clamp<std::int64_t>(correction, -4000, 4000));

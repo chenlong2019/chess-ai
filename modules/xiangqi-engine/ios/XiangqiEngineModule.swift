@@ -6,6 +6,7 @@ public final class XiangqiEngineModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("XiangqiEngine")
+    Constant("hintMaxDepth") { 64 }
     Function("begin") { self.engine.beginRequest() }
     Function("cancel") { (request: Int) in self.engine.cancelRequest(request) }
     AsyncFunction("search") { (request: Int, input: [String: Any]) -> [String: Any] in

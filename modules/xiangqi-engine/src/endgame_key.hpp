@@ -23,7 +23,7 @@ inline Key afterMove(Key parent,Move move,int movingPiece) {
         child |= Key(entry)<<shift;
         shift+=pieceBits;
     };
-    // Reading from the low bits visits at most four pieces, from the highest
+    // Reading from the low bits visits at most five pieces, from the highest
     // square down. Drop the source and any capture, inserting the destination
     // at its sorted position so every path to the same board has the same key.
     const int destination=movingPiece*90+move.to;

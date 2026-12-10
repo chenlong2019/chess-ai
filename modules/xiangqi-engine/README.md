@@ -20,6 +20,33 @@ npm run engine:serve
 
 四子残局协议测试还需要 Python 3。网页使用 8787 服务。环境变量 `CHESS_CPP_EXE` 可以覆盖默认可执行文件。
 
+Windows 上切换已有构建的工具链时，先保留原构建目录，用空的 `build/release` 配置。使用 MinGW-w64 和 Ninja 构建 x64 版本时，可在 64 位工具链的终端运行以下命令。`g++ -dumpmachine` 应显示 `x86_64-w64-mingw32`。
+
+```sh
+cmake -S modules/xiangqi-engine -B modules/xiangqi-engine/build/release -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS=-static
+npm run engine:build
+npm run engine:test
+```
+
+### 搜索开关对照
+
+以下选项对单次 `search` 或常驻 `serve` 的单条请求生效，值为 `0` 或 `1`。CLI 默认全关，`CHESS_CPP_STABLE_ROOT=1` 启用整组策略，命令行参数可逐项覆盖。网页和 iOS 对弈沿用原有的整组预设。
+
+| CLI 选项 | 比赛计划字段 | 控制的行为 |
+|---|---|---|
+| `--root-verification` | `rootVerification` | 迭代加深更换首选时，单独复搜原首选和新首选 |
+| `--forward-pruning` | `forwardPruning` | 反向无望剪枝、razoring、浅层无望剪枝及晚着剪枝 |
+| `--singular-extension` | `singularExtension` | 验证其他候选后，为明显优于其他着法的置换表候选延伸搜索 |
+| `--root-heuristics` | `rootHeuristics` | 根节点的重复回避和走子节奏惩罚 |
+
+用同一局面、历史、模型、线程数与用时对照。下例单独开启前向剪枝。比赛计划的 `search` 可设置共享布尔值，`players.a.search` 和 `players.b.search` 可按引擎覆盖，换色后仍跟随同一引擎。带 `--profile` 时，`root_rechecks` 统计尝试复核首选变化的次数，`root_recheck_nodes` 统计这些复核实际访问的节点，包含超时前已完成的工作。总节点数 `nodes` 已包含复核节点。
+
+```powershell
+$engine = ".\modules\xiangqi-engine\build\release\chess-cpp.exe"
+$model = ".\modules\xiangqi-engine\models\xiangqi-v3.nnue"
+& $engine search start red 64 5000 1 --nnue $model --root-verification 0 --forward-pruning 1 --singular-extension 0 --root-heuristics 0
+```
+
 单线程命令 `chess-cpp search start red 6 60000 1 --profile` 可用来检查排序收益。`first_move_cutoffs / beta_cutoffs` 是主搜索中由第一步可走着法触发的 beta 截断占比。`multi_move_lists` 统计根节点以下有多个候选的列表，包含静态搜索，其中执行完整排序的次数记为 `sorted_lists`。`mate_distance_cutoffs` 单独记录因杀棋距离超出当前搜索窗口而截断的次数。
 
 `legal_move_queries` 是搜索查询“行棋方是否还有合法着”的总次数，`legal_move_cache_hits` 是直接复用盘面结果的次数。可能涉及长将或长捉时，引擎按本分支的历史重新判断，这些查询计入 `legal_move_history_checks`。

@@ -1,7 +1,9 @@
 #include "xiangqi.hpp"
+#include "score.hpp"
 #include <algorithm>
 #include "endgame.hpp"
 #include "endgame_key.hpp"
+#include "search_history.hpp"
 #include "search_tactics.hpp"
 #include <chrono>
 #include <thread>
@@ -51,6 +53,45 @@ void checkLooseRookThreats() {
           1,blackRook,false,"second red rook defends B0");
     check("000000000/0000c0000/000000000/080000000/000000000/000000000/000000000/000000000/000000000/010500000",
           1,{28,37},false,"sliding down the same open file adds no threat");
+}
+void checkPalaceCongestion() {
+    const auto open=Position::parse(
+        "000bc0000/000000000/0090d0000/000000000/000000000/000000000/000000000/000000000/000000000/000500000",0);
+    const auto blocked=Position::parse(
+        "0000c0000/0000b0000/0090d0000/000000000/000000000/000000000/000000000/000000000/000000000/000500000",0);
+    require(detail::blockedPalaceExits(open,1)==0,"open palace center has no blocked exits");
+    require(detail::blockedPalaceExits(blocked,1)==3,"center advisor must report king, cannon and horse exits");
+}
+void checkTranspositionPersistence() {
+    auto position=Position::parse(
+        "80abcba08/000000000/0d90009d0/e0e0e000e/000000e00/007200000/700070707/060000260/000000000/103454301",1);
+    Options options;
+    options.depth=6;
+    options.milliseconds=30000;
+    options.setGameplayPreset(true);
+    const auto first=search(position,options);
+    const auto second=search(position,options);
+    require(first.best==second.best,"persistent TT changed the selected move");
+    require(second.nodes*2<first.nodes,"persistent TT did not retain useful depth");
+}
+void checkHistoryReload() {
+    auto p=Position::parse(initial,0);
+    const std::vector<Move> cycle={{82,65},{1,20},{65,82},{20,1}};
+    std::vector<StepRecord> line;
+    detail::SearchHistory history;
+    for(int lap=0;lap<2;++lap) {
+        for(Move move:cycle) {
+            line.push_back({p,move});
+            p.make(move);
+        }
+        history.init(line);
+        const auto signature=history.signature();
+        history.init(line);
+        require(history.signature()==signature,"reloading the same reversible line changed its signature");
+        require(history.classify(p)==(lap==0?Repetition::none:Repetition::draw),"wrong repetition after reload");
+    }
+    history.init({});
+    require(!history.hasDoubles() && history.signature()==0,"empty history must reset previous cycles");
 }
 void checkEndgameKeys(Position& p,endgame_key::Key parent,int depth,int& captures) {
     for(Move move:p.legal()) {
@@ -113,7 +154,7 @@ void checkLastAttacker() {
     for(Move m:position.legal()) if(!(m==takePawn)) options.banned.push_back(m);
     options.depth=32;
     auto forced=search(position,options);
-    require(forced.best==takePawn && forced.score==0 && forced.depth==1 && forced.nodes==1,
+    require(forced.best==takePawn && forced.score==0 && forced.depth==1 && forced.nodes==1 && forced.proven,
             "immediate material draw needs only one child");
     std::atomic<bool> cancelled{true};
     options.cancel=&cancelled;
@@ -122,7 +163,7 @@ void checkLastAttacker() {
     int pawn=position.make(takePawn);
     options={};
     const auto drawn=search(position,options);
-    require(position.attackingPieces==0 && drawn.best.from<0 && drawn.score==0 && !drawn.nodes,
+    require(position.attackingPieces==0 && drawn.best.from<0 && drawn.score==0 && !drawn.nodes && drawn.proven,
             "no attacking material at root");
     auto legal=position.legal();
     require(!legal.empty(),"game 27 still has legal moves on the board");
@@ -255,6 +296,49 @@ int main(int argc,char** argv) {
         checkNonCaptureClock();
         checkFlyingGeneralPins();
         checkLooseRookThreats();
+        checkPalaceCongestion();
+        checkTranspositionPersistence();
+        checkHistoryReload();
+        {
+            const Result failHigh{{9,10},-120,7,318};
+            const Result shallower{{4,13},-90,6,215};
+            const std::vector<detail::RootCandidate> partialWindow{{},{failHigh,detail::RootBound::lower},
+                {shallower,detail::RootBound::exact},{}};
+            require(detail::bestCompletedRoot(partialWindow,7).best==failHigh.best,
+                    "unfinished candidates must not win a negative aspiration window");
+            require(detail::bestCompletedRoot(partialWindow,8).depth==0,"no completed root at this depth");
+        }
+        {
+            Options options;
+            options.depth=20;
+            const Result first{{8,7},125,1,0}, second{{75,25},104,2,0};
+            options.rootVerification=false;
+            require(detail::shouldPublishIteration(options,first,second,false),
+                    "without verification a changed leader must publish at the completed depth");
+            options.rootVerification=true;
+            require(!detail::shouldPublishIteration(options,first,second,false),
+                    "verification may hold an unconfirmed change of leader");
+            require(detail::shouldPublishIteration(options,first,second,true),
+                    "a confirmed change of leader must publish");
+            options.depth=2;
+            require(detail::shouldPublishIteration(options,first,second,false),
+                    "an iteration at the requested depth must publish");
+        }
+        {
+            // B raises alpha before A searches. Both report the same score,
+            // but only B proved it. Iteration order still places A first.
+            for(int score:{-120,100,998992}) {
+                const Result a{{9,10},score,7,300}, b{{4,13},score,7,500};
+                const int beta=score+1;
+                const detail::RootCandidate bounded{a,detail::rootBound(score,score,beta)};
+                const detail::RootCandidate exact{b,detail::rootBound(score,score-10,beta)};
+                require(detail::bestCompletedRoot({bounded,exact},7).best==b.best &&
+                        detail::bestCompletedRoot({exact,bounded},7).best==b.best,
+                        "a tied fail-low cannot claim another root move's exact score");
+                require(detail::rootBound(score,score-10,score)==detail::RootBound::lower,
+                        "a fail-high at beta needs a wider root search");
+            }
+        }
         // Removing a cannon screen also uncovers a horse leg. The rook takes
         // the cannon and the horse recaptures; later both kings move.
         checkAttackLine("000c00000/000000000/00a000000/000000000/000000000/607008000/002000000/000000000/000000000/000050000",
@@ -284,6 +368,20 @@ int main(int argc,char** argv) {
             require(!cannon.captureTargetDefended(capture),"capture removes cannon screen");
             auto horse=Position::parse("000c00000/000000000/000000000/000000000/000000000/000000000/000000000/00000e000/000940000/000005000",0);
             require(horse.captureTargetDefended({76,68}),"capture unblocks defender's horse leg");
+        }
+        {
+            // After D0-D1 the black rook has only two captures, both into squares
+            // defended by the red horse. Neither can reach the late SEE cutoff.
+            auto position=Position::parse("0000c0000/000000000/000000000/000000000/070080000/002000000/000070000/000000000/000000000/000500000",0);
+            Options options;
+            options.depth=1;
+            for(Move move:position.legal())
+                if(move.code()!="3938") options.banned.push_back(move);
+            QStats stats;
+            options.stats=&stats;
+            const auto result=search(position,options);
+            require(result.best.code()=="3938" && stats.captures>=2 && stats.seeCalls==0,
+                    "quiescence skips exchange scoring for early capture alternatives");
         }
         {
             auto horseNet=Position::parse("00abc8000/0000b0000/a000d0000/e02000000/00e00000e/000060010/7000e0000/000000000/000040000/000054300",0);
@@ -339,6 +437,17 @@ int main(int argc,char** argv) {
             search(p,mobile);
             abort.join();
             require(std::chrono::steady_clock::now()-start<std::chrono::seconds(5),"native search cancellation");
+            mobile.fixedDepth=true;
+            mobile.depth=64;
+            mobile.milliseconds=0;
+            mobile.setGameplayPreset(true);
+            cancel=false;
+            std::thread cancelHint([&] {std::this_thread::sleep_for(std::chrono::milliseconds(25)); cancel=true;});
+            start=std::chrono::steady_clock::now();
+            auto hint=search(p,mobile);
+            cancelHint.join();
+            require(hint.depth<64 && !hint.proven && std::chrono::steady_clock::now()-start<std::chrono::seconds(5),
+                    "fixed-depth search and its root rechecks must respect cancellation");
             EndgameSolver solver(true);
             auto horse=Position::parse("000000000/0000c0000/00000b000/000000000/000000000/000000000/000000000/000000020/000000000/000500000",1);
             std::vector<StepRecord> suffix;

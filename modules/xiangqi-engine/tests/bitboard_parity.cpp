@@ -122,6 +122,8 @@ std::vector<Move> exercise(Position& p, Totals& totals) {
     const auto expected = referenceMoves(p);
     expect(p.legal() == expected, p, "legal moves or order");
     expect(p.hasLegalMove() == !expected.empty(), p, "early-exit legal witness");
+    expect(p.hasLegalMove(p.check(turn)) == !expected.empty(), p, "legal witness with known check status");
+    expect(p.firstLegalMove(p.check(turn)) == (expected.empty() ? Move{} : expected.front()), p, "first legal witness or no move");
     std::vector<Move> captures;
     for (Move m : expected) {
         auto after = original;

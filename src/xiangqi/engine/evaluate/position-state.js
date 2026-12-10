@@ -17,7 +17,7 @@ const rays = Array.from({length: 90}, (_, sq) => dirs.map(([dx,dy]) => {
         line.push(y * 9 + x)
     return line
 }))
-const steps = Array.from({length: 15}, (_, p) => Array.from({length: 90}, (_, sq) => {
+export const steps = Array.from({length: 15}, (_, p) => Array.from({length: 90}, (_, sq) => {
     const kind = kindOf(p), red = p <= 7, x = sq % 9, y = Math.floor(sq / 9)
     const crossed = red ? y < 5 : y > 4
     let offsets

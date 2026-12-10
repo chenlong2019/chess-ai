@@ -91,6 +91,62 @@ std::vector<Move> repetitionBans(const Position& p,const std::vector<StepRecord>
     }
     return result;
 }
+std::vector<Move> avoidableRepeatingChecks(const Position& p,const std::vector<StepRecord>& line) {
+    std::vector<Move> result;
+    for(Move move:p.legal()) {
+        if(p.cells[move.to]) continue;
+        Position after=p;
+        after.make(move);
+        if(!after.check(after.turn) || !after.hasLegalMove()) continue;
+        bool repeatedMove=false,repeatedBoard=false;
+        for(std::size_t i=line.size();i-->0;) {
+            const auto& step=line[i];
+            if(step.before.cells[step.move.to]) break;
+            repeatedMove |= step.before.turn==p.turn && step.move==move;
+            repeatedBoard |= step.before.hash==after.hash && step.before.cells==after.cells;
+            if(repeatedMove && repeatedBoard) break;
+        }
+        if(repeatedMove && repeatedBoard) result.push_back(move);
+    }
+    return result;
+}
+std::vector<Move> avoidableRepeatedTempoMoves(const Position& p,const std::vector<StepRecord>& line) {
+    const StepRecord* previous=nullptr;
+    for(std::size_t i=line.size();i-->0;) if(line[i].before.turn==p.turn) {
+        previous=&line[i];
+        break;
+    }
+    if(!previous || kind(previous->before.cells[previous->move.from])!=6) return {};
+    const int previousPiece=previous->before.cells[previous->move.from];
+    if(p.cells[previous->move.to]!=previousPiece) return {};
+    Position afterPrevious=previous->before;
+    afterPrevious.make(previous->move);
+    if(afterPrevious.check(afterPrevious.turn) || p.check(p.turn)) return {};
+    Position opponent=p;
+    opponent.turn^=1;
+    opponent.hash^=geometry().turnKey;
+    const auto threats=opponent.legal(true);
+    if(std::any_of(threats.begin(),threats.end(),[&](Move move){return move.to==previous->move.to;})) return {};
+    std::vector<Move> result;
+    for(Move move:p.legal()) {
+        if(move.from!=previous->move.to) continue;
+        const int captured=kind(p.cells[move.to]);
+        // Preserve genuine tactical captures of a rook, horse or cannon.
+        // Otherwise a second consecutive cannon turn for a pawn, advisor or
+        // elephant is almost always a tempo loss once the cannon is safe.
+        if(captured && captured!=1 && captured!=2 && captured!=6) {
+            Position after=p;
+            after.make(move);
+            if(!after.check(after.turn)) result.push_back(move);
+            continue;
+        }
+        if(p.cells[move.to]) continue;
+        Position after=p;
+        after.make(move);
+        if(!after.check(after.turn)) result.push_back(move);
+    }
+    return result;
+}
 Options replay(Position& position,const std::vector<Move>& moves,Options options) {
     if(options.quietPlies<0 || options.quietPlies>nonCaptureLimit)
         throw std::invalid_argument("quiet plies must be 0..60");

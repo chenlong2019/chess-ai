@@ -15,6 +15,7 @@ class SearchHistory {
     static std::uint64_t bit(std::uint64_t hash) { return std::uint64_t{1}<<(hash&63); }
 public:
     void init(const std::vector<StepRecord>& line) {
+        frames.clear();
         frames.reserve(line.size()+96);
         for(const auto& step:line) push(step.before,step.move);
     }

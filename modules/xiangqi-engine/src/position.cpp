@@ -257,9 +257,43 @@ bool visitLegal(const Position& pos,bool capturesOnly,bool inCheck,Visitor visit
     return false;
 }
 }
+Move Position::firstLegalMove(bool inCheck) const {
+    Move first;
+    visitLegal(*this,false,inCheck,[&](Move m){ first=m; return true; });
+    return first;
+}
 bool Position::hasLegalMove() const {
-    // Only one witness is needed, so directly verify candidates.
-    return visitLegal(*this,false,true,[](Move){return true;});
+    // With unknown check status, verify the witness directly.
+    return hasLegalMove(true);
+}
+bool Position::hasLegalMove(bool inCheck) const {
+    if(!inCheck) {
+        // A pawn away from its own general's lines and horse legs can move
+        // straight ahead without exposing check or adding a cannon screen.
+        static constexpr auto safeSources=[] {
+            std::array<std::array<Bitboard,90>,2> masks{};
+            for(int side=0;side<2;++side) for(int general=0;general<90;++general) {
+                if(general%9<3 || general%9>5 || (side ? general/9>2 : general/9<7)) continue;
+                for(int from=0;from<90;++from) {
+                    const int x=from%9,y=from/9;
+                    const int dx=x-general%9,dy=y-general/9;
+                    const int nextRank=y+(side?1:-1);
+                    if(nextRank<0 || nextRank>=10 || !dx || !dy || nextRank==general/9 ||
+                       ((dx==1 || dx==-1) && (dy==1 || dy==-1))) continue;
+                    auto& mask=masks[side][general];
+                    (from<64?mask.lo:mask.hi)|=std::uint64_t{1}<<(from%64);
+                }
+            }
+            return masks;
+        }();
+        auto pawns=pieces[7+7*turn]&safeSources[turn][king[turn]];
+        while(pawns.any()) {
+            const int to=pawns.pop()+(turn?9:-9);
+            if(!own[turn].has(to) && to!=king[1-turn]) return true;
+        }
+    }
+    // A single legal move is sufficient.
+    return visitLegal(*this,false,inCheck,[](Move){return true;});
 }
 void Position::legal(std::vector<Move>& out,bool capturesOnly) const {
     legal(out,capturesOnly,check(turn));
@@ -267,6 +301,10 @@ void Position::legal(std::vector<Move>& out,bool capturesOnly) const {
 void Position::legal(std::vector<Move>& out,bool capturesOnly,bool inCheck) const {
     out.clear();
     visitLegal(*this,capturesOnly,inCheck,[&](Move m){out.push_back(m); return false;});
+}
+void Position::legalCapturesTo(std::vector<Move>& out,int target) const {
+    out.clear();
+    visitLegal(*this,true,check(turn),[&](Move m){if(m.to==target) out.push_back(m); return false;});
 }
 std::vector<Move> Position::legal(bool capturesOnly) const {
     std::vector<Move> out;

@@ -4,6 +4,14 @@
 #include <cmath>
 
 namespace xiangqi::detail {
+inline const Bitboard& fileMask(int file) {
+    static const auto masks=[] {
+        std::array<Bitboard,9> values{};
+        for(int x=0;x<9;++x) for(int rank=0;rank<10;++rank) values[x].set(rank*9+x);
+        return values;
+    }();
+    return masks[file];
+}
 inline int blockers(const Position& pos,int a,int b,int ignore=-1) {
     if(a==b || (a%9!=b%9 && a/9!=b/9)) return -1;
     const int step=(b>a?1:-1)*(a%9==b%9?9:1);
@@ -23,6 +31,27 @@ inline int placementBonus(int p,int s) {
 inline int exposurePenalty(int k,bool defended,bool cheaper) {
     const int percent=(defended?0:8)+(cheaper?6:0);
     return (value[k]*percent+50)/100;
+}
+inline int blockedPalaceExits(const Position& pos,int color) {
+    const int center=(color?1:8)*9+4;
+    const int occupier=pos.cells[center];
+    if(!occupier || side(occupier)!=color || kind(occupier)==5) return 0;
+    int blocked=0;
+    pos.own[color].forEach([&](int square) {
+        const int piece=pos.cells[square];
+        const int k=kind(piece);
+        if(k==2) {
+            for(auto step:geometry().steps[piece][square])
+                if(step.to==center && (step.block<0 || !pos.cells[step.block])) { ++blocked; break; }
+        } else if((k==1 || k==6) &&
+                  (square/9==center/9 || square%9==center%9) && blockers(pos,square,center)==0) {
+            ++blocked;
+        } else if(k==5) {
+            for(auto step:geometry().steps[piece][square])
+                if(step.to==center) { ++blocked; break; }
+        }
+    });
+    return blocked;
 }
 
 template<bool collect=false,class AttackMap>
@@ -52,7 +81,11 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
         if(k==1) {
             const int mobile=data.mobility(pos,c,s);
             if constexpr(collect) sample->features[rookMobility]+=sign*mobile;
-            total+=sign*4*mobile;
+            const auto pawns=pos.pieces[7]|pos.pieces[14];
+            const int linePawns=(pawns&fileMask(x)).count();
+            const int ownPawns=(pos.pieces[7+7*c]&fileMask(x)).count();
+            const int lineBonus=linePawns==0?14:(ownPawns==0?7:0);
+            total+=sign*(4*mobile+lineBonus);
             return;
         }
         if(k==2) {
@@ -91,7 +124,7 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
             if(phase<=2) for(auto st:g.steps[5+7*e][other])
                 if(!cells[st.to] && data.screened(c,st.to) && blockers(pos,s,st.to,other)==1) bonus+=14;
             data.forCannonTarget(s,[&](int to) {
-                if(side(cells[to])!=e) return;
+                if(!cells[to] || side(cells[to])!=e) return;
                 int target=kind(cells[to]);
                 if(target==1||target==2||target==6) {
                     const bool defended=data.attacked(e,to);
@@ -135,6 +168,33 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
     if(phase<=2 && !counts[0][1] && !counts[1][1]) for(int c=0;c<2;++c) {
         int guards=counts[1-c][3]+counts[1-c][4];
         if(counts[c][2]+counts[c][6]==1 && !counts[c][7] && guards>=3) total+=(c?1:-1)*24*guards;
+    }
+    for(int c=0;c<2;++c)
+        total+=(c?-1:1)*12*std::min(3,blockedPalaceExits(pos,c));
+    for(int c=0;c<2;++c) {
+        int coordination=0;
+        const int rook=1+7*c,horse=2+7*c;
+        if(counts[c][1]>=2) {
+            auto squares=pos.pieces[rook];
+            const int first=squares.pop(),second=squares.pop();
+            if(first>=0 && second>=0 && (first/9==second/9 || first%9==second%9) &&
+               blockers(pos,first,second)==0) coordination+=16;
+        }
+        if(counts[c][2]>=2) {
+            auto squares=pos.pieces[horse];
+            const int first=squares.pop(),second=squares.pop();
+            if(first>=0 && second>=0) {
+                bool linked=false;
+                for(auto step:geometry().steps[horse][first])
+                    if(step.to==second && (step.block<0 || !pos.cells[step.block])) { linked=true; break; }
+                if(linked) coordination+=12;
+            }
+        }
+        int palace=0;
+        for(int row=c?7:0;row<(c?10:3);++row) for(int x=3;x<=5;++x)
+            if(data.attacked(c,row*9+x)) ++palace;
+        coordination+=2*std::min(6,palace);
+        total+=(c?-1:1)*coordination;
     }
     if(phase==1 && pos.attackingPieces<=2) {
         const int attacker=counts[0][6]?0:1, defender=1-attacker;

@@ -4,7 +4,7 @@ import { openingLines } from './selfplay-openings.js'
 import { squareValues } from './evaluate/evaluate.js'
 import { SearchTrace, PositionNode, MoveEdge } from './search-trace.js'
 
-import { rankTable, fileTable, createSliderLines, createPositionState, buildPositionState, tacticalTerms } from './evaluate/position-state.js'
+import { rankTable, fileTable, createSliderLines, createPositionState, buildPositionState, tacticalTerms, steps } from './evaluate/position-state.js'
 
 // 中国象棋 AI
 // 棋盘为标准 10x9：红方在 5-9 行，黑方在 0-4 行。
@@ -98,6 +98,7 @@ function initKingPos(board) {
 }
 const INF = 999999
 const MATE_SCORE = INF - 1000
+export const SEARCH_DEPTH_LIMIT = 32
 const MAX_DEPTH = 10
 const TIME_LIMIT = 1600
 const ROWS = 10
@@ -764,6 +765,26 @@ const evalKeys = Array(EVAL_CACHE_SIZE)
 const evalScores = new Int32Array(EVAL_CACHE_SIZE)
 let dangerEnabled = true
 
+function blockedPalaceExits(board, state, red) {
+    const center = (red ? 8 : 1) * 9 + 4
+    const occupier = board[center]
+    if (!occupier || isRedPiece(occupier) !== red || isKing(occupier)) return 0
+    let blocked = 0
+    for (let i = 0; i < state.count; i++) {
+        const sq = state.squares[i], piece = board[sq]
+        if (isRedPiece(piece) !== red) continue
+        const kind = (piece - 1) % 7 + 1
+        if (kind === 2) {
+            if (steps[piece][sq].some(step => step.to === center && (step.block < 0 || !board[step.block]))) blocked++
+        } else if ((kind === 1 || kind === 6) &&
+            (Math.floor(sq / 9) === Math.floor(center / 9) || sq % 9 === center % 9) &&
+            countLinePieces(board, sq % 9, Math.floor(sq / 9), center % 9, Math.floor(center / 9)) === 0) {
+            blocked++
+        } else if (kind === 5 && steps[piece][sq].some(step => step.to === center)) blocked++
+    }
+    return blocked
+}
+
 function evaluateBoard(board, hash) {
     const started = profile ? performance.now() : 0
     if (profile) profile.evalCalls++
@@ -810,7 +831,15 @@ function evaluateBoard(board, hash) {
                     board[y][x === 0 ? 1 : 7] === (red ? PIECE.RED_HORSE : PIECE.BLACK_HORSE)) {
                     development -= sign * 18
                 }
-                bonus += 4 * state.mobility[sq]
+                let linePawns = 0
+                let ownPawns = 0
+                for (let rank = 0; rank < 10; rank++) {
+                    const linePiece = board[rank][x]
+                    if (!linePiece || (linePiece - 1) % 7 + 1 !== 7) continue
+                    linePawns++
+                    ownPawns += (linePiece <= 7) === red
+                }
+                bonus += 4 * state.mobility[sq] + (linePawns === 0 ? 14 : ownPawns === 0 ? 7 : 0)
                 break
             case PIECE.RED_HORSE:
             case PIECE.BLACK_HORSE:
@@ -838,6 +867,38 @@ function evaluateBoard(board, hash) {
         }
 
         score += red ? bonus : -bonus
+    }
+    for (const red of [true, false]) {
+        score += (red ? 1 : -1) * 12 * Math.min(3, blockedPalaceExits(board, state, red))
+    }
+    for (const red of [true, false]) {
+        const sign = red ? 1 : -1
+        const rooks = [], horses = []
+        for (let i = 0; i < state.count; i++) {
+            const sq = state.squares[i], piece = board[sq]
+            if (isRedPiece(piece) !== red) continue
+            const kind = (piece - 1) % 7 + 1
+            if (kind === 1) rooks.push(sq)
+            if (kind === 2) horses.push(sq)
+        }
+        let coordination = 0
+        if (rooks.length >= 2) {
+            const [first, second] = rooks
+            if ((Math.floor(first / 9) === Math.floor(second / 9) || first % 9 === second % 9) &&
+                countLinePieces(board, first % 9, Math.floor(first / 9), second % 9, Math.floor(second / 9)) === 0) coordination += 16
+        }
+        if (horses.length >= 2) {
+            const [first, second] = horses
+            const piece = red ? PIECE.RED_HORSE : PIECE.BLACK_HORSE
+            if (steps[piece][first].some(step => step.to === second && (step.block < 0 || !board[step.block]))) coordination += 12
+        }
+        const side = red ? 0 : 1
+        let palace = 0
+        for (let y = red ? 0 : 7; y < (red ? 3 : 10); y++) for (let x = 3; x <= 5; x++) {
+            if (state.attacks[side * 90 + y * 9 + x]) palace++
+        }
+        coordination += 2 * Math.min(6, palace)
+        score += sign * coordination
     }
     score += Math.sign(development) * Math.round(Math.abs(development) * Math.max(0, state.phase - 8) / 8)
     if (slot >= 0) { evalKeys[slot] = hash; evalScores[slot] = score }
@@ -1655,7 +1716,7 @@ function phaseDepthLimit(board, normalLimit) {
             }
         }
     }
-    return 32
+    return SEARCH_DEPTH_LIMIT
 }
 
 function runSearch(rootBoard, redTurn, options) {
@@ -1665,7 +1726,7 @@ function runSearch(rootBoard, redTurn, options) {
     const board = copyBoard(rootBoard)
     initKingPos(board)
     if (!board.attackingPieces) return null
-    const maxDepth = Math.max(1, Math.min(options.maxDepth ?? phaseDepthLimit(rootBoard, MAX_DEPTH), 32))
+    const maxDepth = Math.max(1, Math.min(options.maxDepth ?? phaseDepthLimit(rootBoard, MAX_DEPTH), SEARCH_DEPTH_LIMIT))
     const timeLimit = Math.max(50, options.timeLimit ?? TIME_LIMIT)
     const started = Date.now()
     const hardDeadline = started + timeLimit
@@ -1688,7 +1749,7 @@ function runSearch(rootBoard, redTurn, options) {
 
     lastPv = []
     const checked = isKingInCheck(board, redTurn, evasionFilter)
-    const sparse = phaseDepthLimit(rootBoard, 0) === 32
+    const sparse = phaseDepthLimit(rootBoard, 0) === SEARCH_DEPTH_LIMIT
     board.endgameQuiet = sparse && options.endgameQuiet !== false
     if (canExtend && (checked || sparse)) deadline = hardDeadline
     let rootMoves = generateLegalMoves(board, redTurn, false, checked ? evasionFilter : null).filter(move => allowedRootMove(move, options.banned))
@@ -1719,7 +1780,7 @@ function runSearch(rootBoard, redTurn, options) {
         const layerRetries = profile?.retries ?? 0
         const layerNodes = nodeCount
         const layerResearches = profile?.researches ?? 0
-        let radius = tuning.aspiration && depth >= 3 ? 64 : INF * 2
+        let radius = tuning.aspiration && depth >= 5 ? 64 : INF * 2
         let iteration
         let exact = false
         do {
@@ -1923,6 +1984,22 @@ export function playedPositionScore(board, redTurn, timeLimit = 400) {
 export function forcedWinDistance(score) {
     return Math.abs(score) >= MATE_THRESHOLD ? MATE_SCORE - Math.abs(score) : null
 }
+
+// One synchronous position inspection. No mutable search board or king
+// coordinates are retained across an asynchronous hint's scheduling slices.
+export function inspectHintPosition(position, red) {
+    const board = copyBoard(position)
+    initKingPos(board)
+    if (!redKingPos || !blackKingPos) return { moves: [], score: 0, checked: true, attackers: 0 }
+    const checked = isKingInCheck(board, red, evasionFilter)
+    const moves = generateLegalMoves(board, red, false, checked ? evasionFilter : null)
+    const priority = m => m.capture ? 16 * getVal(m.capture) - getVal(m.piece) : 0
+    moves.sort((a, b) => priority(b) - priority(a))
+    return { moves, checked, attackers: board.attackingPieces,
+        score: (red ? 1 : -1) * evaluateBoard(board) }
+}
+
+export { MATE_SCORE, QUIESCENCE_MAX_PLY, updateZobristMake }
 
 let sliderReference
 function verifyNode(board, hash, redTurn) {
