@@ -8,6 +8,24 @@ export const iosCloudBook: ReturnType<typeof import('./cloudBook').createCloudBo
 const serviceEndpoint = () => process.env.EXPO_PUBLIC_CHESS_CPP_URL ?? `http://${window.location.hostname}:8787`;
 
 export async function requestCpp(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
+  try {
+    return await timedServiceSearch(input, signal);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return requestAnalysis('move', { ...input, moveDeadline: Math.max(input.moveDeadline ?? 0, Date.now() + 200) }, undefined, signal);
+  }
+}
+
+export async function requestPonder(input: Input, signal: AbortSignal): Promise<Jobs['move'] | null> {
+  try {
+    return await timedServiceSearch({ ...input, book:false, cppThreads:1 }, signal);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return null;
+  }
+}
+
+async function timedServiceSearch(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
   const endpoint = serviceEndpoint();
   const remote = new AbortController();
   const cancel = () => remote.abort();
@@ -18,11 +36,8 @@ export async function requestCpp(input: Input, signal: AbortSignal): Promise<Job
     const health = await fetch(endpoint + '/health', { signal: remote.signal });
     if (!health.ok || (await health.json()).engine !== 'chess-cpp') throw Error('Engine unavailable');
     clearTimeout(timeout);
-    timeout = setTimeout(cancel, Math.max(1, (input.moveDeadline ?? Date.now() + 5000) - Date.now() + 500));
+    timeout = setTimeout(cancel, Math.max(1, (input.moveDeadline ?? Date.now() + (input.timeMs ?? 5000)) - Date.now() + 500));
     return await searchService(endpoint, input, remote.signal);
-  } catch (error) {
-    if (signal.aborted) throw error;
-    return requestAnalysis('move', { ...input, moveDeadline: Math.max(input.moveDeadline ?? 0, Date.now() + 200) }, undefined, signal);
   } finally {
     clearTimeout(timeout);
     signal.removeEventListener('abort', cancel);

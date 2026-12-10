@@ -4,7 +4,7 @@ import type { PieceColor } from '../types';
 import { useAppearance } from '../appearance';
 
 interface Props {
-  moves: { name: string; score: number; depth: number }[];
+  moves: { name: string; score: number; depth: number; solved?: boolean }[];
   turn: PieceColor;
   finished: boolean;
 }
@@ -33,11 +33,12 @@ export function MoveAnalysis({ moves, turn, finished }: Props) {
     <ScrollView key={turn} nestedScrollEnabled style={styles.list}>
       {moves.map((move, i) => {
         const score=formatScore(move.score,turn);
-        return <View accessible accessibilityLabel={`${move.name}，评分 ${score}，深度 ${move.depth} 层`}
+        const depth=move.solved ? '残局图' : move.depth+' 层';
+        return <View accessible accessibilityLabel={`${move.name}，评分 ${score}，${move.solved ? depth : '深度 '+depth}`}
           style={[styles.row,styles.entry,{borderColor:palette.separator}]} key={i}>
           <Text style={[styles.move,ink,i===0 && styles.first]}>{move.name}</Text>
           <Text style={[styles.score,ink]}>{score}</Text>
-          <Text style={[styles.depth,muted]}>{move.depth} 层</Text>
+          <Text style={[styles.depth,muted]}>{depth}</Text>
         </View>;
       })}
       {!moves.length && <Text accessibilityLiveRegion="polite" style={[styles.empty,muted]}>{finished ? '对局已结束' : '正在计算候选着法…'}</Text>}

@@ -1,13 +1,14 @@
 import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { basicCanMove, canMove, isCheck } from './engine/ChessPieceRule';
 import { moveToString, positionHash } from './engine/chess-ai';
 import { cloudMoveAllowed, drawReason, reversibleHistory } from './engine/draw';
 import { moveKey, repetitionBans } from './engine/repetition';
 import { chooseSelfplayOpening, knownSelfplayOpening, openingMoveCode, selfplayOpeningMove } from './engine/selfplay-opening';
-import type { Input, SearchTiming, SearchEvaluation } from './analysisJobs';
-import { iosCloudBook, requestAnalysis, requestCpp, searchHintToDepth, usesCpp } from './analysisClient';
+import type { Input, Jobs, SearchTiming, SearchEvaluation } from './analysisJobs';
+import { iosCloudBook, requestAnalysis, requestCpp, requestPonder, searchHintToDepth, usesCpp } from './analysisClient';
+import { choosePonderReply, runPonder, type PonderMove } from './ponder';
 import { deepenHint } from './hintSearch';
 import { INITIAL_PIECES } from './initialPosition';
 import type { GridPoint, Piece, PieceColor } from './types';
@@ -31,6 +32,7 @@ export interface Settings {
   hints: boolean;
   candidatePanel: boolean;
   predictionArrow: boolean;
+  ponder?: boolean;
   music: boolean;
   soundEffects: boolean;
 }
@@ -42,6 +44,7 @@ interface Position {
 
 interface RankedMove {
   name: string; score: number; depth: number; from: GridPoint; to: GridPoint;
+  solved?: boolean;
 }
 
 interface Sample {
@@ -73,6 +76,11 @@ interface Game extends Position {
   selected: GridPoint | null;
 }
 
+type SavedSession = Pick<Game, 'id' | 'settings' | 'started' | 'updated' | 'created' | 'archived' | 'resigned'> & {
+  body: string;
+  computerMoves?: boolean[];
+};
+
 function newGameId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2);
 }
@@ -81,20 +89,40 @@ function initialGame(settings: Settings, turn: PieceColor, selfplayOpening: stri
   return { started: Date.now(), id: newGameId(), annotations: {}, selfplayOpening, pieces: INITIAL_PIECES, turn, selected: null, settings, history: [], samples: [] };
 }
 
-function move(game: Game, from: GridPoint, to: GridPoint, aiReport?: AIReport): Game {
-  const pieces = game.pieces.filter(p => !same(p.at, to))
+function advancePosition(position: Position, from: GridPoint, to: GridPoint, computer: boolean, aiReport?: AIReport) {
+  const pieces = position.pieces.filter(p => !same(p.at, to))
     .map(p => same(p.at, from) ? { ...p, at: to } : p);
   const board = encode(pieces);
-  const before = encode(game.pieces);
-  const snapshot = { pieces: game.pieces, turn: game.turn, move: { from, to }, aiReport, before,
-    hash: positionHash(before, game.turn === 'red'), after: board, computer: game.settings[game.turn] === 'ai' };
+  const before = encode(position.pieces);
+  const snapshot = { pieces: position.pieces, turn: position.turn, move: { from, to }, aiReport, before,
+    hash: positionHash(before, position.turn === 'red'), after: board, computer };
+  return {pieces, snapshot};
+}
+
+function move(game: Game, from: GridPoint, to: GridPoint, aiReport?: AIReport): Game {
+  const {pieces, snapshot} = advancePosition(game, from, to, game.settings[game.turn] === 'ai', aiReport);
   const samples = aiReport && isTimedSample(aiReport.sample)
     ? [...game.samples.slice(-29), aiReport.sample] : game.samples;
-  const capture = Boolean(before[to.row][to.col]);
-  const check = game.settings.soundEffects && isCheck(board.slice().reverse(), game.turn === 'black');
+  const capture = Boolean(snapshot.before[to.row][to.col]);
+  const check = game.settings.soundEffects && isCheck(snapshot.after.slice().reverse(), game.turn === 'black');
   return { ...game, recordResult:undefined, updated:Date.now(), samples, history: [...game.history, snapshot], pieces, selected: null,
     sound: { kind: check ? 'check' : (capture ? 'capture' : 'move') },
     turn: game.turn === 'red' ? 'black' : 'red' };
+}
+
+// Rebuild the same child and rule history that committing this move would create.
+export function ponderChildInput(parent: Position & Pick<Game,'history'>, {from,to}: PonderMove,
+  rules:number[][], bans:Map<number,string>): Input | null {
+  if (!parent.pieces.some(p => p.color === parent.turn && same(p.at,from)) ||
+      !targets(rules,from,bans).some(at => same(at,to))) return null;
+  const {pieces,snapshot} = advancePosition(parent,from,to,false);
+  const history = [...parent.history,snapshot];
+  const board = snapshot.after;
+  const turn = parent.turn === 'red' ? 'black' : 'red';
+  const childBans = repetitionBans(history,pieces,board,turn);
+  if (!findMove(pieces,board.slice().reverse(),turn,childBans) || drawReason(board,turn,history)) return null;
+  return {board,red:turn==='red',ply:history.length,banned:[...childBans.keys()],
+    history:history.map(step=>step.hash),reversible:reversibleHistory(board,turn,history)};
 }
 
 function findMove(pieces: Piece[], rules: number[][], turn: PieceColor, bans: Map<number, string>) {
@@ -131,10 +159,12 @@ export function reviewCheckNotice(review:Game, cursor:number) {
   return boardNotice(pieces,rules,turn,bans,legal,isCheck(rules,turn==='red'));
 }
 
-function undoIndex({ history, settings }: Game) {
+function undoIndex({ history, settings, resigned }: Game, finished: boolean) {
   const last = history.length - 1;
-  if (settings.red !== settings.black) return last > 0 && history[last].computer && !history[last-1].computer ? last-1 : -1;
-  return last;
+  if (resigned || last < 0) return -1;
+  if (settings.red === settings.black) return last;
+  if (!history[last].computer) return finished ? last : -1;
+  return last > 0 && !history[last - 1].computer ? last - 1 : -1;
 }
 
 export function serializeRecord(line: Game, cursor: number | null, result = line.recordResult) {
@@ -148,6 +178,17 @@ export function serializeRecord(line: Game, cursor: number | null, result = line
 
 export function readGameRecord(text: string, settings: Settings) {
   return restoreGameRecord(parseRecordText(text), settings);
+}
+
+export function restoreGameSession(session: SavedSession, preferences: Settings): Game {
+  const {body, settings, computerMoves, id, started, updated, created, archived, resigned} = session;
+  const {restored} = readGameRecord(body, {...preferences, ...settings});
+  // Legacy sessions reconstruct move ownership from their last saved player settings.
+  if (Array.isArray(computerMoves) && computerMoves.length === restored.history.length &&
+      computerMoves.every(flag => typeof flag === 'boolean')) {
+    restored.history.forEach((step, ply) => { step.computer = computerMoves[ply]; });
+  }
+  return {...restored, id, started, updated, created, archived, resigned, sound: undefined};
 }
 
 function withRecordMetadata(game: Game, line: GameRecord) {
@@ -207,6 +248,16 @@ function annotationsThrough(annotations: Annotations, ply: number): Annotations 
   return Object.fromEntries(Object.entries(annotations).filter(([key]) => Number(key) <= ply));
 }
 
+export function undoGameMove(game: Game, finished: boolean): Game {
+  const index = undoIndex(game, finished);
+  if (index < 0) return game;
+  const { pieces, turn } = game.history[index];
+  // A completed game may already be saving. Keep its archive and resume on a separate line.
+  return { ...game, ...(finished ? { id: newGameId(), archived: false, created: true } : {}),
+    pieces, turn, selected: null, recordResult: undefined, updated: Date.now(),
+    annotations: annotationsThrough(game.annotations, index), history: game.history.slice(0, index) };
+}
+
 function gameAtPly(line: Game, ply: number | null) {
   const step = ply === null ? undefined : line.history[ply];
   return step && ply !== null ? { ...line, resigned:undefined, pieces:step.pieces, turn:step.turn,
@@ -227,8 +278,8 @@ export function useGame(externallyPaused: boolean) {
       const base = { red:'human', black:'ai', hints:false, candidatePanel:panel==='on', predictionArrow:arrow==='on',
         music:music==='on', soundEffects:sounds!=='off', cloudOpening:false, cloudEndgame:false,
         moveTimeMs:5000, cppThreads:'auto', ...preferences };
-      const restored = session ? readGameRecord(session.body,{...base,...session.settings}).restored : initialGame(base,'red');
-      if (active) setGame(session ? {...restored,id:session.id,started:session.started,updated:session.updated,created:session.created,archived:session.archived,resigned:session.resigned,sound:undefined} : restored);
+      const restored = session ? restoreGameSession(session,base) : initialGame(base,'red');
+      if (active) setGame(restored);
     }
     restore().catch(()=>{if(active)setStorageError('读取上次对局失败');}).finally(()=>{if(active)setReady(true);});
     return ()=>{active=false;};
@@ -236,9 +287,10 @@ export function useGame(externallyPaused: boolean) {
   const body = useMemo(()=>serializeRecord(line,null),[line.history,line.pieces,line.turn,line.selfplayOpening,line.annotations,line.recordResult,line.pgnHeaders]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{
     if(!ready) return;
-    const value = JSON.stringify({body,id:line.id,started:line.started,updated:line.updated,created:line.created,archived:line.archived,resigned:line.resigned,settings:line.settings});
+    const value = JSON.stringify({body,id:line.id,started:line.started,updated:line.updated,created:line.created,archived:line.archived,resigned:line.resigned,settings:line.settings,
+      computerMoves:line.history.map(step => step.computer)} satisfies SavedSession);
     AsyncStorage.setItem('xiangqi.session.v1',value).catch(()=>setStorageError('自动保存失败'));
-  },[ready,body,line.id,line.started,line.updated,line.created,line.archived,line.resigned,line.settings]);
+  },[ready,body,line.id,line.started,line.updated,line.created,line.archived,line.resigned,line.settings,line.history]);
   useEffect(()=>{
     if(ready) void AsyncStorage.setItem('xiangqi.preferences',JSON.stringify(line.settings)).catch(()=>setStorageError('设置保存失败'));
   },[ready,line.settings]);
@@ -268,9 +320,10 @@ export function useGame(externallyPaused: boolean) {
   const searchPosition = useMemo(() => ({
     id: game.id, board, turn, history: game.history, computer, selfplay, opening: game.selfplayOpening,
     budget: game.settings.moveTimeMs, threads: game.settings.cppThreads,
+    ponder: game.settings.ponder === true,
     cloudOpening: game.settings.cloudOpening === true, cloudEndgame: game.settings.cloudEndgame === true,
   }), [game.id, board, turn, game.history, computer, selfplay, game.selfplayOpening, game.settings.moveTimeMs, game.settings.cppThreads,
-    game.settings.cloudOpening, game.settings.cloudEndgame]);
+    game.settings.cloudOpening, game.settings.cloudEndgame, game.settings.ponder]);
   const [hintRequest,setHintRequest] = useState<{position:typeof searchPosition; retry:number} | null>(null);
   const manualHint = hintRequest?.position === searchPosition;
   const showHints = (game.settings.hints || manualHint) && !computer && !!firstMove;
@@ -320,6 +373,39 @@ export function useGame(externallyPaused: boolean) {
   const [forecast, setForecast] = useState<{
     position: typeof searchPosition; started: number; source: Sample['source']; timing?: SearchTiming; evaluation?: SearchEvaluation; name: string; from: GridPoint; to: GridPoint;
   } | null>(null);
+  const [pondered,setPondered] = useState<{
+    position: typeof searchPosition; lines: {move:RankedMove; reply:Jobs['move']}[];
+  } | null>(null);
+  const prepared = useRef<{history:Game['history']; settings:Settings; reply:Jobs['move']} | null>(null);
+  const panelMoves = game.settings.candidatePanel && analysis?.position === searchPosition ? analysis.moves : undefined;
+  const precedingStep = game.history.at(-1);
+  useEffect(() => {
+    if (paused || background || !searchPosition.ponder) prepared.current = null;
+    if (!usesCpp || !searchPosition.ponder || paused || background || computer || selfplay || !firstMove ||
+        !precedingStep?.computer || deepHints || (game.settings.candidatePanel && !panelMoves)) return;
+    const controller = new AbortController();
+    const lines:{move:RankedMove; reply:Jobs['move']}[] = [];
+    const timer = setTimeout(() => {
+      const {history,budget} = searchPosition;
+      const input:Input = {board,red:turn==='red',banned,timeMs:budget,ply:history.length,
+        history:history.map(step=>step.hash),reversible:reversibleHistory(board,turn,history)};
+      void runPonder(input,panelMoves ?? [],
+        candidate => ponderChildInput({pieces,turn,history},candidate,rules,bans),
+        controller.signal,requestPonder,(candidate,reply)=>{
+          if (controller.signal.aborted || !reply.best) return;
+          const {from,to}=candidate;
+          const name=moveToString({fx:from.col,fy:from.row,tx:to.col,ty:to.row,piece:board[from.row][from.col]});
+          // Child scores are for the AI. The panel evaluates the player's move.
+          const solved=!!reply.timing.graph;
+          const move={from,to,name,score:-reply.best.score,depth:solved ? 0 : reply.best.depth+1,solved};
+          lines.push({move,reply});
+          setPondered({position:searchPosition,lines:[...lines]});
+        }).catch(()=>{}); // A speculative failure must not interrupt a player's turn.
+    },250);
+    return ()=>{clearTimeout(timer); controller.abort();};
+  },[background,paused,computer,selfplay,firstMove,deepHints,precedingStep,panelMoves,game.settings.candidatePanel,
+    searchPosition,board,turn,banned,pieces,rules,bans]);
+
   useEffect(() => {
     if (paused || !firstMove || (!computer && (!game.settings.predictionArrow || deepHints))) return;
     let active = true;
@@ -375,10 +461,19 @@ export function useGame(externallyPaused: boolean) {
         }
         const input: Input = { board, reversible, banned, red: turn === 'red', ply: game.history.length, history: game.history.map(step => step.hash),
           book: !selfplay, deepSearch, timeMs: searchBudget, cppThreads: game.settings.cppThreads, moveDeadline: computer ? deadline : undefined };
-        const { best, timing } = cpp ? await requestCpp(input, controller.signal) : await requestAnalysis('move', input, computer ? evaluation => {
+        const result = cpp ? await requestCpp(input, controller.signal) : await requestAnalysis('move', input, computer ? evaluation => {
             if (active) setProgress({ position: searchPosition, evaluation });
           } : undefined, controller.signal);
         if (!active) return;
+        const cached = prepared.current;
+        const reply = cpp && searchPosition.ponder && cached?.history === game.history &&
+          cached.settings.moveTimeMs === budget && cached.settings.cppThreads === searchPosition.threads &&
+          !!cached.settings.cloudOpening === searchPosition.cloudOpening && !!cached.settings.cloudEndgame === searchPosition.cloudEndgame
+          ? cached.reply : undefined;
+        const pre = reply?.best;
+        const legalPrepared = pre && pieces.some(p=>p.color===turn && p.at.col===pre.fx && p.at.row===pre.fy) &&
+          targets(rules,{col:pre.fx,row:pre.fy},bans).some(at=>at.col===pre.tx && at.row===pre.ty);
+        const {best,timing} = choosePonderReply(result,legalPrepared ? reply : undefined);
         if (best) {
           const from = { col: best.fx, row: best.fy };
           const to = { col: best.tx, row: best.ty };
@@ -423,9 +518,16 @@ export function useGame(externallyPaused: boolean) {
     if (paused || computer || !firstMove) return;
     const action = resolveBoardPress(pieces, turn, selected, legalTargets, at);
     setInvalidMove(action.invalid ? {board} : null);
+    if (action.move && selected) {
+      const next = move(game,selected,at);
+      const hit = pondered?.position === searchPosition && searchPosition.ponder && !deepHints && !background
+        ? pondered.lines.find(({move})=>same(move.from,selected) && same(move.to,at)) : undefined;
+      prepared.current = hit ? {history:next.history,settings:next.settings,reply:hit.reply} : null;
+      setGame(current=>current===game ? next : current);
+      return;
+    }
     setGame(current => {
       if (current !== game) return current;
-      if (action.move && selected) return move(game, selected, at);
       if (action.selected !== selected) return { ...game, selected: action.selected };
       if (selected && inCheck && game.settings.soundEffects) {
         const fromRow = 9 - selected.row;
@@ -488,14 +590,9 @@ export function useGame(externallyPaused: boolean) {
   }
 
   function undo() {
-    setGame(current => {
-      const { history } = current;
-      const index = undoIndex(current);
-      if (index < 0) return current;
-      const { pieces, turn } = history[index];
-      return { ...current, pieces, turn, selected: null, recordResult:undefined,
-        annotations:annotationsThrough(current.annotations,index), history: history.slice(0, index) };
-    });
+    if (cursor !== null) return;
+    setGame(current => current.id === line.id && current.history === line.history
+      ? undoGameMove(current, !firstMove) : current);
   }
 
   const side = turn === 'red' ? '红方' : '黑方';
@@ -504,7 +601,15 @@ export function useGame(externallyPaused: boolean) {
   useGameAudio(line.settings.music, line.settings.soundEffects, line.sound, cursor === null && checkNotice === '绝杀');
   const status = game.resigned ? (game.resigned==='red'?'黑方胜 · 红方认输':'红方胜 · 黑方认输') : draw ? '和棋 · ' + ({threefold:'三次重复局面','60 non-capture plies':'连续60手未吃子','no attacking material':'双方均无攻击子力'}[draw]) : !firstMove ? (turn === 'red' ? '黑方胜' : '红方胜') + (checkNotice ? ' · ' + side + '被' + checkNotice : '')
     : computer ? side + '思考中…' : inCheck ? side + '被将军，请应将' : side + '走棋';
-  const quickMoves = analysis?.position === searchPosition ? analysis.moves : [];
+  const quickMoves = useMemo(() => {
+    const moves = analysis?.position === searchPosition ? analysis.moves : [];
+    if (deepHints || !searchPosition.ponder || pondered?.position !== searchPosition || !moves.length) return moves;
+    const reviewed = pondered.lines.map(line=>line.move).filter(m=>moves.some(move=>same(m.from,move.from) && same(m.to,move.to)));
+    const byScore = [...reviewed].sort((a,b)=>b.score-a.score);
+    let index = 0;
+    // Compare the re-searched candidates among themselves. Other rows retain their quick ranking.
+    return moves.map(move=>reviewed.some(m=>same(m.from,move.from) && same(m.to,move.to)) ? byScore[index++] : move);
+  },[analysis,deepHints,pondered,searchPosition]);
   const currentHint = deepHints && hint?.position === searchPosition ? hint : null;
   const hintMove = currentHint?.move;
   const candidates = hintMove ? [hintMove, ...quickMoves.filter(m => !same(m.from, hintMove.from) || !same(m.to, hintMove.to))] : quickMoves;
@@ -513,7 +618,7 @@ export function useGame(externallyPaused: boolean) {
     currentHint?.proven ? recommendation.name + ' · 已确定结果' :
     recommendation.name + (recommendation.depth === currentHint?.target ? ' · 已完成 ' + recommendation.depth + ' 层' :
       ' · 已完成 ' + recommendation.depth + ' / ' + currentHint?.target + ' 层，继续分析中'));
-  const previous = game.history[undoIndex(game)];
+  const previous = cursor === null ? game.history[undoIndex(game, !firstMove)] : undefined;
   const lastMove = game.history[game.history.length - 1]?.move;
   const notation = useMemo(() => line.history.map(({ before, move: { from, to }, turn }) => ({
     turn, name: moveToString({ fx:from.col, fy:from.row, tx:to.col, ty:to.row, piece:before[from.row][from.col] }),
@@ -541,5 +646,5 @@ export function useGame(externallyPaused: boolean) {
       game.settings.predictionArrow && !paused && firstMove && forecast?.position === searchPosition ? forecast : null,
     undoReturnsToAI: !!previous && game.settings[previous.turn] === 'ai',
     requestHint:()=>setHintRequest({position:searchPosition, retry:hintRetry + (currentHint?.error ? 1 : 0)}),
-    canUndo: !game.resigned && !!previous, settings: game.settings, turn, showHints, hintText };
+    canUndo: !!previous, settings: game.settings, turn, showHints, hintText };
 }

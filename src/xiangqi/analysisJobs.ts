@@ -7,6 +7,7 @@ export interface SearchTiming {
   path: 'worker' | 'sync' | 'cpp' | 'cloud';
   budget: number;
   searchMs?: number;
+  ponderMs?: number;
   proven?: boolean;
   book?: 'chessdb-opening' | 'chessdb-endgame';
   sixthMs?: number;

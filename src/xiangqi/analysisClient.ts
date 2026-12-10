@@ -32,6 +32,16 @@ export async function requestCpp(input: Input, signal: AbortSignal): Promise<Job
   return nativeSearch(engine, input, signal);
 }
 
+export async function requestPonder(input: Input, signal: AbortSignal): Promise<Jobs['move'] | null> {
+  if (!engine) return null;
+  try {
+    return await nativeSearch(engine, { ...input, book:false, cppThreads:1 }, signal);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return null;
+  }
+}
+
 export async function searchHintToDepth(input: Input, depth: number, signal: AbortSignal): Promise<Jobs['move'] | null> {
   if (signal.aborted) throw Error('Search cancelled');
   if (!Number.isInteger(depth) || depth < 1 || depth > 64) throw RangeError('Invalid hint depth');
@@ -53,7 +63,7 @@ async function nativeSearch(native: NativeEngine, input: Input, signal: AbortSig
   try {
     const data = await native.search(request, {
       board: input.board.map(row => row.map(p => p.toString(16)).join('')).join('/'),
-      black: !input.red, ...(hintDepth === undefined ? {timeMs:budget} : {hintDepth, book:false}), threads: input.cppThreads ?? 'auto',
+      black: !input.red, ...(hintDepth === undefined ? {timeMs:budget, book:input.book !== false} : {hintDepth, book:false}), threads: input.cppThreads ?? 'auto',
       banned: input.banned ?? [], history: input.history?.slice(-128).map(h => h.toString(16)) ?? [],
       ...(input.reversible ? { reversible: input.reversible, quietPlies: input.reversible.moves.length } : {}),
     });

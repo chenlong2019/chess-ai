@@ -3,13 +3,15 @@ import { existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { positionHash } from '../src/xiangqi/engine/chess-ai.js';
+import { reversibleHistory } from '../src/xiangqi/engine/draw.js';
+import { repetitionBans } from '../src/xiangqi/engine/repetition.js';
 
 // Only mount-free record helpers are exercised, so native device services
 // need not be loaded in the Node test process.
 const nativeImports = {
   'react-native': 'export const AppState={}, Platform={}',
   '@react-native-async-storage/async-storage': 'export default {}',
-  './analysisClient': 'export const iosCloudBook=null,requestAnalysis=null,requestCpp=null,searchHintToDepth=null,usesCpp=false',
+  './analysisClient': 'export const iosCloudBook=null,requestAnalysis=null,requestCpp=null,requestPonder=null,searchHintToDepth=null,usesCpp=false',
   './useGameAudio': 'export const useGameAudio=null',
 };
 const hooks = registerHooks({ resolve(specifier, context, next) {
@@ -25,13 +27,71 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
 } });
 const { studyBoardInput } = await import('../src/xiangqi/studyInput.ts');
 const { encode } = await import('../src/xiangqi/setup.ts');
-const { restoreGameRecord, advanceStudyReview, reviewCheckNotice } = await import('../src/xiangqi/useGame.ts');
+const { restoreGameRecord, restoreGameSession, advanceStudyReview, reviewCheckNotice, ponderChildInput, undoGameMove } =
+  await import('../src/xiangqi/useGame.ts');
 const { recordLine } = await import('../src/xiangqi/recordFormat.ts');
 hooks.deregister();
 
 const point = (col, row) => ({col, row});
 const piece = (kind, color, col, row) => ({kind,color,id:kind+col+row,at:point(col,row)});
 const kings = [piece('king','red',4,9),piece('king','black',3,0)];
+
+function mateFixture(human) {
+  const ai = human === 'black' ? 'red' : 'black';
+  const at = (x,y) => human === 'black' ? [x,y] : [8-x,9-y];
+  const pieces = [piece('king',ai,...at(3,9)),piece('king',human,...at(4,0)),
+    piece('rook',ai,...at(5,1)),piece('rook',ai,...at(1,2)),piece('rook',human,...at(0,7))];
+  const setup = encode(pieces).map(row => row.map(n => n.toString(16)).join('')).join('/');
+  const moves = [[human,...at(0,7),...at(1,7)],[ai,...at(1,2),...at(4,2)]];
+  const record = {format:'xiangqi-record',version:1,setup,initialTurn:human,turn:human,cursor:2,
+    moves,result:ai==='red'?'1-0':'0-1',annotations:{0:'起点',2:'终局'}};
+  return {ai,pieces,record,settings:{[human]:'human',[ai]:'ai',soundEffects:false}};
+}
+
+test('undoing an AI checkmate restores the human decision and preserves the finished record', () => {
+  for (const human of ['black', 'red']) {
+    const {ai,pieces,record,settings} = mateFixture(human);
+    const {restored} = restoreGameRecord(record,settings);
+    assert.equal(reviewCheckNotice(restored,2),'绝杀');
+    for (const archived of [false,true]) {
+      const mate = {...restored,archived};
+      const resumed = undoGameMove(mate,true);
+      assert.notEqual(resumed.id,mate.id);
+      assert.equal(resumed.archived,false);
+      assert.equal(resumed.created,true);
+      assert.equal(resumed.turn,human);
+      assert.equal(resumed.history.length,0);
+      assert.deepEqual(encode(resumed.pieces),encode(pieces));
+      assert.equal(reviewCheckNotice(resumed,0),null);
+      assert.deepEqual(resumed.annotations,{0:'起点'});
+      assert.equal(resumed.recordResult,undefined);
+      assert.equal(mate.history.length,2);
+      assert.equal(mate.recordResult,record.result);
+    }
+    const humanWin = restoreGameRecord(record,{...settings,[human]:'ai',[ai]:'human'}).restored;
+    const takeBack = undoGameMove(humanWin,true);
+    assert.deepEqual(takeBack.history,humanWin.history.slice(0,1));
+    assert.equal(takeBack.turn,ai);
+    assert.strictEqual(undoGameMove(humanWin,false),humanWin);
+    assert.equal(undoGameMove(restored,false).id,restored.id);
+    const resigned = {...restored,resigned:human};
+    assert.strictEqual(undoGameMove(resigned,true),resigned);
+  }
+});
+
+test('resuming a checkmated session preserves the original move owners across player setting changes', () => {
+  const {record,settings} = mateFixture('black');
+  const saved = {body:JSON.stringify(record),settings,id:'finished',archived:true};
+  const legacy = restoreGameSession(saved,{});
+  assert.deepEqual(legacy.history.map(step => step.computer),[false,true]);
+  assert.equal(undoGameMove(legacy,true).history.length,0);
+
+  // Black was AI when its only move was made, then changed to human before red delivered mate.
+  const restored = restoreGameSession({...saved,computerMoves:[true,true]},{});
+  assert.deepEqual(restored.history.map(step => step.computer),[true,true]);
+  assert.equal(reviewCheckNotice(restored,restored.history.length),'绝杀');
+  assert.strictEqual(undoGameMove(restored,true),restored);
+});
 
 test('review uses the displayed ply for check, checkmate and stalemate notices', () => {
   const kings=[piece('king','red',3,9),piece('king','black',4,0)];
@@ -93,7 +153,29 @@ test('reviewing a long-check sequence uses only history up to the displayed posi
     assert.deepEqual(studyBoardInput(record,cursor,point(4,3)).press(point(3,3)).move, ['red',4,3,3,3]);
   }
   assert.equal(studyBoardInput(record,8,point(4,3)).press(point(3,3)).error,'长将须变着');
+  const board = encode(pieces);
+  assert.equal(ponderChildInput(record,{from:point(4,3),to:point(3,3)},board.slice().reverse(),
+    repetitionBans(history,pieces,board,turn)),null);
   assert.deepEqual(record,original);
+});
+
+test('pondering the potential reply builds the actual child board, hashes and reversible clock', () => {
+  const settings = {red:'human',black:'ai',soundEffects:false};
+  const record = {format:'xiangqi-record',version:1,turn:'red',moves:[]};
+  const parent = restoreGameRecord(record,settings).restored;
+  const rules = encode(parent.pieces).reverse();
+  for (const to of [point(4,7),point(7,0)]) { // A quiet cannon move and a cannon capture.
+    const child = ponderChildInput(parent,{from:point(7,7),to},rules,new Map());
+    const played = restoreGameRecord({...record,turn:'black',moves:[['red',7,7,to.col,to.row]]},settings).restored;
+    const board = encode(played.pieces);
+    assert.deepEqual(child,{board,red:false,ply:1,history:played.history.map(step=>step.hash),
+      banned:[...repetitionBans(played.history,played.pieces,board,'black').keys()],
+      reversible:reversibleHistory(board,'black',played.history)});
+  }
+  const pieces = [...kings,piece('rook','red',1,1),piece('rook','red',4,1)];
+  const root = {pieces,turn:'red',history:[]};
+  assert.equal(ponderChildInput(root,{from:point(1,1),to:point(3,1)},encode(pieces).reverse(),new Map()),null);
+  assert.equal(parent.history.length,0);
 });
 
 test('incremental review of a fork and its continuation matches replaying the whole line', () => {
