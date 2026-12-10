@@ -1,0 +1,108 @@
+import { requestReviewSearch } from './analysisClient';
+import type { Input } from './analysisJobs';
+import { MATE_SCORE, moveToString } from './engine/chess-ai.js';
+import { isCheck } from './engine/ChessPieceRule.js';
+import { drawReason, reversibleHistory } from './engine/draw.js';
+import { repetitionBans } from './engine/repetition.js';
+import { completedCppMove, cppMateThreshold } from './ponder';
+import { encode } from './setup';
+import type { GridPoint } from './types';
+import { advancePosition, findMove, type restoreGameRecord } from './useGame';
+
+type Review = ReturnType<typeof restoreGameRecord>['restored'];
+const budgets = {normal:1000, deep:5000, precise:60000};
+export type ReviewAnalysisMode = keyof typeof budgets;
+export interface ReviewAnalysisResult {
+  ply: number;
+  redScore: number | null;
+  terminal?: string;
+  forced?: boolean;
+  depth: number;
+  move?: { from: GridPoint; to: GridPoint; name: string };
+  elapsedMs?: number;
+  nodes?: number;
+  proven?: boolean;
+}
+
+// An imported result can describe resignation or agreement. Study the actual
+// position, including the rule history on the chosen branch through this ply.
+function inspect({pieces,turn}: Pick<Review,'pieces'|'turn'>, board: number[][], history: Review['history']) {
+  const bans = repetitionBans(history, pieces, board, turn);
+  const rules = board.slice().reverse();
+  const opponent = turn === 'red' ? 'black' : 'red';
+  const otherKing = pieces.some(piece => piece.kind === 'king' && piece.color === opponent);
+  const first = otherKing ? findMove(pieces, rules, turn, bans) : null;
+  let outcome: {redScore:number; terminal:string} | undefined;
+  if (!first) {
+    const winner = otherKing ? opponent : turn;
+    const missingKing = !otherKing || !pieces.some(piece => piece.kind === 'king' && piece.color === turn);
+    const reason = bans.size && findMove(pieces, rules, turn, new Map()) ? '无棋规允许的着法'
+      : missingKing || isCheck(rules, turn === 'red') ? '绝杀' : '困毙';
+    outcome = {redScore:winner === 'red' ? MATE_SCORE : -MATE_SCORE, terminal:(winner === 'red' ? '红胜' : '黑胜') + ' · ' + reason};
+  } else {
+    const draw = drawReason(board, turn, history);
+    if (draw) outcome = {redScore:0, terminal:'和棋 · ' + ({threefold:'三次重复局面','60 non-capture plies':'连续60手未吃子',
+      'no attacking material':'双方均无攻击子力'}[draw])};
+  }
+  return {first, bans, outcome};
+}
+
+function namedMove(board: number[][], {from,to}: {from:GridPoint; to:GridPoint}) {
+  return {from, to, name:moveToString({fx:from.col, fy:from.row, tx:to.col, ty:to.row, piece:board[from.row][from.col]})};
+}
+
+const cancelled = () => Object.assign(Error('分析已取消'), {name:'AbortError'});
+const timedOut = () => Error('分析超时，引擎未及时返回结果');
+
+export async function analyzeReviewPosition(review: Review, ply: number, mode: ReviewAnalysisMode,
+  signal: AbortSignal): Promise<ReviewAnalysisResult> {
+  if (signal.aborted) throw cancelled();
+  if (!Number.isInteger(ply) || ply < 0 || ply > review.history.length) throw Error('分析手数无效');
+  const budget = budgets[mode];
+  const deadline = performance.now() + budget;
+  const history = review.history.slice(0, ply);
+  const position = review.history[ply] ?? review;
+  const board = review.history[ply]?.before ?? history.at(-1)?.after ?? encode(position.pieces);
+  const {first,bans,outcome} = inspect(position, board, history);
+  if (outcome) return {ply, ...outcome, depth:0, proven:true};
+  if (!first) throw Error('当前局面没有可用着法');
+  const red = position.turn === 'red';
+  if (first.only) {
+    const move = namedMove(board, first);
+    const {pieces,snapshot} = advancePosition(position, move.from, move.to, false);
+    const child = inspect({pieces, turn:red ? 'black' : 'red'}, snapshot.after, [...history,snapshot]);
+    const score = child.outcome?.redScore;
+    return {ply, move, forced:true, depth:0, proven:!!child.outcome,
+      redScore:score === undefined ? null : score - Math.sign(score)};
+  }
+
+  const input: Input = {board, red, ply, book:false, cppThreads:'auto',
+    banned:[...bans.keys()], history:history.slice(-128).map(step => step.hash),
+    reversible:reversibleHistory(board, position.turn, history)};
+  const remaining = Math.floor(deadline - performance.now());
+  // Leave time for the native bridge / HTTP round trip within the selected budget.
+  input.timeMs = remaining - Math.min(250, Math.floor(budget * 0.2));
+  if (input.timeMs < 50) throw timedOut();
+  const controller = new AbortController();
+  let interrupt!: (error: Error) => void;
+  const stopped = new Promise<never>((_, reject) => { interrupt = reject; });
+  const stop = (error: Error) => { interrupt(error); controller.abort(); };
+  const cancel = () => stop(cancelled());
+  signal.addEventListener('abort', cancel, {once:true});
+  const timer = setTimeout(() => stop(timedOut()), remaining);
+  try {
+    const result = await Promise.race([requestReviewSearch(input, controller.signal), stopped]);
+    if (signal.aborted) throw cancelled();
+    const move = completedCppMove(input, result);
+    if (!move || !result.best) throw Error('C++ 未返回已完成搜索的合法着法');
+    const {score,depth} = result.best;
+    const provenMate = Math.abs(score) >= cppMateThreshold;
+    if (!provenMate && performance.now() >= deadline) throw timedOut();
+    return {ply, move:namedMove(board, move), redScore:red || score === 0 ? score : -score, depth,
+      proven:!!result.timing.graph || !!result.timing.proven || provenMate,
+      nodes:result.timing.nodes, elapsedMs:result.timing.searchMs};
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+  }
+}

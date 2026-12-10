@@ -1,4 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
+import { copyText } from './src/xiangqi/clipboard';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Redirect, router, Stack, useFocusEffect, usePathname, useLocalSearchParams } from 'expo-router';
 import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text as NativeText, TextInput, type TextProps, useWindowDimensions, View } from 'react-native';
@@ -20,10 +21,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { pickLibraryFile, readRecordFile, writeRecordFile } from './src/xiangqi/recordFile';
 import type { RecordFileInput } from './src/xiangqi/recordFileInput';
 import { RecordFolderDialog, type LibraryImportResult } from './src/xiangqi/RecordFolderDialog';
-import { applyStudyMove, deleteRecordVariation, getReviewPosition, maxRecordChars, mergeStudySnapshot, parseRecordText, recordLine, updatedAnnotations, withRecordAnnotation, type GameRecord, type RecordVariation } from './src/xiangqi/recordFormat';
+import { applyStudyMove, deleteRecordVariation, exportPgn, getReviewPosition, maxRecordChars, mergeStudySnapshot, parseRecordText, recordLine, updatedAnnotations, withRecordAnnotation, type GameRecord, type RecordVariation } from './src/xiangqi/recordFormat';
 import { studyBoardInput } from './src/xiangqi/studyInput';
 import { variationForks, variationNeighbors, type VariationFork } from './src/xiangqi/recordNavigation';
 import { ReplayNavigation, useReplayPlayback } from './src/xiangqi/ReplayNavigation';
+import { useReviewAnalysis, type ReviewPage } from './src/xiangqi/useReviewAnalysis';
+import type { ReviewAnalysisMode } from './src/xiangqi/reviewAnalysis';
+import { SelfAnalysisPanel, TrendPanel } from './src/xiangqi/render/ReviewAnalysisPanels';
 import { useGameAudio, type MoveSound } from './src/xiangqi/useGameAudio';
 import { downloadSelfplayRecord, selfplayRecordId } from './src/xiangqi/selfplayRecords';
 import { resultLabel } from './src/xiangqi/selfplayLibrary';
@@ -132,14 +136,15 @@ function FlipBoardButton() {
     <AppIcon name="flip" color={palette.accent}/>
   </Pressable>;
 }
-function useBoardLayout(replay:boolean,hasForks=false) {
+function useBoardLayout(replay:boolean,hasForks=false,analysis=false) {
   const {width,height,fontScale}=useWindowDimensions();
   const insets=useSafeAreaInsets();
   const wide=width>height && width>=(replay?540:768);
   const availableHeight=height-(replay?insets.top+insets.bottom:0);
   // Reserve space for playback controls and a readable note on short phones.
-  const reserved=wide?120:replay?270+(hasForks?50:0)+48*Math.max(0,fontScale-1):210;
-  return {wide,boardWidth:Math.min(560,wide?width-330:width-32,Math.max(replay?150:180,(availableHeight-reserved)*0.89))};
+  const reserved=wide?120:replay?(analysis?340:314)+(hasForks?50:0)+48*Math.max(0,fontScale-1):210;
+  const availableWidth=wide ? width-(analysis?348:330) : width-32;
+  return {wide,boardWidth:Math.min(560,availableWidth,Math.max(replay?150:180,(availableHeight-reserved)*0.89))};
 }
 function BoardScreen({children,bar}:{children:ReactNode;bar:ReactNode}) {
   useKeepAwake();
@@ -541,7 +546,7 @@ function PonderSetting({enabled,change}:{enabled:boolean;change:(enabled:boolean
 function CloudBookSettings({settings, change}: {settings: Settings; change: (patch: Partial<Settings>) => void}) {
   const styles = useStyles();
   const palette = useAppearance();
-  if (Platform.OS !== 'ios') return null;
+  if (Platform.OS !== 'ios' && Platform.OS !== 'web') return null;
   return <View>
     <Text style={styles.sectionTitle}>象棋云库</Text>
     <View style={styles.group}>
@@ -552,7 +557,9 @@ function CloudBookSettings({settings, change}: {settings: Settings; change: (pat
             trackColor={{false:palette.separator,true:palette.switchOn}} onValueChange={enabled => change({[key]:enabled})}/>
         </View>)}
     </View>
-    <Text style={styles.status}>开启后，AI 会在相应阶段向象棋云库查询当前局面的推荐着法。</Text>
+    <Text style={styles.status}>{Platform.OS === 'web'
+      ? '开启后，AI 会通过对弈服务查询相应阶段的云库着法。未命中时继续搜索。'
+      : '开启后，AI 会在相应阶段向象棋云库查询当前局面的推荐着法。'}</Text>
   </View>;
 }
 
@@ -761,6 +768,33 @@ function ReplayOptions({onOpen,children}:{onOpen:()=>void;children:(close:()=>vo
   </>;
 }
 
+function PgnActions({record,parsed,lineIndex}:{record:SavedRecord;parsed:GameRecord;lineIndex:number}) {
+  const [pending,setPending]=useState<'copy'|'export'|null>(null);
+  const [message,setMessage]=useState('');
+  const hasVariations=!!parsed.variations?.length;
+  async function transfer(action:'copy'|'export') {
+    if(pending) return;
+    setPending(action);
+    setMessage('');
+    try {
+      const body=lineIndex===-1 ? record.body : JSON.stringify(recordLine(parsed,lineIndex));
+      if(action==='copy') {
+        const copied=await copyText(exportPgn(body,record.title));
+        setMessage(copied ? 'PGN 已复制到剪贴板' : '复制失败，请重试');
+      } else {
+        await writeRecordFile(body,record.title);
+      }
+    } catch(e) {
+      setMessage(action==='copy' ? '复制失败，请重试' : e instanceof Error ? e.message : '导出失败');
+    } finally {setPending(null);}
+  }
+  return <>
+    <Button label={hasVariations?'复制当前线路 PGN':'复制 PGN'} disabled={!!pending} onPress={()=>transfer('copy')}/>
+    {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+    <Button label={pending==='export'?'正在导出…':hasVariations?'导出当前线路 PGN':'导出 PGN'} disabled={!!pending} onPress={()=>transfer('export')}/>
+  </>;
+}
+
 function MoveAnnotation({ply,name,note,onEdit,onSave,studyMessage}:{
   ply:number; name?:string; note:string; onEdit?:()=>void; onSave:(value:string)=>void|Promise<void>; studyMessage?:string;
 }) {
@@ -951,6 +985,29 @@ export function RecordReviewScreen() {
 type StudyOrigin = {lineIndex:number;ply:number};
 type LiveStudy = {record:SavedRecord;ply:number};
 
+const reviewPages = [['record','棋谱'],['trend','局势图'],['analysis','自我分析']] as const;
+
+function ReviewTabs({page,onSelect}:{page:ReviewPage;onSelect:(page:ReviewPage)=>void}) {
+  const styles=useStyles();
+  return <View accessibilityRole="tablist" style={styles.reviewTabs}>
+    {reviewPages.map(([id,label])=><Pressable key={id} accessibilityRole="tab" accessibilityState={{selected:id===page}} aria-selected={id===page}
+      onPress={()=>onSelect(id)} style={({pressed})=>[styles.reviewTab,id===page && styles.libraryTabActive,pressed && styles.pressed]}>
+      <Text style={id===page?styles.selectedTab:styles.status}>{label}</Text>
+    </Pressable>)}
+  </View>;
+}
+
+function AdvantageBar({score,flipped}:{score?:number|null;flipped:boolean}) {
+  const styles=useStyles();
+  if(score==null) return <View accessible accessibilityLabel="局势未评分" style={[styles.advantageBar,styles.advantageUnknown]}/>;
+  const red=0.5+0.46*Math.tanh(score/650);
+  return <View accessible accessibilityLabel={score===0?'局势均衡':score>0?'红方占优':'黑方占优'}
+    style={[styles.advantageBar,flipped && {flexDirection:'column-reverse'}]}>
+    <View style={[styles.advantageBlack,{flex:1-red}]}/>
+    <View style={[styles.advantageRed,{flex:red}]}/>
+  </View>;
+}
+
 function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,replayOptions}:{
   id:string;source?:string;batch?:string;gameId?:string;number?:string;folder?:string;liveStudy?:LiveStudy;onReturn?:()=>void;
   replayOptions?:(close:()=>void,lineIndex:number,cursor:number)=>ReactNode;
@@ -967,8 +1024,11 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   const [localCopy,setLocalCopy]=useState(false);
   const [error,setError]=useState('');
   const [retry,setRetry]=useState(0);
-  const [exporting,setExporting]=useState(false);
   const [cursor,setCursor]=useState(0);
+  const {view}=useLocalSearchParams<{view?:string}>();
+  const page:ReviewPage=view==='trend' || view==='analysis' ? view : 'record';
+  const [analysisMode,setAnalysisMode]=useState<ReviewAnalysisMode>('normal');
+  const [showAnalysisArrow,setShowAnalysisArrow]=useState(true);
   const [lineIndex,setLineIndex]=useState(-1);
   const [parsed,setParsed]=useState<GameRecord|null>(null);
   const [forkSheetPly,setForkSheetPly]=useState<number|null>(null);
@@ -979,7 +1039,8 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   const [conflict,setConflict]=useState(false);
   const writing=useRef<symbol|null>(null);
   const lines=parsed?.variations;
-  const {wide,boardWidth}=useBoardLayout(true,true);
+  const {wide,boardWidth}=useBoardLayout(true,!!lines?.length,page!=='record');
+  const analysis=useReviewAnalysis(review,page,cursor,analysisMode);
   const {playing,toggle,stop,select:seek}=useReplayPlayback(cursor,review?.history.length??0,setCursor);
   const {previous,next}=useMemo(()=>variationNeighbors(lines??[],lineIndex,cursor,parsed?.moves.length),[lines,lineIndex,cursor,parsed?.moves.length]);
   const forks=useMemo(()=>parsed && review ? variationForks(parsed,lineIndex,review.history,
@@ -1038,6 +1099,10 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     if(writing.current) return;
     setSelected(null); setFeedback(''); seek(ply);
   }
+  function selectPage(next:ReviewPage) {
+    if(next===page) return;
+    stop(); setSelected(null); setFeedback(''); router.setParams({view:next});
+  }
   function selectLine(index:number,ply?:number) {
     if(writing.current || !parsed || (index!==-1 && !lines?.[index])) return;
     stop(); setForkSheetPly(null);
@@ -1091,10 +1156,10 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
       setForkSheetPly(null); setStudyOrigin(null); setSelected(null); setFeedback('已删除分支');
     });
   }
-  async function studyPress(at:GridPoint) {
+  async function studyPress(at:GridPoint,from?:GridPoint) {
     if(!studyInput || !parsed || !review || !position || !record || writing.current || conflict) return;
     stop();
-    const action=studyInput.press(at);
+    const action=from ? studyBoardInput(review,cursor,from).press(at) : studyInput.press(at);
     setFeedback(action.error??'');
     if(!action.move) {setSelected(action.selected);return;}
     try {
@@ -1138,16 +1203,16 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     });
     if(!ok) throw Error('请重新载入棋谱后保存注解');
   }
-  async function exportPgn() {
-    if(!record || exporting) return;
-    stop();setExporting(true);setError('');
-    try {
-      const body=lineIndex===-1?record.body:JSON.stringify(recordLine(parseRecordText(record.body),lineIndex));
-      await writeRecordFile(body,record.title);
-    }
-    catch(e){setError(e instanceof Error?e.message:'导出失败');}
-    finally {setExporting(false);}
-  }
+  const best=analysis.result?.move;
+  const isChart=page==='trend';
+  const board=<View style={styles.boardShadow}><Board darkAppearance={palette.darkBoard} flipped={game.settings.flipped}
+      maxWidth={isChart?boardWidth-18:boardWidth}
+      variationArrows={page==='record' && !selected ? boardArrows : undefined}
+      onSelectVariation={page==='record' && upcomingFork?index=>selectLine(index,upcomingFork.ply):undefined}
+      prediction={page==='analysis' && showAnalysisArrow && !selected ? best : undefined}
+      onPressPoint={isChart ? undefined : studyPress} showTargets={game.settings.showTargets!==false}
+      state={position?{pieces:position.pieces,turn:position.turn,selected,legalTargets:studyInput?.legalTargets??[],lastMove:lastStep?.move}:undefined}/>
+      {notice && <CheckNotice label={notice} key={lineIndex+':'+cursor+':'+notice}/>}</View>;
   return <View style={styles.screen}>
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel={home?'返回首页':liveStudy?'返回对局':fromReplay?'返回打谱':'返回棋谱列表'} style={styles.backLink}
@@ -1159,14 +1224,13 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
       {review && <FlipBoardButton/>}
     </View>
     <View style={[styles.body,review && wide ? styles.columns : null]}>
-    {review && position && <View style={styles.boardShadow}><Board darkAppearance={palette.darkBoard} flipped={game.settings.flipped} maxWidth={boardWidth}
-      variationArrows={selected?undefined:boardArrows} onSelectVariation={upcomingFork?index=>selectLine(index,upcomingFork.ply):undefined}
-      onPressPoint={studyPress} showTargets={game.settings.showTargets!==false}
-      state={{pieces:position.pieces,turn:position.turn,selected,legalTargets:studyInput?.legalTargets??[],lastMove:lastStep?.move}}/>
-      {notice && <CheckNotice label={notice} key={lineIndex+':'+cursor+':'+notice}/>}</View>}
+    {review && position && <View style={styles.reviewBoard}>{board}
+      {isChart && <AdvantageBar score={analysis.points[cursor]?.redScore} flipped={!!game.settings.flipped}/>}
+    </View>}
     <View style={[styles.reviewPanel,wide && styles.reviewSidebar]}>
-      {review && visibleFork && <ForkChoices fork={visibleFork} onPick={selectLine} onExpand={showFork}/>}
-      {review && <View style={styles.playbackRow}>
+      {review && <ReviewTabs page={page} onSelect={selectPage}/>}
+      {review && page==='record' && visibleFork && <ForkChoices fork={visibleFork} onPick={selectLine} onExpand={showFork}/>}
+      {review && page==='record' && <View style={styles.playbackRow}>
         <PlaybackTool label={playing?'暂停':'自动播放'} disabled={!review.history.length} onPress={()=>{
           if(writing.current) return;
           setSelected(null); setFeedback(''); toggle();
@@ -1186,13 +1250,28 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
           }}/>}
           {parsed && lineIndex>=0 && !conflict && <DeleteReviewBranch key={lineIndex} index={lineIndex} record={parsed} onDelete={deleteBranch} onDone={close}/>}
           {conflict && <Button label="重新载入最新棋谱" onPress={()=>{close();setRetry(v=>v+1);}}/>}
-          <Button label={exporting?'正在导出…':lines?.length?'导出当前线路 PGN':'导出 PGN'} disabled={exporting} onPress={exportPgn}/>
+          {record && parsed && <PgnActions key={record.id+':'+lineIndex} record={record} parsed={parsed} lineIndex={lineIndex}/>}
           {replayOptions?.(close,lineIndex,cursor)}
         </>}</ReplayOptions>
       </View>}
-      {review && <MoveAnnotation key={id+':'+lineIndex+':'+cursor} ply={cursor} name={notation[cursor-1]?.name}
+      {review && page==='record' && <MoveAnnotation key={id+':'+lineIndex+':'+cursor} ply={cursor} name={notation[cursor-1]?.name}
         studyMessage={feedback || (selected?(position?.turn==='red'?'红方':'黑方')+'走棋 · 请选择落点':undefined)}
         note={review.annotations[cursor]??''} onEdit={stop} onSave={saveNote}/>}
+      {review && page!=='record' && <ScrollView key={page} style={styles.analysisScroll} contentContainerStyle={styles.analysisContent}>
+        {page==='trend' ? <TrendPanel points={analysis.points} cursor={cursor} length={review.history.length}
+          mode={analysisMode} onModeChange={setAnalysisMode} onSelect={select} moveName={notation[cursor-1]?.name}
+          error={analysis.error} onRetry={analysis.retry}/> :
+          <SelfAnalysisPanel result={analysis.result} mode={analysisMode} onModeChange={setAnalysisMode}
+            showHints={showAnalysisArrow} onShowHintsChange={setShowAnalysisArrow} busy={analysis.busy} error={analysis.error} onRetry={analysis.retry}
+            onPlayMove={best && !saving && !conflict ? ()=>studyPress(best.to,best.from) : undefined}/>}
+        {page==='analysis' && !!feedback && <Text accessibilityLiveRegion="polite" style={styles.status}>{feedback}</Text>}
+        {(!!lines?.length || !!studyOrigin) && <View style={styles.analysisLine}>
+          {!!lines?.length && <VariationPicker lines={lines} selected={lineIndex} onOpen={stop} onPick={selectLine}/>}
+          {studyOrigin && <Button label="返回原谱" disabled={saving} onPress={()=>{
+            selectLine(studyOrigin.lineIndex,studyOrigin.ply); setStudyOrigin(null);
+          }}/>}
+        </View>}
+      </ScrollView>}
       {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
       {conflict && <Button label="重新载入最新棋谱" onPress={()=>setRetry(v=>v+1)}/>}
       {!record && !!error && <Button label="重新加载棋谱" onPress={()=>setRetry(v=>v+1)}/>}
@@ -1467,6 +1546,14 @@ function createStyles(p:AppAppearance) {
     recordSummary:{flex:1,gap:5}, recordTitle:{fontSize:17,fontWeight:'600',color:p.text},
     recordDate:{fontSize:13,lineHeight:18,color:p.secondaryText},
     reviewHeading:{flex:1,minWidth:0},
+    reviewTabs:{flexDirection:'row',backgroundColor:p.secondarySurface,padding:3,borderRadius:12,flexShrink:0},
+    reviewTab:{flex:1,minHeight:44,justifyContent:'center',alignItems:'center',borderRadius:9},
+    reviewBoard:{flexDirection:'row',alignItems:'stretch',gap:6},
+    advantageBar:{width:12,borderRadius:6,overflow:'hidden',borderWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
+    advantageUnknown:{backgroundColor:p.secondarySurface},
+    advantageBlack:{backgroundColor:p.dark?'#424551':'#454550'},advantageRed:{backgroundColor:p.dark?'#DD806F':'#B75343'},
+    analysisScroll:{flex:1,minHeight:0},analysisContent:{gap:8,paddingBottom:8},
+    analysisLine:{flexDirection:'row',alignItems:'center',gap:8},
     reviewPanel:{flex:1,width:'100%',maxWidth:640,minHeight:0,alignSelf:'center',paddingHorizontal:12,paddingBottom:8,gap:6},
     reviewSidebar:{maxWidth:300,alignSelf:'stretch'},
     forkRow:{flexDirection:'row',alignItems:'stretch',gap:4,flexShrink:0},

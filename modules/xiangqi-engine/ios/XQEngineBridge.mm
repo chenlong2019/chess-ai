@@ -114,7 +114,7 @@ using Clock = std::chrono::steady_clock;
         auto result=search(p,o);
         if(cancel->load()) return @{@"error":@"cancelled"};
         NSMutableDictionary *response=[@{@"move":@(result.best.code().c_str()),@"score":@(result.score),@"depth":@(result.depth),
-            @"threads":@(result.workers),@"elapsedMs":@(elapsed())} mutableCopy];
+            @"threads":@(result.workers),@"elapsedMs":@(elapsed()),@"nodes":@(result.nodes)} mutableCopy];
         if (o.fixedDepth) {
             response[@"hintDepth"]=hintDepth;
             response[@"proven"]=@(result.proven);

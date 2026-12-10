@@ -11,6 +11,7 @@ interface NativeReply {
   score: number;
   depth: number;
   elapsedMs: number;
+  nodes?: number;
   threads: number;
   graph?: SearchTiming['graph'];
   hintDepth?: number;
@@ -26,6 +27,11 @@ interface NativeEngine {
 const engine = Platform.OS === 'ios' ? requireOptionalNativeModule<NativeEngine>('XiangqiEngine') : null;
 export const usesCpp = engine !== null;
 export const iosCloudBook = Platform.OS === 'ios' ? createCloudBookLookup('http', expoFetch) : null;
+
+export async function requestReviewSearch(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
+  if (!engine) throw Error('当前设备未安装 C++ 象棋引擎');
+  return nativeSearch(engine, input, signal);
+}
 
 export async function requestCpp(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
   if (!engine) return requestAnalysis('move', input, undefined, signal);
@@ -75,7 +81,7 @@ async function nativeSearch(native: NativeEngine, input: Input, signal: AbortSig
         !Number.isInteger(data.depth)) throw Error('Invalid native search result');
     const [fx,fy,tx,ty] = Array.from(data.move, Number);
     return {best:{fx,fy,tx,ty,score:data.score,depth:data.depth}, timing:{
-      path:'cpp',budget,searchMs:data.elapsedMs,workers:data.threads,graph:data.graph,
+      path:'cpp',budget,searchMs:data.elapsedMs,workers:data.threads,graph:data.graph,nodes:data.nodes,
       ...(hintDepth === undefined ? {} : {proven:data.proven === true || !!data.graph}),
     }};
   } finally {

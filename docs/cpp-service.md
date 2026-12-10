@@ -4,7 +4,7 @@
 
 在 chess-games 目录运行 `npm run engine:build` 和 `npm run engine:serve`。服务读取项目内 `modules/xiangqi-engine/build/release` 的可执行文件，可用 `CHESS_CPP_EXE` 指定兼容构建。用 `npm run web` 启动页面。服务默认监听 8787 端口，更新服务脚本后需重新启动服务进程。
 
-从局域网手机浏览器测试时，在启动服务前设置 `$env:CHESS_CPP_HOST='0.0.0.0'`，并通过同一台电脑的局域网 IP 访问网页。搜索在这台电脑上执行。端口可通过 `CHESS_CPP_PORT` 调整；网页端对应设置 `EXPO_PUBLIC_CHESS_CPP_URL` 并重启网页开发服务器。
+从局域网手机浏览器测试时，在启动服务前设置 `$env:CHESS_CPP_HOST='0.0.0.0'`，并通过同一台电脑的局域网 IP 访问网页。搜索在这台电脑上执行。使用自定义端口时，将服务端 `CHESS_CPP_PORT` 和网页端 `EXPO_PUBLIC_CHESS_CPP_PORT` 设为同一端口，网页会沿用当前主机名。也可用 `EXPO_PUBLIC_CHESS_CPP_URL` 指定完整地址。
 
 ## HTTP 接口
 
@@ -23,16 +23,15 @@
 
 ## 中国象棋云库和本地 NNUE
 
-网页服务可从中国象棋云库读取推荐着。重建 C++ 引擎后，用以下 PowerShell 配置启动服务。这里选用 v3 处理出库局面，也可以沿用手工评估。
+网页版在「偏好设置」和棋盘的「设置」里提供「云库开局」「云库残局」两个独立开关，首次使用默认关闭。开启后，电脑落子时由 C++ 对弈服务查询所选阶段的推荐着。以下 PowerShell 示例使用 v3 搜索出库局面。
 
 ```powershell
 npm run engine:build
-$env:CHESS_CPP_CHESSDB = 'https'
 $env:CHESS_CPP_NNUE = (Resolve-Path 'modules/xiangqi-engine/models/xiangqi-v3.nnue').Path
 npm run engine:serve
 ```
 
-`CHESS_CPP_CHESSDB` 默认为 `off`。可选 `https` 或 `http`，后者显式使用官方明文接口。2026 年 12 月 10 日本机实测，官方 HTTPS 证书已过期，HTTP 可用。服务按配置的协议连接，只发送当前盘面、走方和根禁着，使用 `learn=0`。可在 `/health` 查看 `chessdb` 和 `evaluator`。直接调用原生引擎仍可离线搜索。[云库 API](http://www.chessdb.cn/cloudbook_api.html)
+默认仅当请求指定云库阶段时，服务才通过 HTTP 查询官方接口。管理员可将 `CHESS_CPP_CHESSDB` 设为 `off` 禁止联网，或设为 `http`、`https` 指定协议并为旧客户端启用查库。2026 年 12 月 10 日本机实测官方 HTTPS 证书已过期，HTTP 可用。服务只发送当前盘面、走方和根禁着，使用 `learn=0`。可在 `/health` 查看 `chessdb` 和 `evaluator`。[云库 API](http://www.chessdb.cn/cloudbook_api.html)
 
 | 局面 | 网页服务处理 |
 | --- | --- |
@@ -41,7 +40,7 @@ npm run engine:serve
 | 五子及以上，双方车马炮合计不足六个 | 只接受云库 DTM 残局库直接推荐的单一着法 |
 | 其他局面、云库未命中或仅给待算候选 | 用本地引擎及所配评估器搜索 |
 
-网页传入 `ply`（自起始局面已走的半回合数）。缺少 `ply` 时跳过开局查库，`book:false` 对两类云库均生效。命中时响应的 `book` 为 `chessdb-opening` 或 `chessdb-endgame`，`score` 为 null，`depth`、`nodes` 和 `threads` 均为 0。网页会显示「云库开局」或「云库残局」。
+网页传入 `ply`（自起始局面已走的半回合数）。选中的阶段与局面匹配时，还会发送 `cloudBook:"opening"` 或 `cloudBook:"endgame"`。缺少 `ply` 时跳过开局查库，`book:false` 对两类云库均生效。命中时响应的 `book` 为 `chessdb-opening` 或 `chessdb-endgame`，`score` 为 null，`depth`、`nodes` 和 `threads` 均为 0。网页候选着法面板显示本次着法的云库来源。
 
 查库及本地校验共用每着预算的五分之一，最多 1 秒。未命中时将剩余时间交回本地引擎。网络错误后 30 秒内跳过新的联网查询。合法推荐可缓存 5 分钟，每次使用都用当前可逆历史复核。遇到重复、长将长捉禁着、临近连续 60 个半回合未吃子等情况，交给本地搜索。云库残局采用亚洲规则，使用库着时仅报告着法及来源。[云库棋规与排序说明](http://www.chessdb.cn/cloudbook_info.html)
 

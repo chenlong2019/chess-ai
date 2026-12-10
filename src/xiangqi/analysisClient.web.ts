@@ -5,7 +5,17 @@ import type { Input, Jobs, OnIteration } from './analysisJobs';
 export const usesCpp = true;
 // Web book access is handled by the configured C++ service.
 export const iosCloudBook: ReturnType<typeof import('./cloudBook').createCloudBookLookup> | null = null;
-const serviceEndpoint = () => process.env.EXPO_PUBLIC_CHESS_CPP_URL ?? `http://${window.location.hostname}:8787`;
+const serviceEndpoint = () => process.env.EXPO_PUBLIC_CHESS_CPP_URL ??
+  `http://${window.location.hostname}:${process.env.EXPO_PUBLIC_CHESS_CPP_PORT ?? '8787'}`;
+
+export async function requestReviewSearch(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
+  try {
+    return await searchService(serviceEndpoint(), input, signal);
+  } catch (error) {
+    if (!signal.aborted && error instanceof TypeError) throw Error('无法连接 C++ 象棋引擎');
+    throw error;
+  }
+}
 
 export async function requestCpp(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
   try {
@@ -18,7 +28,7 @@ export async function requestCpp(input: Input, signal: AbortSignal): Promise<Job
 
 export async function requestPonder(input: Input, signal: AbortSignal): Promise<Jobs['move'] | null> {
   try {
-    return await timedServiceSearch({ ...input, book:false, cppThreads:1 }, signal);
+    return await timedServiceSearch({ ...input, book:false, cloudBook:undefined, cppThreads:1 }, signal);
   } catch (error) {
     if (signal.aborted) throw error;
     return null;
@@ -86,24 +96,26 @@ export async function searchHintToDepth(input: Input, depth: number, signal: Abo
 async function searchService(endpoint: string, input: Input, signal: AbortSignal, hintDepth?: number): Promise<Jobs['move']> {
   const budget = hintDepth === undefined ? input.timeMs ?? 5000 : 0;
   const workers = input.cppThreads ?? 'auto';
+  const cloudBook = hintDepth === undefined ? input.cloudBook : undefined;
   const response = await fetch(endpoint + '/api/search', {method:'POST', headers:{'Content-Type':'application/json'},
     signal, body:JSON.stringify({board:input.board, turn:input.red ? 'red' : 'black', banned:input.banned,
       ply:input.ply, reversible:input.reversible, quietPlies:input.reversible?.moves.length,
       history:input.history?.slice(-128).map(h => h.toString(16)), threads:workers,
-      ...(hintDepth === undefined ? {timeMs:budget,book:input.book} : {hintDepth,book:false})})});
+      book:cloudBook !== undefined, cloudBook, ...(hintDepth === undefined ? {timeMs:budget} : {hintDepth})})});
   const data = await response.json();
   if (!response.ok) throw Error(data.error || `HTTP ${response.status}`);
   if (data.engine !== 'chess-cpp' || typeof data.move !== 'string' || !/^[0-8][0-9][0-8][0-9]$/.test(data.move))
     throw Error('C++ 未返回有效着法');
   const graphProof = data.graph && Number.isSafeInteger(data.graph.positions) && data.graph.positions >= 0 &&
     typeof data.graph.cached === 'boolean' && (data.graph.distance === null || (Number.isSafeInteger(data.graph.distance) && data.graph.distance >= 0));
+  if (data.graph !== undefined && !graphProof) throw Error('C++ 返回的残局结果无效');
   if (hintDepth !== undefined && (data.hintDepth !== hintDepth || data.book !== undefined ||
-      (data.graph !== undefined && !graphProof) || data.depth < 0 || data.depth > hintDepth ||
+      data.depth < 0 || data.depth > hintDepth ||
       (data.depth !== hintDepth && data.proven !== true && !graphProof)))
     throw Error('Incomplete hint search');
   const [fx,fy,tx,ty] = Array.from(data.move as string, Number);
   if (data.book !== undefined) {
-    const accepted = input.book !== false && (data.book === 'chessdb-endgame' || data.book === 'chessdb-opening');
+    const accepted = cloudBook !== undefined && data.book === 'chessdb-' + cloudBook;
     if (!accepted || data.score !== null || data.depth !== 0 || data.nodes !== 0 || data.threads !== 0)
       throw Error('C++ 返回的云库着法无效');
     return {best:{fx,fy,tx,ty}, timing:{path:'cpp',budget,book:data.book}};
@@ -111,6 +123,7 @@ async function searchService(endpoint: string, input: Input, signal: AbortSignal
   if (!Number.isFinite(data.score) || !Number.isInteger(data.depth)) throw Error('C++ 未返回有效评分');
   return {best:{fx,fy,tx,ty,score:data.score,depth:data.depth}, timing:{path:'cpp',budget,
     workers:data.threads, graph:data.graph, searchMs:data.elapsedMs,
+    nodes:Number.isSafeInteger(data.nodes) && data.nodes >= 0 ? data.nodes : undefined,
     ...(hintDepth === undefined ? {} : {proven:data.proven === true || !!data.graph})}};
 }
 

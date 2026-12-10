@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { positionHash } from '../src/xiangqi/engine/chess-ai.js';
+import { MATE_SCORE, positionHash } from '../src/xiangqi/engine/chess-ai.js';
 import { reversibleHistory } from '../src/xiangqi/engine/draw.js';
 import { repetitionBans } from '../src/xiangqi/engine/repetition.js';
 
@@ -11,11 +11,12 @@ import { repetitionBans } from '../src/xiangqi/engine/repetition.js';
 const nativeImports = {
   'react-native': 'export const AppState={}, Platform={}',
   '@react-native-async-storage/async-storage': 'export default {}',
-  './analysisClient': 'export const iosCloudBook=null,requestAnalysis=null,requestCpp=null,requestPonder=null,searchHintToDepth=null,usesCpp=false',
+  './analysisClient': `export const iosCloudBook=null,requestAnalysis=null,requestCpp=null,requestPonder=null,searchHintToDepth=null,usesCpp=false;
+    export let requestReviewSearch; export const setSearch = fn => { requestReviewSearch = fn; };`,
   './useGameAudio': 'export const useGameAudio=null',
 };
 const hooks = registerHooks({ resolve(specifier, context, next) {
-  if (context.parentURL?.endsWith('/useGame.ts') && Object.hasOwn(nativeImports,specifier)) {
+  if (/(?:useGame|reviewAnalysis)\.ts$/.test(context.parentURL) && Object.hasOwn(nativeImports,specifier)) {
     return next('data:text/javascript,' + encodeURIComponent(nativeImports[specifier]),context);
   }
   if (specifier.startsWith('.') && context.parentURL) {
@@ -30,6 +31,8 @@ const { encode } = await import('../src/xiangqi/setup.ts');
 const { restoreGameRecord, restoreGameSession, advanceStudyReview, reviewCheckNotice, ponderChildInput, undoGameMove } =
   await import('../src/xiangqi/useGame.ts');
 const { recordLine } = await import('../src/xiangqi/recordFormat.ts');
+const { setSearch } = await import('data:text/javascript,' + encodeURIComponent(nativeImports['./analysisClient']));
+const { analyzeReviewPosition } = await import('../src/xiangqi/reviewAnalysis.ts');
 hooks.deregister();
 
 const point = (col, row) => ({col, row});
@@ -47,6 +50,117 @@ function mateFixture(human) {
     moves,result:ai==='red'?'1-0':'0-1',annotations:{0:'起点',2:'终局'}};
   return {ai,pieces,record,settings:{[human]:'human',[ai]:'ai',soundEffects:false}};
 }
+
+const searched = (fx,fy,tx,ty,score=38,depth=9) =>
+  ({best:{fx,fy,tx,ty,score,depth}, timing:{path:'cpp',searchMs:312,nodes:5698}});
+
+test('each analysis level requests one timed C++ search with this ply’s history and returns a Red-oriented score', async () => {
+  const {signal} = new AbortController();
+  for (const human of ['black','red']) {
+    const {record,settings} = mateFixture(human);
+    const {restored} = restoreGameRecord(record,settings,'replay');
+    const original = structuredClone(restored);
+    const sign = human==='black' ? 1 : -1;
+    for (const [mode,budget] of [['normal',1000],['deep',5000],['precise',60000]]) {
+      let calls = 0;
+      setSearch(async (input, active) => {
+        calls++;
+        assert.equal(active.aborted,false);
+        assert.ok(input.timeMs > budget*0.65 && input.timeMs < budget);
+        assert.equal(input.cppThreads,'auto');
+        assert.equal(input.book,false);
+        assert.equal(input.hintDepth,undefined);
+        assert.equal(input.ply,1);
+        assert.deepEqual(input.board,restored.history[1].before);
+        assert.deepEqual(input.history,[restored.history[0].hash]);
+        assert.deepEqual(input.reversible.moves,[record.moves[0].slice(1).join('')]);
+        return searched(...record.moves[1].slice(1),MATE_SCORE-1,3);
+      });
+      const best = await analyzeReviewPosition(restored,1,mode,signal);
+      assert.equal(calls,1);
+      assert.equal(best.proven,true);
+      assert.equal(best.redScore,sign*(MATE_SCORE-1));
+      assert.equal(best.depth,3);
+      assert.equal(best.elapsedMs,312);
+      assert.equal(best.nodes,5698);
+      assert.ok(studyBoardInput(restored,1,best.move.from).press(best.move.to).move);
+      const end = await analyzeReviewPosition(restored,2,mode,signal);
+      assert.equal(calls,1);
+      assert.equal(end.redScore,sign*MATE_SCORE);
+      assert.match(end.terminal,/绝杀/);
+    }
+    assert.deepEqual(restored,original);
+  }
+});
+
+test('draws, stalemates and forced replies finish immediately without inventing a score', async () => {
+  setSearch(() => assert.fail('rule result launched an engine search'));
+  const {signal} = new AbortController();
+  const stale = {pieces:[piece('king','red',3,9),piece('king','black',4,0),piece('rook','red',5,1)],turn:'black',settings:{},history:[]};
+  for (const [review,reason] of [[{...stale,pieces:kings},/和棋/],[stale,/困毙/]]) {
+    const result = await analyzeReviewPosition(review,0,'precise',signal);
+    assert.match(result.terminal,reason);
+    assert.equal(result.move,undefined);
+  }
+  const forced = {...stale, pieces:[piece('king','red',3,9),piece('king','black',4,0),piece('rook','red',4,7)]};
+  const result = await analyzeReviewPosition(forced,0,'precise',signal);
+  assert.equal(result.forced,true);
+  assert.equal(result.redScore,null);
+  assert.deepEqual(result.move.to,point(5,0));
+  const forcedDraw = {...stale,pieces:[...kings,piece('pawn','red',3,1)]};
+  // The red general covers the escape file. Capturing the checking pawn removes the last attacking piece.
+  const drawn = await analyzeReviewPosition(forcedDraw,0,'precise',signal);
+  assert.equal(drawn.proven,true);
+  assert.equal(drawn.redScore,0);
+});
+
+test('unavailable, incomplete or illegal engine results never become a review score', async () => {
+  const root = {pieces:[...kings,piece('rook','red',6,5)],turn:'red',settings:{},history:[]};
+  const {signal} = new AbortController();
+  setSearch(async () => { throw Error('离线'); });
+  await assert.rejects(analyzeReviewPosition(root,0,'normal',signal), /离线/);
+  for (const result of [searched(6,5,6,4,42,0), searched(6,5,5,4), {...searched(6,5,6,4),timing:{path:'sync'}}]) {
+    setSearch(async () => result);
+    await assert.rejects(analyzeReviewPosition(root,0,'normal',signal), /已完成搜索的合法着法/);
+  }
+  const graph = searched(6,5,6,4,0,0);
+  graph.timing.graph = {positions:12, distance:null, cached:true};
+  setSearch(async () => graph);
+  const exact = await analyzeReviewPosition(root,0,'normal',signal);
+  assert.ok(exact.proven && exact.depth === 0 && exact.redScore === 0);
+});
+
+test('cancellation and all three wall-clock deadlines also stop an unresponsive engine', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const root = {pieces:[...kings,piece('rook','red',6,5)],turn:'red',settings:{},history:[]};
+  let active;
+  setSearch((_input, signal) => { active = signal; return new Promise(() => {}); });
+  const cancelled = new AbortController();
+  const pending = analyzeReviewPosition(root,0,'deep',cancelled.signal);
+  cancelled.abort();
+  assert.equal(active.aborted,true);
+  await assert.rejects(pending,{name:'AbortError'});
+  await assert.rejects(analyzeReviewPosition(root,0,'deep',cancelled.signal),{name:'AbortError'});
+  for (const [mode,budget] of [['normal',1000],['deep',5000],['precise',60000]]) {
+    const pending = analyzeReviewPosition(root,0,mode,new AbortController().signal);
+    t.mock.timers.tick(budget);
+    assert.equal(active.aborted,true);
+    await assert.rejects(pending,/超时/);
+  }
+});
+
+test('a completed mate wins a deadline race while a late ordinary score is discarded', async t => {
+  const root = {pieces:[...kings,piece('rook','red',6,5)],turn:'red',settings:{},history:[]};
+  let clock = 0;
+  t.mock.method(performance,'now',() => clock);
+  const {signal} = new AbortController();
+  for (const score of [MATE_SCORE-5,42]) {
+    setSearch(async () => { clock += 1050; return searched(6,5,6,4,score,3); });
+    const result = analyzeReviewPosition(root,0,'normal',signal);
+    if (score===42) await assert.rejects(result,/超时/);
+    else assert.equal((await result).proven,true);
+  }
+});
 
 test('undoing an AI checkmate restores the human decision and preserves the finished record', () => {
   for (const human of ['black', 'red']) {
@@ -134,7 +248,7 @@ test('check must be answered and an intervening piece cannot expose facing gener
   assert.equal(studyBoardInput(facing,0,pinned.at).press(point(3,6)).move, undefined);
 });
 
-test('reviewing a long-check sequence uses only history up to the displayed position', () => {
+test('reviewing a long-check sequence uses only history up to the displayed position', async () => {
   let pieces = [piece('king','red',5,9),piece('king','black',3,0),piece('rook','red',4,3)];
   let turn = 'red';
   const history = [];
@@ -147,7 +261,7 @@ test('reviewing a long-check sequence uses only history up to the displayed posi
     pieces = moved;
     turn = turn==='red'?'black':'red';
   }
-  const record = {pieces,turn,history};
+  const record = {pieces,turn,history,settings:{}};
   const original = structuredClone(record);
   for (const cursor of [0,4]) {
     assert.deepEqual(studyBoardInput(record,cursor,point(4,3)).press(point(3,3)).move, ['red',4,3,3,3]);
@@ -156,6 +270,15 @@ test('reviewing a long-check sequence uses only history up to the displayed posi
   const board = encode(pieces);
   assert.equal(ponderChildInput(record,{from:point(4,3),to:point(3,3)},board.slice().reverse(),
     repetitionBans(history,pieces,board,turn)),null);
+  const {signal} = new AbortController();
+  setSearch(async input => {
+    assert.deepEqual(input.banned,[...repetitionBans(history,pieces,board,turn).keys()]);
+    return searched(4,3,3,3);
+  });
+  await assert.rejects(analyzeReviewPosition(record,8,'deep',signal),/合法着法/);
+  setSearch(async () => searched(4,3,4,4));
+  const best = await analyzeReviewPosition(record,8,'deep',signal);
+  assert.ok(studyBoardInput(record,8,best.move.from).press(best.move.to).move);
   assert.deepEqual(record,original);
 });
 

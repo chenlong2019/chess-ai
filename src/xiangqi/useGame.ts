@@ -9,6 +9,7 @@ import { chooseSelfplayOpening, knownSelfplayOpening, openingMoveCode, selfplayO
 import type { Input, Jobs, SearchTiming, SearchEvaluation } from './analysisJobs';
 import { iosCloudBook, requestAnalysis, requestCpp, requestPonder, searchHintToDepth, usesCpp } from './analysisClient';
 import { choosePonderReply, runPonder, type PonderMove } from './ponder';
+import { cloudBookPhase } from './cloudBook';
 import { deepenHint } from './hintSearch';
 import { INITIAL_PIECES } from './initialPosition';
 import type { GridPoint, Piece, PieceColor } from './types';
@@ -89,7 +90,7 @@ function initialGame(settings: Settings, turn: PieceColor, selfplayOpening: stri
   return { started: Date.now(), id: newGameId(), annotations: {}, selfplayOpening, pieces: INITIAL_PIECES, turn, selected: null, settings, history: [], samples: [] };
 }
 
-function advancePosition(position: Position, from: GridPoint, to: GridPoint, computer: boolean, aiReport?: AIReport) {
+export function advancePosition(position: Position, from: GridPoint, to: GridPoint, computer: boolean, aiReport?: AIReport) {
   const pieces = position.pieces.filter(p => !same(p.at, to))
     .map(p => same(p.at, from) ? { ...p, at: to } : p);
   const board = encode(pieces);
@@ -125,7 +126,7 @@ export function ponderChildInput(parent: Position & Pick<Game,'history'>, {from,
     history:history.map(step=>step.hash),reversible:reversibleHistory(board,turn,history)};
 }
 
-function findMove(pieces: Piece[], rules: number[][], turn: PieceColor, bans: Map<number, string>) {
+export function findMove(pieces: Piece[], rules: number[][], turn: PieceColor, bans: Map<number, string>) {
   if (!pieces.some(p => p.color === turn && p.kind === 'king')) return null;
   let first: { from: GridPoint; to: GridPoint; only: boolean } | null = null;
   for (const p of pieces) {
@@ -454,13 +455,17 @@ export function useGame(externallyPaused: boolean) {
           }
           searchBudget = Math.max(1, budget - Math.ceil(performance.now() - lookupStarted));
         }
-        const bookMove = selfplay && selfplayOpeningMove(searchPosition.opening, game.history, board, turn, bans);
+        const webCloudBook = Platform.OS === 'web' && computer && (searchPosition.cloudOpening || searchPosition.cloudEndgame)
+          ? cloudBookPhase({board, ply:game.history.length, opening:searchPosition.cloudOpening, endgame:searchPosition.cloudEndgame})
+          : null;
+        const bookMove = selfplay && !webCloudBook && selfplayOpeningMove(searchPosition.opening, game.history, board, turn, bans);
         if (bookMove) {
           publish(bookMove, undefined, undefined, 'book');
           return;
         }
         const input: Input = { board, reversible, banned, red: turn === 'red', ply: game.history.length, history: game.history.map(step => step.hash),
-          book: !selfplay, deepSearch, timeMs: searchBudget, cppThreads: game.settings.cppThreads, moveDeadline: computer ? deadline : undefined };
+          book: !selfplay, cloudBook: webCloudBook ?? undefined, deepSearch, timeMs: searchBudget,
+          cppThreads: game.settings.cppThreads, moveDeadline: computer ? deadline : undefined };
         const result = cpp ? await requestCpp(input, controller.signal) : await requestAnalysis('move', input, computer ? evaluation => {
             if (active) setProgress({ position: searchPosition, evaluation });
           } : undefined, controller.signal);

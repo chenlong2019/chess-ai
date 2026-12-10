@@ -7,6 +7,7 @@ export interface SearchTiming {
   path: 'worker' | 'sync' | 'cpp' | 'cloud';
   budget: number;
   searchMs?: number;
+  nodes?: number;
   ponderMs?: number;
   proven?: boolean;
   book?: 'chessdb-opening' | 'chessdb-endgame';
@@ -18,7 +19,12 @@ export interface Jobs {
   move: { best: ReturnType<typeof chineseChessAI>; timing: SearchTiming };
   hints: ReturnType<typeof rankMoves>;
 }
-export interface Input { reversible?: { origin: string; first: 'red'|'black'; moves: string[] }; board: number[][]; red: boolean; ply?: number; history?: bigint[]; banned?: number[]; book?: boolean; moveDeadline?: number; deepSearch?: boolean; timeMs?: number; parallel?: boolean; rootHalf?: number; cppThreads?: 'auto' | 1 | 2 | 4 }
+export interface Input {
+  reversible?: { origin: string; first: 'red'|'black'; moves: string[] };
+  board: number[][]; red: boolean; ply?: number; history?: bigint[]; banned?: number[];
+  book?: boolean; cloudBook?: 'opening' | 'endgame';
+  moveDeadline?: number; deepSearch?: boolean; timeMs?: number; parallel?: boolean; rootHalf?: number; cppThreads?: 'auto' | 1 | 2 | 4;
+}
 
 export function compute<K extends keyof Jobs>(kind: K, { board, red, history, banned, book, moveDeadline, deepSearch, timeMs, rootHalf }: Input, background = false, onIteration?: OnIteration): Jobs[K] {
   if (kind === 'hints') {

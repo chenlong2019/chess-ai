@@ -7,7 +7,7 @@ export type PonderMove = { from: GridPoint; to: GridPoint };
 type Search = (input: Input, signal: AbortSignal) => Promise<Jobs['move'] | null>;
 
 // C++ also reserves mate scores for graph continuations beyond its 96-ply search stack.
-const cppMateThreshold = 998999 - 96 - 1000;
+export const cppMateThreshold = 998999 - 96 - 1000;
 
 export function choosePonderReply(foreground: Jobs['move'], prepared?: Jobs['move']): Jobs['move'] {
   const actual = foreground.best;
@@ -21,7 +21,7 @@ export function choosePonderReply(foreground: Jobs['move'], prepared?: Jobs['mov
     proven: prepared.timing.proven, ponderMs: prepared.timing.searchMs } };
 }
 
-function completedMove(input: Input, result: Jobs['move'] | null): PonderMove | null {
+export function completedCppMove(input: Input, result: Jobs['move'] | null): PonderMove | null {
   const best = result?.best;
   if (!best || result.timing.path !== 'cpp' || result.timing.book || !Number.isFinite(best.score) ||
       !Number.isInteger(best.depth) || best.depth < 0 || (best.depth === 0 && !result.timing.graph)) return null;
@@ -59,7 +59,7 @@ export async function runPonder(
     let move: PonderMove | null = candidates[i];
     if (!move) {
       const root = { ...input, banned: [...excluded] };
-      move = completedMove(root, await probe(root, predictMs));
+      move = completedCppMove(root, await probe(root, predictMs));
       if (signal.aborted || !move) return;
     }
     const key = moveKey(move.from.col, move.from.row, move.to.col, move.to.row);
@@ -70,6 +70,6 @@ export async function runPonder(
     if (!child) continue;
     const response = await probe(child, replyMs);
     if (signal.aborted || !response) return;
-    if (completedMove(child, response)) onReply(move, response);
+    if (completedCppMove(child, response)) onReply(move, response);
   }
 }

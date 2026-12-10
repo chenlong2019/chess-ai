@@ -12,6 +12,8 @@ const exe = process.env.CHESS_CPP_EXE || fileURLToPath(new URL(
 const cli = fileURLToPath(new URL('./serve-chess-cpp.mjs', import.meta.url));
 const board = '89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321'
   .split('/').map(rank => [...rank].map(piece => parseInt(piece,16)));
+const endgameOrigin = '00000c000/000000008/000000000/000000000/000000000/000000000/700000000/000000000/100000000/000050000';
+const endgameBoard = endgameOrigin.split('/').map(rank => Array.from(rank, piece => parseInt(piece,16)));
 
 async function until(check) {
   for (let i=0; i<150; i++) {
@@ -22,10 +24,12 @@ async function until(check) {
   throw Error('Timed out waiting for the isolated search service');
 }
 
-async function startService(t, {nodeArgs=[], transport='off', onLine, executable=exe}={}) {
-  const child = spawn(process.execPath, [...nodeArgs, cli], {windowsHide:true, stdio:['ignore','pipe','pipe'],
-    env:{...process.env, CHESS_CPP_EXE:executable, CHESS_CPP_HOST:'127.0.0.1', CHESS_CPP_PORT:'0',
-      CHESS_CPP_NNUE:'', CHESS_CPP_WEIGHTS:'', CHESS_CPP_CHESSDB:transport}});
+async function startService(t, {nodeArgs=[], transport, onLine, executable=exe}={}) {
+  const env = {...process.env, CHESS_CPP_EXE:executable, CHESS_CPP_HOST:'127.0.0.1', CHESS_CPP_PORT:'0',
+    CHESS_CPP_NNUE:'', CHESS_CPP_WEIGHTS:''};
+  if (transport === undefined) delete env.CHESS_CPP_CHESSDB;
+  else env.CHESS_CPP_CHESSDB = transport;
+  const child = spawn(process.execPath, [...nodeArgs, cli], {windowsHide:true, stdio:['ignore','pipe','pipe'], env});
   const closed = once(child, 'close');
   t.after(async () => { child.kill(); await closed; });
   let address, stderr = '';
@@ -82,12 +86,12 @@ test('HTTP searches reuse workers, enforce capacity, and recover after cancellat
 });
 
 // Installed only in the isolated service child. All outbound requests end here.
-function mockChessDb() {
+function mockChessDb(transport = 'https') {
   globalThis.fetch = async (url, {signal}) => {
     const query = new URL(url);
-    if (query.origin !== 'https://www.chessdb.cn' || query.pathname !== '/chessdb.php')
-      throw Error('Unexpected lookup ' + query);
     console.log('stub lookup ' + query.search);
+    if (query.origin !== transport + '://www.chessdb.cn' || query.pathname !== '/chessdb.php')
+      throw Error('Unexpected lookup ' + query);
     if (query.searchParams.get('board').endsWith(' b')) {
       // Simulate one stalled network lookup. The service sets the time limit.
       return new Promise((_, reject) => {
@@ -134,14 +138,13 @@ test('HTTP cloud hits are checked with local rules on every request and safely f
   }
 
   const opening = {ply:0, book:true};
-  const origin = '00000c000/000000008/000000000/000000000/000000000/000000000/700000000/000000000/100000000/000050000';
-  const endgame = {board:origin.split('/').map(row => Array.from(row, p => parseInt(p,16))), ply:80, book:true};
+  const endgame = {board:endgameBoard, ply:80, book:true};
   checkHit(await request(opening, 5000), 'chessdb-opening', '2625');
   checkHit(await request(endgame, 5000), 'chessdb-endgame', '0807');
   assert.equal(lookups.length, 2);
 
   // Identical layout with different history. A cache hit must still run bookcheck.
-  const reversible = {origin, first:'red', moves:['0807','8182','0708','8281','0807','8182','0708','8281']};
+  const reversible = {origin:endgameOrigin, first:'red', moves:['0807','8182','0708','8281','0807','8182','0708','8281']};
   const drawn = await request({...endgame, reversible}, 2000);
   assert.equal(drawn.book, undefined);
   assert.equal(drawn.move, null);
@@ -151,7 +154,8 @@ test('HTTP cloud hits are checked with local rules on every request and safely f
   assert.match((await malformed.json()).error, /illegal history move/);
   assert.equal(lookups.length, 2);
 
-  for (const options of [{...opening, book:false}, {...endgame, book:false}, {...opening, ply:15}])
+  for (const options of [{...opening, book:false}, {...endgame, book:false}, {...opening, ply:15},
+    {...opening, cloudBook:'endgame'}, {...endgame, cloudBook:'opening'}])
     checkSearch(await request(options));
   assert.equal(lookups.length, 2);
 
@@ -166,6 +170,42 @@ test('HTTP cloud hits are checked with local rules on every request and safely f
   assert.equal(lookups.length, 4);
   checkSearch(await request({...opening, turn:'black'}, 500)); // backoff skips network
   assert.equal(lookups.length, 4);
+});
+
+test('web cloud-book selection is opt-in per phase and respects a server-wide opt-out', {
+  skip: !existsSync(exe) && 'Build chess-cpp to test its HTTP service',
+}, async t => {
+  const preload = 'data:text/javascript,' + encodeURIComponent('(' + mockChessDb.toString() + ')("http")');
+  const opening = {ply:0, cloudBook:'opening'};
+  const endgame = {board:endgameBoard, ply:80, cloudBook:'endgame'};
+  for (const transport of [undefined, 'off']) {
+    let lookups = 0;
+    const {health, search} = await startService(t, {transport, nodeArgs:['--import', preload],
+      onLine(line) { if (line.startsWith('stub lookup ')) lookups++; }});
+    assert.equal((await health()).chessdb, transport ?? 'http');
+    for (const options of [{ply:0}, {ply:0, book:true}, {...opening, book:false}, {...endgame, book:false},
+      {...opening, cloudBook:'endgame'}, {...endgame, cloudBook:'opening'}, {...opening, hintDepth:2}]) {
+      const response = await search(100, options);
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      assert.equal(result.book, undefined);
+      assert.ok(Number.isFinite(result.score));
+    }
+    for (const cloudBook of [null, true, {}, 'both']) assert.equal((await search(100, {cloudBook})).status, 400);
+    assert.equal(lookups, 0);
+    for (const [options, move] of [[opening, '2625'], [endgame, '0807']]) {
+      const response = await search(transport === 'off' ? 100 : 5000, options);
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      if (transport === 'off') {
+        assert.equal(result.book, undefined);
+      } else {
+        assert.equal(result.book, 'chessdb-' + options.cloudBook);
+        assert.equal(result.move, move);
+      }
+    }
+    assert.equal(lookups, transport === 'off' ? 0 : 2);
+  }
 });
 
 test('fixed-depth hints finish their requested iteration, honor proofs, and release their worker on abort', {

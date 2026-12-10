@@ -1,0 +1,81 @@
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState } from 'react-native';
+import { moveKey } from './engine/repetition';
+import { analyzeReviewPosition, type ReviewAnalysisMode, type ReviewAnalysisResult } from './reviewAnalysis';
+import { encode } from './setup';
+import type { restoreGameRecord } from './useGame';
+
+type Review = ReturnType<typeof restoreGameRecord>['restored'];
+export type ReviewPage = 'record' | 'trend' | 'analysis';
+type LineAnalysis = {
+  points: (ReviewAnalysisResult | undefined)[];
+  errors: Record<number, string | undefined>;
+};
+
+// Reopening a variation restores fresh snapshots. Include the entire move
+// history since identical diagrams can have different repetition rulings.
+function lineKey(review: Review) {
+  const first = review.history[0];
+  return JSON.stringify([first?.turn ?? review.turn, review.turn, first?.before ?? encode(review.pieces),
+    review.history.map(({move:{from,to}}) => moveKey(from.col, from.row, to.col, to.row))]);
+}
+
+export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: number, mode: ReviewAnalysisMode) {
+  const [active, setActive] = useState(false);
+  useFocusEffect(useCallback(() => {
+    const sync = (state: string | null) => setActive(state !== 'background' && state !== 'inactive');
+    sync(AppState.currentState ?? null);
+    const subscription = AppState.addEventListener('change', sync);
+    return () => { subscription.remove(); setActive(false); };
+  }, []));
+
+  const line = useMemo(() => review && lineKey(review), [review]);
+  const key = mode + '/' + line;
+  const count = review ? review.history.length + 1 : 0;
+  const empty = useMemo<LineAnalysis>(() => ({points: new Array(count), errors:{}}), [count]);
+  const [cache, setCache] = useState(() => new Map<string, LineAnalysis>());
+  const {points, errors} = cache.get(key) ?? empty;
+  const result = points[ply];
+  let target = -1;
+  if (active && page !== 'record' && ply >= 0 && ply < count) {
+    if (!result) target = ply;
+    else if (page === 'trend') target = points.findIndex(point => !point);
+  }
+  const error = errors[target];
+
+  // Only the next required position drives this effect. Switching between the
+  // two panels can keep a search for the selected ply running.
+  useEffect(() => {
+    if (!review || target < 0 || error) return;
+    const controller = new AbortController();
+    analyzeReviewPosition(review, target, mode, controller.signal).then(point => {
+      if (controller.signal.aborted) return;
+      setCache(previous => {
+        const entry = previous.get(key) ?? empty;
+        const points = entry.points.slice();
+        points[target] = point;
+        return new Map(previous).set(key, {...entry, points});
+      });
+    }, cause => {
+      if (controller.signal.aborted) return;
+      const message = cause instanceof Error ? cause.message : '引擎搜索中断';
+      setCache(previous => {
+        const entry = previous.get(key) ?? empty;
+        return new Map(previous).set(key, {...entry, errors:{...entry.errors, [target]:message}});
+      });
+    });
+    return () => controller.abort();
+  }, [review, target, mode, key, empty, error]);
+
+  function retry() {
+    if (!error) return;
+    setCache(previous => {
+      const entry = previous.get(key);
+      if (!entry) return previous;
+      return new Map(previous).set(key, {...entry, errors:{...entry.errors, [target]:undefined}});
+    });
+  }
+
+  return {points, result, error, retry, busy:active && page === 'analysis' && !result && !error};
+}

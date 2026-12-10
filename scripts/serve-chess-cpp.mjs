@@ -26,7 +26,8 @@ if (modelArgs.length) {
 }
 const host = process.env.CHESS_CPP_HOST ?? '0.0.0.0';
 const port = Number(process.env.CHESS_CPP_PORT ?? 8787);
-const bookTransport = process.env.CHESS_CPP_CHESSDB ?? 'off';
+const configuredBookTransport = process.env.CHESS_CPP_CHESSDB;
+const bookTransport = configuredBookTransport ?? 'http';
 if (!['off', 'https', 'http'].includes(bookTransport)) throw Error('CHESS_CPP_CHESSDB 须为 off、https 或 http');
 const lookupBook = bookTransport === 'off' ? null : (await import('./chessdb-book.mjs')).createBookLookup(bookTransport);
 let active = 0;
@@ -137,11 +138,12 @@ async function searchEngine(args, id, signal) {
   }
 }
 
-function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], history = [], reversible, quietPlies, ply, book, hintDepth }) {
+function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], history = [], reversible, quietPlies, ply, book, cloudBook, hintDepth }) {
   if (!Array.isArray(board) || board.length !== 10 || !board.every(row =>
     Array.isArray(row) && row.length === 9 && row.every(p => Number.isInteger(p) && p >= 0 && p <= 14))) throw Error('棋盘必须是 10×9 的棋子编码数组');
   if (!['red', 'black'].includes(turn)) throw Error('turn 必须是 red 或 black');
   if (book !== undefined && typeof book !== 'boolean') throw Error('book 须为布尔值');
+  if (cloudBook !== undefined && cloudBook !== 'opening' && cloudBook !== 'endgame') throw Error('cloudBook 须为 opening 或 endgame');
   if (ply !== undefined && (!Number.isSafeInteger(ply) || ply < 0)) throw Error('ply 须为非负整数');
   if (hintDepth !== undefined && (!Number.isInteger(hintDepth) || hintDepth < 1 || hintDepth > 64))
     throw Error('hintDepth 须为 1–64 的整数');
@@ -213,9 +215,12 @@ const server = createServer(async (req, res) => {
       const knownHistory = !!suffix || (!input.history?.length && !input.quietPlies);
       const budget = Number(args[4]);
       let bookElapsed = 0;
-      if (!fixedDepth && bookAvailable && !small && knownHistory && input.book !== false) {
+      // Without a server override, only an explicit request for a phase enables network access.
+      const bookRequested = input.book !== false && (input.cloudBook !== undefined || configuredBookTransport !== undefined);
+      if (!fixedDepth && bookAvailable && !small && knownHistory && bookRequested) {
         const started = performance.now();
         const hit = await lookupBook({engine:exe, board:args[1], turn:input.turn, ply:input.ply, banned:input.banned,
+          opening:input.cloudBook !== 'endgame', endgame:input.cloudBook !== 'opening',
           reversible:suffix ?? {origin:args[1], first:input.turn, moves:[]}, budget, signal:controller.signal});
         if (controller.signal.aborted) return;
         if (hit) {
