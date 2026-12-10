@@ -31,10 +31,97 @@ async function fixture(t, board, turn, moves, playerName = 'a') {
     return {
         dir, output, plan, path,
         save: () => writeFile(path, JSON.stringify(plan)),
-        run: () => exec(process.execPath, [cli, '--plan', path], { windowsHide: true }),
+        run: (nodeArgs=[]) => exec(process.execPath, [...nodeArgs, cli, '--plan', path], { windowsHide: true }),
         read: async name => JSON.parse(await readFile(join(output, name), 'utf8')),
     };
 }
+
+// Only the test arena child sees this replacement. The C++ legality check and
+// local search still use the actual release binary.
+const cloudPreload = ['--import', 'data:text/javascript,' + encodeURIComponent(`
+    import { ChildProcess } from 'node:child_process';
+    const spawn = ChildProcess.prototype.spawn;
+    ChildProcess.prototype.spawn = function(options) {
+        if (options.args[1] === 'search') console.log('fixture search budget ' + options.args[5]);
+        return spawn.call(this, options);
+    };
+    globalThis.fetch = async url => {
+        const p = url.searchParams;
+        console.log('fixture lookup ' + url.protocol + ' ' + (p.get('ban') || '-'));
+        if (p.has('ban')) await new Promise(resolve => setTimeout(resolve, 40));
+        const red = p.get('board').endsWith(' w');
+        return new Response(p.has('endgame') ? 'egtb:a1a2' : red ? 'move:c3c4' : 'move:c6c5');
+    };
+`)];
+
+test('cloud book hits follow the opted-in player across seats, replay locally and annotate PGN', async t => {
+    const f = await fixture(t, standard, 'red', []);
+    f.plan.resume = true;
+    f.plan.players.a.chessdb = 'https';
+    f.plan.pairs.push({id:'end', opening:{...f.plan.pairs[0].opening, id:'end',
+        board:'00000c000/000000008/000000000/000000000/000000000/000000000/700000000/000000000/100000000/000050000'}});
+    await f.save();
+    const first = await f.run(cloudPreload);
+    assert.match(first.stdout, /fixture lookup https:/);
+    const {games} = await f.read('summary.json');
+    const samples = [];
+    for (const game of games) {
+        const record = await f.read(game.file);
+        const pgn = parseRecordText(await readFile(join(f.output, game.file.replace(/\.json$/, '.pgn')), 'utf8'));
+        assert.deepEqual(pgn.moves, record.moves);
+        for (const step of record.learning.timeline) {
+            if (step.source === 'forced') assert.equal(step.score, undefined);
+            else if (step.source) {
+                assert.equal(step.turn, game.red === 'a' ? 'red' : 'black');
+                assert.ok(['chessdb-opening', 'chessdb-endgame'].includes(step.source));
+                assert.equal(step.source, game.pairId === 'end' ? 'chessdb-endgame' : 'chessdb-opening');
+                assert.ok(Number.isSafeInteger(step.bookMs));
+                assert.ok(['score','depth','nodes','threads','ms'].every(key => !(key in step)));
+                assert.match(pgn.annotations[step.ply], step.source === 'chessdb-opening' ? /云库开局/ : /云库残局/);
+                assert.doesNotMatch(pgn.annotations[step.ply], /评分|深度|节点/);
+                samples.push([game.pairId, step.turn]);
+            } else assert.ok(Number.isInteger(step.score) && step.depth > 0);
+        }
+    }
+    assert.deepEqual(samples, [['pair','red'], ['pair','black'], ['end','red']]);
+    assert.doesNotMatch((await f.run(cloudPreload)).stdout, /fixture lookup|fixture search budget/);
+    const file = games[0].file;
+    const record = await f.read(file);
+    const step = record.learning.timeline[0];
+    // Resume this hit from the partial checkpoint without asking ChessDB again.
+    await writeFile(join(f.output, '.checkpoints', file), JSON.stringify({pairId:games[0].pairId, red:games[0].red,
+        openingId:games[0].openingId, timeline:[step]}));
+    await rm(join(f.output, file));
+    assert.doesNotMatch((await f.run(cloudPreload)).stdout, /fixture lookup/);
+    assert.deepEqual((await f.read(file)).learning.timeline[0], step);
+    step.source = 'chessdb-endgame';
+    await writeFile(join(f.output, file), JSON.stringify(record));
+    await assert.rejects(f.run(cloudPreload), e => e.stderr.includes('saved cloud phase mismatch'));
+    step.source = 'chessdb-opening';
+    step.score = 0;
+    await writeFile(join(f.output, file), JSON.stringify(record));
+    await assert.rejects(f.run(cloudPreload), e => e.stderr.includes('cloud move cannot have search statistics'));
+});
+
+test('a cloud miss respects diversity bans and spends only the remaining search budget', async t => {
+    const f = await fixture(t, standard, 'red', []);
+    Object.assign(f.plan, {singleGamePerStart:true, maxPlies:1, diversityPlies:1, diversityChoices:1});
+    f.plan.players.a.chessdb = 'http';
+    await f.save();
+    const {stdout} = await f.run(cloudPreload);
+    assert.match(stdout, /fixture lookup http: .*move:c3c4/);
+    const budget = Number(/fixture search budget (\d+)/.exec(stdout)?.[1]);
+    assert.ok(budget > 0 && budget <= f.plan.search.timeMs-30, stdout);
+    const [step] = (await f.read('pair-00001-red-a.json')).learning.timeline;
+    assert.notEqual(step.code, '2625');
+    assert.equal(step.source, undefined);
+    assert.ok(Number.isInteger(step.score));
+    const legacy = await fixture(t, standard, 'red', []);
+    Object.assign(legacy.plan, {version:1, singleGamePerStart:true, maxPlies:1});
+    legacy.plan.players.a.chessdb = 'https';
+    await legacy.save();
+    assert.doesNotMatch((await legacy.run(cloudPreload)).stdout, /fixture lookup/);
+});
 
 test('black-first replay keeps the prefix, swaps seats and leaves capped games unfinished', async t => {
     const f = await fixture(t, standard, 'black', ['0304']);
@@ -80,6 +167,55 @@ test('a paired match can run each player with its own engine binary', async t =>
         const record = await f.read(game.file);
         assert.equal(record.learning.timeline.filter(move => move.depth > 0).length, 2);
     }
+});
+
+test('search switches follow the player across colors and override the shared setting', async t => {
+    const f = await fixture(t, standard, 'red', []);
+    f.plan.maxPlies = 1;
+    Object.assign(f.plan.search, { depth: 5, timeMs: 30000, rootVerification: false,
+        forwardPruning: true, singularExtension: false, rootHeuristics: false });
+    f.plan.players.b.search = { forwardPruning: false };
+    await f.save();
+    await f.run();
+    const { games } = await f.read('summary.json');
+    const counts = [];
+    for (const game of games) {
+        const { stdout } = await exec(engine, ['search', standard, 'red', '5', '30000', '1',
+            '--root-verification', '0', '--forward-pruning', game.red === 'a' ? '1' : '0',
+            '--singular-extension', '0', '--root-heuristics', '0',
+            '--reversible', standard + ',red,-'], { windowsHide: true });
+        const [, code, score, depth, nodes] = /bestmove (\d+) score (-?\d+) depth (\d+) nodes (\d+)/.exec(stdout);
+        const step = (await f.read(game.file)).learning.timeline[0];
+        assert.deepEqual([step.code, step.score, step.depth, step.nodes], [code, +score, +depth, +nodes]);
+        counts.push(step.nodes);
+    }
+    assert.notEqual(counts[0], counts[1]);
+});
+
+test('diversified scored self-play writes every move score into PGN annotations', async t => {
+    const f = await fixture(t, standard, 'red', []);
+    Object.assign(f.plan, { singleGamePerStart: true, scoreForcedMoves: true,
+        diversityPlies: 2, diversityChoices: 1 });
+    f.plan.search = { depth: 2, timeMs: 120, threads: 1 };
+    for (let i = 2; i <= 8; i++) f.plan.pairs.push({ id: `pair${i}`,
+        opening: { ...f.plan.pairs[0].opening, id: `setup-${i}` } });
+    await f.save();
+    await f.run();
+    const { games } = await f.read('summary.json');
+    assert.equal(games.length, 8);
+    const firstMoves = [];
+    for (const game of games) {
+        const record = await f.read(game.file);
+        firstMoves.push(record.moves[0].slice(1).join(''));
+        const pgn = parseRecordText(await readFile(join(f.output, game.file.replace(/\.json$/, '.pgn')), 'utf8'));
+        assert.equal(Object.keys(pgn.annotations).length, record.moves.length);
+        for (const step of record.learning.timeline) {
+            assert.ok(pgn.annotations[step.ply].includes('\u8bc4\u5206'));
+            assert.ok(pgn.annotations[step.ply].includes(String(step.score)));
+            assert.ok(pgn.annotations[step.ply].includes(String(step.depth)));
+        }
+    }
+    assert.ok(new Set(firstMoves).size > 1, firstMoves);
 });
 
 test('oversized training metadata has a lightweight importable replay', async t => {

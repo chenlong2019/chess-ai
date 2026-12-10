@@ -509,6 +509,24 @@ export function ProfileScreen(){
     {!!error && <Text>{error}</Text>}<Button label="偏好设置" onPress={()=>router.push('/preferences')}/>
     <Text style={styles.recordDate}>中国象棋 · V1.0</Text></Page>;
 }
+function CloudBookSettings({settings, change}: {settings: Settings; change: (patch: Partial<Settings>) => void}) {
+  const styles = useStyles();
+  const palette = useAppearance();
+  if (Platform.OS !== 'ios') return null;
+  return <View>
+    <Text style={styles.sectionTitle}>象棋云库</Text>
+    <View style={styles.group}>
+      {([['cloudOpening', '云库开局'], ['cloudEndgame', '云库残局']] as const).map(([key, label]) =>
+        <View key={key} style={styles.settingRow}>
+          <Text style={styles.settingLabel}>{label}</Text>
+          <Switch accessibilityLabel={label} value={settings[key] === true}
+            trackColor={{false:palette.separator,true:palette.switchOn}} onValueChange={enabled => change({[key]:enabled})}/>
+        </View>)}
+    </View>
+    <Text style={styles.status}>开启后，AI 会在相应阶段向象棋云库查询当前局面的推荐着法。</Text>
+  </View>;
+}
+
 export function PreferencesScreen(){
   const styles=useStyles();
   const {game}=useSession();
@@ -521,6 +539,7 @@ export function PreferencesScreen(){
         <Text style={styles.settingLabel}>{label}</Text><Switch accessibilityLabel={label} value={enabled}
           trackColor={{false:palette.separator,true:palette.switchOn}} onValueChange={v=>change({[key]:v})}/></View>;
     })}</View>
+    <CloudBookSettings settings={game.settings} change={change}/>
     <Text style={styles.sectionTitle}>默认 AI 难度</Text><View style={styles.actions}>{levels.map((label,i)=><Chip key={label} label={label} selected={(game.settings.defaultLevel??game.settings.level??1)===i} press={()=>change({defaultLevel:i})}/>)}</View></Page>;
 }
 export function ResultScreen(){
@@ -1269,12 +1288,14 @@ export default function App() {
             {game.liveEvaluation ? <Text>AI 搜索中　评分 {formatScore(game.liveEvaluation.score, game.turn)}　深度 {game.liveEvaluation.depth} 层</Text>
               : game.lastAI && <Text>{game.lastAI.sample.timing?.path === 'cpp' ? 'C++' : 'AI'} 上一步　{game.lastAI.name}　{game.lastAI.evaluation
                 ? `评分 ${formatScore(game.lastAI.evaluation.score, game.lastAI.turn)}　${game.lastAI.sample.timing?.graph ? (game.lastAI.sample.timing.graph.distance === null ? '残局图和棋' : '距终局 ' + game.lastAI.sample.timing.graph.distance + ' 手') : '深度 ' + game.lastAI.evaluation.depth + ' 层'}`
+                : game.lastAI.sample.timing?.book === 'chessdb-opening' ? '云库开局'
+                : game.lastAI.sample.timing?.book === 'chessdb-endgame' ? '云库残局'
                 : game.lastAI.sample.source === 'book' ? '开局谱' : game.lastAI.sample.source === 'forced' ? '唯一合法着' : '备用着法 · 暂无评分'}</Text>}
             <MoveAnalysis moves={game.candidates} turn={game.turn} finished={game.finished} />
           </>}
           {game.showHints && <View>
             <Text style={styles.label}>走法提示</Text>
-            <Text>{game.candidates[0]?.name ?? '正在分析…'}</Text>
+            <Text>{game.hintText}</Text>
           </View>}
       </BoardScreen>}
       <DismissibleModal visible={menu} onClose={()=>setMenu(false)} backdropStyle={styles.backdrop}>
@@ -1315,13 +1336,14 @@ export default function App() {
             <Choice label="走法提示" options={['开', '关']} value={draft.hints}
               change={hints => setDraft({ ...draft, hints })} />
             {dialog === 'settings' && <>
+              <CloudBookSettings settings={draft} change={patch=>setDraft(current=>({...current,...patch}))}/>
               <Choice label="背景音乐" options={['开', '关']} value={draft.music}
                 change={music => setDraft({ ...draft, music })} />
               <Choice label="行棋音效" options={['开', '关']} value={draft.soundEffects}
                 change={soundEffects => setDraft({ ...draft, soundEffects })} />
             </>}
             {usesCpp && <View style={styles.row}><Text style={styles.label}>搜索线程</Text>
-              {(['auto', 1, 2] as const).map(n => <Pressable key={n} accessibilityRole="radio"
+              {(['auto', 1, 2, 4] as const).map(n => <Pressable key={n} accessibilityRole="radio"
                 accessibilityState={{checked:draft.cppThreads === n}} onPress={() => setDraft({...draft, cppThreads:n})}
                 style={[styles.option, draft.cppThreads === n && styles.active]}>
                 <Text style={draft.cppThreads === n && styles.activeText}>{n === 'auto' ? '自动' : n + ' 线程'}</Text>
@@ -1330,7 +1352,7 @@ export default function App() {
             {usesCpp && <TimeSetting value={draft.moveTimeMs} change={moveTimeMs=>setDraft({...draft,moveTimeMs})}/>}
             {dialog === 'settings' && <View>
               <Text style={styles.heading}>AI 性能采样（{game.samples.length}/30）</Text>
-              <Text>本次运行最近的非开局库 AI 着法。整步耗时从本次思考开始计至提交落子。</Text>
+              <Text>记录最近的 AI 搜索和备用着法。整步耗时从本次思考开始计至提交落子。</Text>
               {game.samples.length > 0 && <Text selectable>{sampleSummary(game.samples)}</Text>}
               {game.samples.length > 0 && <Button label={showSamples ? '收起采样数据' : '查看采样数据'} onPress={() => setShowSamples(!showSamples)} />}
               {showSamples && <Text selectable>{JSON.stringify(game.samples)}</Text>}

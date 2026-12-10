@@ -1,7 +1,9 @@
 import { requireOptionalNativeModule } from 'expo';
+import { fetch as expoFetch } from 'expo/fetch';
 import { Platform } from 'react-native';
 import { compute } from './analysisJobs';
 import type { Input, Jobs, OnIteration, SearchTiming } from './analysisJobs';
+import { createCloudBookLookup } from './cloudBook';
 
 interface NativeReply {
   error?: string;
@@ -11,8 +13,11 @@ interface NativeReply {
   elapsedMs: number;
   threads: number;
   graph?: SearchTiming['graph'];
+  hintDepth?: number;
+  proven?: boolean;
 }
 interface NativeEngine {
+  hintMaxDepth?: number;
   begin(): number;
   cancel(id: number): void;
   search(id: number, request: object): Promise<NativeReply>;
@@ -20,27 +25,48 @@ interface NativeEngine {
 
 const engine = Platform.OS === 'ios' ? requireOptionalNativeModule<NativeEngine>('XiangqiEngine') : null;
 export const usesCpp = engine !== null;
+export const iosCloudBook = Platform.OS === 'ios' ? createCloudBookLookup('http', expoFetch) : null;
 
 export async function requestCpp(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
   if (!engine) return requestAnalysis('move', input, undefined, signal);
+  return nativeSearch(engine, input, signal);
+}
+
+export async function searchHintToDepth(input: Input, depth: number, signal: AbortSignal): Promise<Jobs['move'] | null> {
   if (signal.aborted) throw Error('Search cancelled');
-  const budget = input.timeMs ?? 5000;
-  const request = engine.begin();
-  const cancel = () => engine.cancel(request);
+  if (!Number.isInteger(depth) || depth < 1 || depth > 64) throw RangeError('Invalid hint depth');
+  if (!engine || !Number.isInteger(engine.hintMaxDepth) || (engine.hintMaxDepth ?? 0) < 64) return null;
+  try {
+    return await nativeSearch(engine, input, signal, depth);
+  } catch (error) {
+    if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
+    return null;
+  }
+}
+
+async function nativeSearch(native: NativeEngine, input: Input, signal: AbortSignal, hintDepth?: number): Promise<Jobs['move']> {
+  if (signal.aborted) throw Error('Search cancelled');
+  const budget = hintDepth === undefined ? input.timeMs ?? 5000 : 0;
+  const request = native.begin();
+  const cancel = () => native.cancel(request);
   signal.addEventListener('abort', cancel, { once: true });
   try {
-    const data = await engine.search(request, {
+    const data = await native.search(request, {
       board: input.board.map(row => row.map(p => p.toString(16)).join('')).join('/'),
-      black: !input.red, timeMs: budget, threads: input.cppThreads === 2 ? 2 : 1,
+      black: !input.red, ...(hintDepth === undefined ? {timeMs:budget} : {hintDepth, book:false}), threads: input.cppThreads ?? 'auto',
       banned: input.banned ?? [], history: input.history?.slice(-128).map(h => h.toString(16)) ?? [],
       ...(input.reversible ? { reversible: input.reversible, quietPlies: input.reversible.moves.length } : {}),
     });
-    if (signal.aborted || data.error) throw Error(data.error ?? 'Search cancelled');
+    if (signal.aborted || data.error === 'cancelled') throw Object.assign(Error('Search cancelled'), {name:'AbortError'});
+    if (data.error) throw Error(data.error);
+    if (hintDepth !== undefined && (data.hintDepth !== hintDepth || data.depth < 0 || data.depth > hintDepth ||
+        (data.depth !== hintDepth && data.proven !== true && !data.graph))) throw Error('Incomplete hint search');
     if (!/^[0-8][0-9][0-8][0-9]$/.test(data.move) || !Number.isFinite(data.score) ||
         !Number.isInteger(data.depth)) throw Error('Invalid native search result');
     const [fx,fy,tx,ty] = Array.from(data.move, Number);
     return {best:{fx,fy,tx,ty,score:data.score,depth:data.depth}, timing:{
       path:'cpp',budget,searchMs:data.elapsedMs,workers:data.threads,graph:data.graph,
+      ...(hintDepth === undefined ? {} : {proven:data.proven === true || !!data.graph}),
     }};
   } finally {
     signal.removeEventListener('abort', cancel);

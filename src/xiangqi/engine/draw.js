@@ -1,4 +1,5 @@
 import { repetitionOffender } from './repetition.js'
+import { canMove } from './ChessPieceRule.js'
 
 const quietLimit = 60
 
@@ -26,6 +27,27 @@ export function reversibleHistory(board, turn, history) {
         first: suffix[0]?.turn ?? turn,
         moves: suffix.map(({ move: { from, to } }) => `${from.col}${from.row}${to.col}${to.row}`),
     }
+}
+
+// A remote recommendation knows the diagram, but not the game's repetition history.
+export function cloudMoveAllowed(board, turn, history, banned, move) {
+    if (banned.length || !/^[0-8][0-9][0-8][0-9]$/.test(move)) return false
+    const start = reversibleStart(turn, history)
+    if (history.length - start >= quietLimit - 1) return false
+    const [fx, fy, tx, ty] = Array.from(move, Number)
+    const piece = board[fy][fx], target = board[ty][tx]
+    if (!piece || (piece <= 7) !== (turn === 'red') || target === 5 || target === 12 ||
+        !canMove(board.slice().reverse(), 9-fy, fx, 9-ty, tx)) return false
+    const after = board.map(row => row.slice())
+    after[fy][fx] = 0
+    after[ty][tx] = piece
+    if (!after.some(row => row.some(isAttackingPiece))) return false
+    for (let i = start; i < history.length; i++) {
+        const step = history[i]
+        const position = step.turn === turn ? board : after
+        if (step.before.every((row, y) => row.every((p, x) => p === position[y][x]))) return false
+    }
+    return true
 }
 
 // One ply is one move by either player. Call after checking for a legal move.

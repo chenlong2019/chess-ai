@@ -3,9 +3,12 @@ import { compute } from './analysisJobs';
 import type { Input, Jobs, OnIteration } from './analysisJobs';
 
 export const usesCpp = true;
+// Web book access is handled by the configured C++ service.
+export const iosCloudBook: ReturnType<typeof import('./cloudBook').createCloudBookLookup> | null = null;
+const serviceEndpoint = () => process.env.EXPO_PUBLIC_CHESS_CPP_URL ?? `http://${window.location.hostname}:8787`;
 
 export async function requestCpp(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
-  const endpoint = process.env.EXPO_PUBLIC_CHESS_CPP_URL ?? `http://${window.location.hostname}:8787`;
+  const endpoint = serviceEndpoint();
   const remote = new AbortController();
   const cancel = () => remote.abort();
   if (signal.aborted) throw Error('Search cancelled');
@@ -26,20 +29,74 @@ export async function requestCpp(input: Input, signal: AbortSignal): Promise<Job
   }
 }
 
-async function searchService(endpoint: string, input: Input, signal: AbortSignal): Promise<Jobs['move']> {
-  const budget = input.timeMs ?? 5000;
+let fixedDepthEndpoint: string | undefined;
+
+async function supportsFixedDepth(endpoint: string, signal: AbortSignal) {
+  const healthAbort = new AbortController();
+  const cancel = () => healthAbort.abort();
+  signal.addEventListener('abort', cancel, {once:true});
+  const timeout = setTimeout(cancel, 750);
+  try {
+    if (signal.aborted) return false;
+    const health = await fetch(endpoint + '/health', {signal:healthAbort.signal});
+    const info = health.ok ? await health.json() : null;
+    return info?.engine === 'chess-cpp' && Number.isInteger(info.hintMaxDepth) && info.hintMaxDepth >= 64;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+export async function searchHintToDepth(input: Input, depth: number, signal: AbortSignal): Promise<Jobs['move'] | null> {
+  if (signal.aborted) throw Error('Search cancelled');
+  if (!Number.isInteger(depth) || depth < 1 || depth > 64) throw RangeError('Invalid hint depth');
+  try {
+    const endpoint = serviceEndpoint();
+    if (fixedDepthEndpoint !== endpoint) {
+      if (!await supportsFixedDepth(endpoint, signal) || signal.aborted) return null;
+      fixedDepthEndpoint = endpoint;
+    }
+    const result = await searchService(endpoint, input, signal, depth);
+    if (signal.aborted) throw Error('Search cancelled');
+    return result;
+  } catch (error) {
+    if (signal.aborted) throw error;
+    fixedDepthEndpoint = undefined;
+    return null;
+  }
+}
+
+async function searchService(endpoint: string, input: Input, signal: AbortSignal, hintDepth?: number): Promise<Jobs['move']> {
+  const budget = hintDepth === undefined ? input.timeMs ?? 5000 : 0;
   const workers = input.cppThreads ?? 'auto';
   const response = await fetch(endpoint + '/api/search', {method:'POST', headers:{'Content-Type':'application/json'},
     signal, body:JSON.stringify({board:input.board, turn:input.red ? 'red' : 'black', banned:input.banned,
-      reversible:input.reversible, quietPlies:input.reversible?.moves.length,
-      history:input.history?.slice(-128).map(h => h.toString(16)), timeMs:budget, threads:workers})});
+      ply:input.ply, reversible:input.reversible, quietPlies:input.reversible?.moves.length,
+      history:input.history?.slice(-128).map(h => h.toString(16)), threads:workers,
+      ...(hintDepth === undefined ? {timeMs:budget,book:input.book} : {hintDepth,book:false})})});
   const data = await response.json();
   if (!response.ok) throw Error(data.error || `HTTP ${response.status}`);
-  if (data.engine !== 'chess-cpp' || typeof data.move !== 'string' || !/^[0-8][0-9][0-8][0-9]$/.test(data.move) ||
-      !Number.isFinite(data.score) || !Number.isInteger(data.depth)) throw Error('C++ 未返回有效着法');
+  if (data.engine !== 'chess-cpp' || typeof data.move !== 'string' || !/^[0-8][0-9][0-8][0-9]$/.test(data.move))
+    throw Error('C++ 未返回有效着法');
+  const graphProof = data.graph && Number.isSafeInteger(data.graph.positions) && data.graph.positions >= 0 &&
+    typeof data.graph.cached === 'boolean' && (data.graph.distance === null || (Number.isSafeInteger(data.graph.distance) && data.graph.distance >= 0));
+  if (hintDepth !== undefined && (data.hintDepth !== hintDepth || data.book !== undefined ||
+      (data.graph !== undefined && !graphProof) || data.depth < 0 || data.depth > hintDepth ||
+      (data.depth !== hintDepth && data.proven !== true && !graphProof)))
+    throw Error('Incomplete hint search');
   const [fx,fy,tx,ty] = Array.from(data.move as string, Number);
+  if (data.book !== undefined) {
+    const accepted = input.book !== false && (data.book === 'chessdb-endgame' || data.book === 'chessdb-opening');
+    if (!accepted || data.score !== null || data.depth !== 0 || data.nodes !== 0 || data.threads !== 0)
+      throw Error('C++ 返回的云库着法无效');
+    return {best:{fx,fy,tx,ty}, timing:{path:'cpp',budget,book:data.book}};
+  }
+  if (!Number.isFinite(data.score) || !Number.isInteger(data.depth)) throw Error('C++ 未返回有效评分');
   return {best:{fx,fy,tx,ty,score:data.score,depth:data.depth}, timing:{path:'cpp',budget,
-    workers:data.threads, graph:data.graph, searchMs:data.elapsedMs}};
+    workers:data.threads, graph:data.graph, searchMs:data.elapsedMs,
+    ...(hintDepth === undefined ? {} : {proven:data.proven === true || !!data.graph})}};
 }
 
 let worker: Worker | undefined;

@@ -1,8 +1,9 @@
 import { graphQuery } from './endgame-worker.mjs';
 import { ruleHistoryArgs } from './cpp-rule-history.mjs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { execFile } from 'node:child_process';
-import { access, mkdir } from 'node:fs/promises';
+import { execFile, spawn } from 'node:child_process';
+import { access, mkdir, stat } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
 import { createWriteStream } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { createServer } from 'node:http';
@@ -25,6 +26,9 @@ if (modelArgs.length) {
 }
 const host = process.env.CHESS_CPP_HOST ?? '0.0.0.0';
 const port = Number(process.env.CHESS_CPP_PORT ?? 8787);
+const bookTransport = process.env.CHESS_CPP_CHESSDB ?? 'off';
+if (!['off', 'https', 'http'].includes(bookTransport)) throw Error('CHESS_CPP_CHESSDB 须为 off、https 或 http');
+const lookupBook = bookTransport === 'off' ? null : (await import('./chessdb-book.mjs')).createBookLookup(bookTransport);
 let active = 0;
 let allocated = 0;
 let sequence = 0;
@@ -42,16 +46,113 @@ function log(message) {
   if (!logfile.destroyed) logfile.write(line + '\n');
 }
 
-function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], history = [], reversible, quietPlies }) {
+const run = promisify(execFile);
+const engineEnv = {...process.env, CHESS_CPP_SKIP_ROOT_GRAPH:'1', CHESS_CPP_STABLE_ROOT:'1'};
+const searchResult = /^bestmove (none|[0-8][0-9][0-8][0-9]) score (-?\d+) depth (\d+) nodes (\d+) ms (\d+)(?: threads (\d+))?(?: proven ([01]))?$/;
+const searchWorkers = new Set();
+const engineHelp = await run(exe, ['help'], {windowsHide:true, timeout:2000}).then(({stdout}) => stdout, () => '');
+const workerProtocol = /^serve reads tab-separated /m.test(engineHelp);
+const hintMaxDepth = /--fixed-depth \(1\.\.64\)/.test(engineHelp) ? 64 : 0;
+const bookAvailable = !!lookupBook && /\bbookcheck\b/.test(engineHelp);
+
+function engineError(message, status = 503) {
+  return Object.assign(new Error(message), {status});
+}
+
+async function modelVersion() {
+  if (!modelArgs.length) return null;
+  const st = await stat(modelArgs[1], {bigint:true});
+  return [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join('/');
+}
+
+function startWorker(version) {
+  const child = spawn(exe, ['serve'], {windowsHide:true, stdio:['pipe','pipe','pipe'], env:engineEnv});
+  const slot = {child, version, finish:null};
+  searchWorkers.add(slot);
+  log(`search worker started pid=${child.pid}`);
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-8192); });
+  child.once('error', err => discardWorker(slot, err));
+  child.stdin.on('error', err => discardWorker(slot, err));
+  child.once('close', (code, signal) => discardWorker(slot,
+    engineError(`engine exited ${signal ?? code}${stderr ? ': '+stderr.trim() : ''}`)));
+  const lines = createInterface({input:child.stdout, crlfDelay:Infinity});
+  lines.on('line', line => slot.finish?.(null, line));
+  return slot;
+}
+
+function discardWorker(slot, error) {
+  if (!searchWorkers.delete(slot)) return;
+  slot.child.kill();
+  slot.finish?.(error);
+}
+
+async function searchEngine(args, id, signal) {
+  const timeout = args.includes('--fixed-depth') ? 0 : Number(args[4]) + 2000;
+  signal.throwIfAborted();
+  // Older compatible executables only implement the one-shot command. The
+  // line protocol also cannot represent a model path containing a tab/newline.
+  if (!workerProtocol || args.some(arg => /[\t\r\n]/.test(arg))) {
+    try {
+      const {stdout} = await run(exe, args, {windowsHide:true, timeout, signal, maxBuffer:16384, env:engineEnv});
+      return stdout.trim();
+    } catch (err) {
+      throw engineError(err.stderr?.trim() || err.message, err.code === 1 ? 400 : 503);
+    }
+  }
+  const version = await modelVersion();
+  signal.throwIfAborted();
+  let slot = [...searchWorkers].find(worker => !worker.finish);
+  if (slot && slot.version !== version) {
+    discardWorker(slot);
+    slot = null;
+  }
+  slot ??= startWorker(version);
+  const line = await new Promise((resolve, reject) => {
+    const cancel = () => discardWorker(slot, engineError('search cancelled'));
+    const timer = timeout ? setTimeout(() => discardWorker(slot, engineError('engine timeout')), timeout) : undefined;
+    signal.addEventListener('abort', cancel, {once:true});
+    slot.finish = (error, reply) => {
+      // Keep this worker reserved until its model version and response are checked.
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      if (error) reject(error);
+      else resolve(reply);
+    };
+    slot.child.stdin.write(id+'\t'+args.join('\t')+'\n');
+  });
+  try {
+    if (version !== await modelVersion()) throw engineError('model changed during search');
+    if (line.startsWith('error\t'+id+'\t')) {
+      throw engineError(line.split('\t').slice(2).join('\t'), 400);
+    }
+    if (!searchResult.test(line)) throw engineError('无法解析 C++ 输出', 502);
+    return line;
+  } catch (err) {
+    if (err.status !== 400) discardWorker(slot);
+    throw err;
+  } finally {
+    slot.finish = null;
+  }
+}
+
+function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], history = [], reversible, quietPlies, ply, book, hintDepth }) {
   if (!Array.isArray(board) || board.length !== 10 || !board.every(row =>
     Array.isArray(row) && row.length === 9 && row.every(p => Number.isInteger(p) && p >= 0 && p <= 14))) throw Error('棋盘必须是 10×9 的棋子编码数组');
   if (!['red', 'black'].includes(turn)) throw Error('turn 必须是 red 或 black');
+  if (book !== undefined && typeof book !== 'boolean') throw Error('book 须为布尔值');
+  if (ply !== undefined && (!Number.isSafeInteger(ply) || ply < 0)) throw Error('ply 须为非负整数');
+  if (hintDepth !== undefined && (!Number.isInteger(hintDepth) || hintDepth < 1 || hintDepth > 64))
+    throw Error('hintDepth 须为 1–64 的整数');
   if (!Number.isInteger(timeMs) || timeMs < 50 || timeMs > 60000 ||
       (threads !== 'auto' && (!Number.isInteger(threads) || threads < 1 || threads > 32))) throw Error('用时范围为 50–60000 ms，线程数为 auto 或 1–32');
   if (!Array.isArray(banned) || banned.length > 400 || !banned.every(m => Number.isInteger(m) && m >= 0 && m < 8100) ||
       !Array.isArray(history) || history.length > 128 || !history.every(h => typeof h === 'string' && /^[0-9a-f]{1,16}$/i.test(h))) throw Error('禁着或历史哈希无效');
   const workers = Math.min(threads === 'auto' ? autoThreads : threads, pool - allocated);
-  const args = ['search', board.map(row => row.map(p => p.toString(16)).join('')).join('/'), turn, '32', String(timeMs), String(workers)];
+  const args = ['search', board.map(row => row.map(p => p.toString(16)).join('')).join('/'), turn,
+    String(hintDepth ?? 32), hintDepth === undefined ? String(timeMs) : '0', String(workers)];
+  if (hintDepth !== undefined) args.push('--fixed-depth');
   args.push(...ruleHistoryArgs(reversible, quietPlies));
   args.push(...modelArgs);
   for (const key of banned) {
@@ -62,7 +163,7 @@ function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], hi
   return args;
 }
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   const reply = (status, data) => {
     if (!res.destroyed) res.writeHead(status, {'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store'}).end(JSON.stringify(data));
   };
@@ -77,7 +178,7 @@ createServer(async (req, res) => {
     if (req.url === '/health' && req.method === 'GET') return reply(200, {
       engine:'chess-cpp', evaluator:nnue?'nnue':weights?'texel':'classical',
       model: nnue ? basename(nnue) : weights ? basename(weights) : null,
-      rulesVersion:2, logical, autoThreads, pool, allocated, active,
+      rulesVersion:2, logical, autoThreads, pool, allocated, active, hintMaxDepth, chessdb:bookAvailable ? bookTransport : 'off',
     });
     if (req.url !== '/api/search') return reply(404, {error:'接口不存在'});
     if (req.method === 'OPTIONS') {
@@ -96,56 +197,73 @@ createServer(async (req, res) => {
     }
     const input=JSON.parse(Buffer.concat(chunks).toString());
     const args=argsFor(input);
+    const fixedDepth=input.hintDepth!==undefined;
+    if (fixedDepth && !hintMaxDepth) return reply(503, {error:'当前引擎版本不支持固定深度提示'});
     if (active >= 2 || allocated >= pool) return reply(429, {error:'引擎正忙，请稍后重试'});
     const workers = Number(args[5]), id = ++sequence;
-    log(`#${id} start turn=${args[2]} budgetMs=${args[4]} allocatedThreads=${workers}`);
-    const suffix=input.reversible;
-    const small=input.board.flat().filter(Boolean).length<=4;
-    // Legacy hash-only history cannot reconstruct check/chase responsibility.
-    if(small && (suffix || (!input.history?.length && !input.quietPlies))) {
-      const {origin=args[1],first=input.turn,moves=[]}=suffix ?? {};
-      const controller=new AbortController();
-      const closed=()=>{if(!res.writableEnded) controller.abort();};
-      res.on('close',closed);
-      const started=Date.now();
-      const budget=Number(args[4]);
-      const slice=Math.max(1,Math.floor(budget*0.70));
-      const bans=args.flatMap((arg,i)=>arg==='--ban'?[args[i+1]]:[]);
-      let msg;
-      active++; allocated+=workers;
-      try {
-        const line=[args[1],Number(input.turn==='black'),slice,origin,Number(first==='black'),moves.join('')||'-',...bans].join(' ');
-        msg=await graphQuery(join(dirname(exe),'chess-endgame'+(process.platform==='win32'?'.exe':'')),line,slice,controller.signal);
-      } finally {active--; allocated-=workers; res.off('close',closed);}
-      if(controller.signal.aborted) return;
-      if(msg?.startsWith('error ')) return reply(400,{error:msg.slice(6)});
-      if(msg?.startsWith('ok ')) {
-        const [,move,v,dt,,count,hit]=msg.split(' ');
-        const distance=Number(dt), outcome=Math.sign(Number(v));
-        const graph={distance:outcome?distance:null,positions:Number(count),cached:hit==='1'};
-        const elapsedMs=Date.now()-started;
-        log(`#${id} graph move=${move} distance=${graph.distance} cached=${graph.cached} positions=${count} ms=${elapsedMs}`);
-        return reply(200,{engine:'chess-cpp',move:move==='none'?null:move,score:outcome*(998999-Math.min(distance,95)),
-          depth:0,nodes:0,elapsedMs,threads:1,graph});
+    log(`#${id} start turn=${args[2]} ${fixedDepth ? 'hintDepth='+input.hintDepth : 'budgetMs='+args[4]} allocatedThreads=${workers}`);
+    const controller = new AbortController();
+    const closed = () => { if (!res.writableEnded) controller.abort(); };
+    if (res.destroyed) return;
+    res.once('close', closed);
+    active++; allocated+=workers;
+    try {
+      const suffix=input.reversible;
+      const small=input.board.flat().filter(Boolean).length<=4;
+      const knownHistory = !!suffix || (!input.history?.length && !input.quietPlies);
+      const budget = Number(args[4]);
+      let bookElapsed = 0;
+      if (!fixedDepth && bookAvailable && !small && knownHistory && input.book !== false) {
+        const started = performance.now();
+        const hit = await lookupBook({engine:exe, board:args[1], turn:input.turn, ply:input.ply, banned:input.banned,
+          reversible:suffix ?? {origin:args[1], first:input.turn, moves:[]}, budget, signal:controller.signal});
+        if (controller.signal.aborted) return;
+        if (hit) {
+          log(`#${id} ${hit.book} move=${hit.move} ms=${hit.elapsedMs}`);
+          return reply(200, {engine:'chess-cpp', ...hit, score:null, depth:0, nodes:0, threads:0});
+        }
+        bookElapsed = Math.floor(performance.now() - started);
+        args[4] = String(Math.max(1, budget-bookElapsed));
       }
-      args[4]=String(Math.max(1,budget-(Date.now()-started)));
-      log(`#${id} graph incomplete, searching with ${args[4]} ms remaining`);
-    }
-    // This service owns four-piece solving and its deadline. Older CLI builds
-    // ignore the environment flag when the service falls back to alpha-beta.
-    const child = execFile(exe, args, {windowsHide:true, timeout:Number(args[4])+2000, maxBuffer:16384,
-      env:{...process.env, CHESS_CPP_SKIP_ROOT_GRAPH:'1'}}, (err, stdout, stderr) => {
-      active--;
-      allocated -= workers;
-      log(`#${id} ${err ? 'stop '+(err.signal || err.code) : 'done'} ${stdout.trim()} ${stderr.trim()}`.trimEnd());
-      if (err) return reply(err.code === 1 ? 400 : 503, {error:stderr.trim() || 'C++ 引擎执行失败'});
-      const m = /^bestmove (none|[0-8][0-9][0-8][0-9]) score (-?\d+) depth (\d+) nodes (\d+) ms (\d+)(?: threads (\d+))?$/.exec(stdout.trim());
+      // Legacy hash-only history cannot reconstruct check/chase responsibility.
+      if(!fixedDepth && small && knownHistory) {
+        const {origin=args[1],first=input.turn,moves=[]}=suffix ?? {};
+        const started=Date.now();
+        const budget=Number(args[4]);
+        const slice=Math.max(1,Math.floor(budget*0.70));
+        const bans=args.flatMap((arg,i)=>arg==='--ban'?[args[i+1]]:[]);
+        const line=[args[1],Number(input.turn==='black'),slice,origin,Number(first==='black'),moves.join('')||'-',...bans].join(' ');
+        const msg=await graphQuery(join(dirname(exe),'chess-endgame'+(process.platform==='win32'?'.exe':'')),line,slice,controller.signal);
+        if(controller.signal.aborted) return;
+        if(msg?.startsWith('error ')) return reply(400,{error:msg.slice(6)});
+        if(msg?.startsWith('ok ')) {
+          const [,move,v,dt,,count,hit]=msg.split(' ');
+          const distance=Number(dt), outcome=Math.sign(Number(v));
+          const graph={distance:outcome?distance:null,positions:Number(count),cached:hit==='1'};
+          const elapsedMs=Date.now()-started;
+          log(`#${id} graph move=${move} distance=${graph.distance} cached=${graph.cached} positions=${count} ms=${elapsedMs}`);
+          return reply(200,{engine:'chess-cpp',move:move==='none'?null:move,score:outcome*(998999-Math.min(distance,95)),
+            depth:0,nodes:0,elapsedMs,threads:1,graph});
+        }
+        args[4]=String(Math.max(1,budget-(Date.now()-started)));
+        log(`#${id} graph incomplete, searching with ${args[4]} ms remaining`);
+      }
+      const line = await searchEngine(args, id, controller.signal);
+      log(`#${id} done ${line}`);
+      const m = searchResult.exec(line);
       if (!m) return reply(502, {error:'无法解析 C++ 输出'});
-      reply(200, {engine:'chess-cpp', move:m[1]==='none'?null:m[1], score:Number(m[2]), depth:Number(m[3]),
-        nodes:Number(m[4]), elapsedMs:Number(m[5]), threads:Number(m[6] ?? workers)});
-    });
-    active++;
-    allocated += workers;
-    res.on('close', () => { if (!res.writableEnded) child.kill(); });
+      if (fixedDepth && (m[7] === undefined || Number(m[3]) > input.hintDepth ||
+          (Number(m[3]) < input.hintDepth && m[7] !== '1')))
+        return reply(502, {error:'引擎未完成指定深度'});
+      return reply(200, {engine:'chess-cpp', move:m[1]==='none'?null:m[1], score:Number(m[2]), depth:Number(m[3]),
+        nodes:Number(m[4]), elapsedMs:bookElapsed+Number(m[5]), threads:Number(m[6] ?? workers),
+        ...(fixedDepth ? {hintDepth:input.hintDepth, proven:m[7]==='1'} : {})});
+    } catch (err) {
+      log(`#${id} stop ${err.message}`);
+      if (!controller.signal.aborted) reply(err.status ?? 503, {error:err.message});
+    } finally {
+      active--; allocated-=workers;
+      res.off('close', closed);
+    }
   } catch (err) { reply(400, {error:err.message}); }
-}).listen(port, host, () => log(`chess-cpp HTTP http://${host}:${port} logical=${logical} autoThreads=${autoThreads} pool=${pool} log=${logPath}`));
+}).listen(port, host, () => log(`chess-cpp HTTP http://${host}:${server.address().port} logical=${logical} autoThreads=${autoThreads} pool=${pool} log=${logPath}`));

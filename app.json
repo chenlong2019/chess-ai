@@ -11,7 +11,12 @@
       "bundleIdentifier": "com.chessgames.xiangqi",
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "连接局域网中的象棋服务，查看已完成的自对弈棋谱。",
-        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true,
+          "NSExceptionDomains": {
+            "www.chessdb.cn": { "NSExceptionAllowsInsecureHTTPLoads": true }
+          }
+        }
       }
     },
     "android": {

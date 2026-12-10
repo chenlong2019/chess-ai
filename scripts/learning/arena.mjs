@@ -7,14 +7,23 @@ import { promisify } from 'node:util';
 import { canMove, isCheck } from '../../src/xiangqi/engine/ChessPieceRule.js';
 import { drawReason, reversibleHistory } from '../../src/xiangqi/engine/draw.js';
 import { ruleHistoryArgs } from '../cpp-rule-history.mjs';
+import { checkBookMove, cloudBookPhase, createBookLookup } from '../chessdb-book.mjs';
 import { moveKey } from '../../src/xiangqi/engine/repetition.js';
 import { advance, input } from '../strength-replay.mjs';
 import { exportPgn } from '../../src/xiangqi/recordFormat.ts';
 
 const run = promisify(execFile);
 const movePattern = /^[0-8][0-9][0-8][0-9]$/;
+const searchModeFlags = {
+    rootVerification: '--root-verification',
+    forwardPruning: '--forward-pruning',
+    singularExtension: '--singular-extension',
+    rootHeuristics: '--root-heuristics',
+};
 const sideToMove = game => game.red ? 'red' : 'black';
 const encodeBoard = game => game.board.map(rank => rank.map(n => n.toString(16)).join('')).join('/');
+const seat = (turn, red) => turn === 'red' ? red : red === 'a' ? 'b' : 'a';
+const cloudSource = source => source === 'chessdb-opening' || source === 'chessdb-endgame';
 
 function initialGame(opening, rulesVersion = 2) {
     const { board: encoded, turn } = opening;
@@ -131,13 +140,16 @@ function moveRecord(turn, code) {
     return [turn, ...Array.from(code, Number)];
 }
 
-async function search(engine, player, board, turn, limits, state, signal, reversible) {
+async function search(engine, player, board, turn, limits, state, signal, reversible, extraBans = []) {
     const args = ['search', board, turn, String(limits.depth), String(limits.timeMs), String(limits.threads)];
+    for (const [name, flag] of Object.entries(searchModeFlags)) {
+        if (limits[name] !== undefined) args.push(flag, limits[name] ? '1' : '0');
+    }
     if (reversible) args.push(...ruleHistoryArgs(reversible));
     if (player.weights) args.push('--weights', player.weights);
     if (player.nnue) args.push('--nnue', player.nnue);
     for (const hash of state.history.slice(-128)) args.push('--history', hash.toString(16));
-    for (const key of state.banned) {
+    for (const key of [...state.banned, ...extraBans]) {
         const from = Math.floor(key / 90), to = key % 90;
         args.push('--ban', [from % 9, Math.floor(from / 9), to % 9, Math.floor(to / 9)].join(''));
     }
@@ -176,27 +188,52 @@ async function paused(plan) {
     }
 }
 
-function restoreLine(plan, opening, timeline) {
+function diversityBans(plan, task, ply, playable) {
+    const library = [...new Set(playable)].sort();
+    if (!plan.diversityPlies || ply >= plan.diversityPlies || library.length <= 1) return [];
+    const count = Math.min(library.length, plan.diversityChoices ?? 1);
+    const digest = createHash('sha256').update(`${task.pairId}:${ply}`).digest();
+    const start = digest.readUInt32BE(0) % library.length;
+    const allowed = new Set(Array.from({length:count}, (_, i) => library[(start+i) % library.length]));
+    return library.filter(code => !allowed.has(code))
+        .map(code => moveKey(...Array.from(code, Number)));
+}
+
+async function restoreLine(plan, task, timeline, signal) {
+    const {opening, red} = task;
     const game = prepareOpening(opening, plan.version);
     const moves = opening.moves.map((code, i) => moveRecord(game.history[i].turn, code));
     assert.ok(Array.isArray(timeline) && timeline.length <= plan.maxPlies, 'invalid saved timeline');
-    for (const step of timeline) {
+    for (const [i, step] of timeline.entries()) {
         const bans = new Set(input(game).banned);
-        const playable = playableMoves(game, bans, plan.version >= 3 ? 2 : 1);
+        const playable = playableMoves(game, bans, plan.diversityPlies && i < plan.diversityPlies ? 100 :
+            plan.version >= 3 || plan.scoreForcedMoves ? 2 : 1);
         assert.ok(!status(game, bans, playable), 'saved line continued after adjudication');
         assert.equal(step.board, encodeBoard(game), 'saved board mismatch');
         assert.equal(step.turn, sideToMove(game), 'saved side mismatch');
         assert.equal(step.ply, moves.length + 1, 'saved ply mismatch');
-        if (plan.version >= 3 && playable.length === 1) {
+        for (const key of diversityBans(plan, task, i, playable)) bans.add(key);
+        const player = plan.players[seat(step.turn, red)];
+        if (!cloudSource(step.source)) assert.ok(!('bookMs' in step), 'unexpected saved cloud lookup time');
+        if (plan.version >= 3 && playable.length === 1 && !plan.scoreForcedMoves) {
             assert.equal(step.source, 'forced', 'missing forced move marker');
             assert.equal(step.code, playable[0], 'wrong forced move');
             assert.ok(['score', 'depth', 'threads', 'nodes', 'ms'].every(field => !(field in step)),
                 'forced move cannot have search statistics');
+        } else if (cloudSource(step.source)) {
+            assert.ok(plan.version >= 2 && player.chessdb, 'cloud book not enabled for saved move');
+            assert.ok(!plan.scoreForcedMoves || playable.length !== 1, 'forced move required search statistics');
+            assert.equal(step.source, 'chessdb-' + cloudBookPhase({board:game.board, ply:moves.length}), 'saved cloud phase mismatch');
+            assert.ok(['score', 'depth', 'threads', 'nodes', 'ms'].every(field => !(field in step)), 'cloud move cannot have search statistics');
+            integer('saved cloud lookup time', step.bookMs, 0, Number.MAX_SAFE_INTEGER);
+            const reversible = reversibleHistory(game.board, step.turn, game.history);
+            assert.ok(await checkBookMove(player.engine ?? plan.engine, step.board, step.turn, step.code, reversible, signal),
+                'saved cloud move failed local rule check');
         } else {
-            assert.notEqual(step.source, 'forced', 'saved move was not forced');
+            assert.equal(step.source, undefined, 'invalid saved move source');
             assert.ok(Number.isSafeInteger(step.score), 'invalid saved score');
-            integer('saved depth', step.depth, 0, plan.search.depth);
-            integer('saved threads', step.threads, 1, plan.search.threads);
+            integer('saved depth', step.depth, 0, player.search?.depth ?? plan.search.depth);
+            integer('saved threads', step.threads, 1, player.search?.threads ?? plan.search.threads);
             integer('saved nodes', step.nodes, 0, Number.MAX_SAFE_INTEGER);
             integer('saved elapsed time', step.ms, 0, Number.MAX_SAFE_INTEGER);
         }
@@ -220,16 +257,27 @@ function replayFor(opening, game, moves) {
         moves, turn: sideToMove(game), cursor: 0 };
 }
 
-async function publishPgn(plan, task, replay, result) {
-    const name = basename(task.file, '.json');
-    await publish(join(plan.output, name + '.pgn'), exportPgn(JSON.stringify({ ...replay, result }), name));
+function scoreAnnotation(step) {
+    if (cloudSource(step.source)) return (step.source === 'chessdb-opening' ? '云库开局' : '云库残局') + '，用时 ' + step.bookMs + ' ms';
+    if (step.source === 'forced') return '\u552f\u4e00\u5408\u6cd5\u7740\u6cd5\uff0c\u672a\u6267\u884c\u641c\u7d22';
+    const turnScore = step.score;
+    const redScore = step.turn === 'red' ? turnScore : -turnScore;
+    const unit = Math.abs(turnScore) >= 998000 ? '\u5c06\u6740\u8bc4\u5206' : '\u5206';
+    return `\u8bc4\u5206 ${turnScore > 0 ? '+' : ''}${turnScore} ${unit}\uff08${step.turn === 'red' ? '\u7ea2\u65b9' : '\u9ed1\u65b9'}\u884c\u68cb\u89c6\u89d2\uff0c` +
+        `\u7ea2\u65b9\u89c6\u89d2 ${redScore > 0 ? '+' : ''}${redScore}\uff09\uff0c\u6df1\u5ea6 ${step.depth}\uff0c\u8282\u70b9 ${step.nodes}\uff0c\u7528\u65f6 ${step.ms} ms`;
 }
 
-async function recoverCompleted(plan, task) {
+async function publishPgn(plan, task, replay, result, timeline) {
+    const name = basename(task.file, '.json');
+    const annotations = Object.fromEntries(timeline.map(step => [step.ply, scoreAnnotation(step)]));
+    await publish(join(plan.output, name + '.pgn'), exportPgn(JSON.stringify({ ...replay, annotations, result }), name));
+}
+
+async function recoverCompleted(plan, task, signal) {
     const record = await optionalJson(join(plan.output, task.file));
     if (!record) return null;
     const { learning, ...replay } = record;
-    const { game, moves } = restoreLine(plan, task.opening, learning.timeline);
+    const { game, moves } = await restoreLine(plan, task, learning.timeline, signal);
     const outcome = gameResult(game, new Set(input(game).banned), learning.timeline.length, plan.maxPlies);
     assert.ok(outcome, 'saved game has no final result: ' + task.file);
     const summary = summaryFor(task, outcome);
@@ -247,12 +295,12 @@ async function recoverCompleted(plan, task) {
         await access(join(plan.output, basename(task.file, '.json') + '.pgn'));
     } catch (error) {
         if (error.code !== 'ENOENT') throw error;
-        await publishPgn(plan, task, replay, outcome.result);
+        await publishPgn(plan, task, replay, outcome.result, learning.timeline);
     }
     return summary;
 }
 
-async function playGame(plan, task, signal) {
+async function playGame(plan, task, signal, lookups) {
     const { opening, pairId, red, file } = task;
     const checkpoint = join(plan.output, '.checkpoints', file);
     const saved = plan.resume ? await optionalJson(checkpoint) : null;
@@ -261,7 +309,7 @@ async function playGame(plan, task, signal) {
         assert.equal(saved.red, red, 'checkpoint belongs to a different game');
     }
     const timeline = saved ? saved.timeline : [];
-    const { game, moves } = restoreLine(plan, opening, timeline);
+    const { game, moves } = await restoreLine(plan, task, timeline, signal);
     const persist = () => publish(checkpoint, JSON.stringify({ pairId, red, openingId: opening.id,
         updatedAt: new Date().toISOString(), timeline }));
     if (plan.resume && !saved) await persist();
@@ -270,20 +318,32 @@ async function playGame(plan, task, signal) {
         signal.throwIfAborted();
         const state = input(game);
         const bans = new Set(state.banned);
-        const playable = playableMoves(game, bans, plan.version >= 3 ? 2 : 1);
+        const playable = playableMoves(game, bans, plan.diversityPlies ? 100 : plan.version >= 3 || plan.scoreForcedMoves ? 2 : 1);
         outcome = gameResult(game, bans, timeline.length, plan.maxPlies, playable);
         if (outcome) break;
         if (await paused(plan)) return null;
         const turn = sideToMove(game);
         const board = encodeBoard(game);
-        const player = game.red ? red : (red === 'a' ? 'b' : 'a');
         let report;
-        if (plan.version >= 3 && playable.length === 1) {
+        if (plan.version >= 3 && playable.length === 1 && !plan.scoreForcedMoves) {
             report = { source: 'forced', code: playable[0] };
         } else {
             const reversible = plan.version >= 2 ? reversibleHistory(game.board, turn, game.history) : undefined;
-            const competitor = plan.players[player];
-            report = await search(competitor.engine ?? plan.engine, competitor, board, turn, plan.search, state, signal, reversible);
+            const competitor = plan.players[seat(turn, red)];
+            const limits={...plan.search, ...competitor.search};
+            const engine = competitor.engine ?? plan.engine;
+            const extraBans = diversityBans(plan, task, timeline.length, playable);
+            for (const key of extraBans) bans.add(key);
+            const lookup = lookups.get(competitor.chessdb);
+            if (lookup && reversible && !(plan.scoreForcedMoves && playable.length === 1) &&
+                cloudBookPhase({board:game.board, ply:moves.length})) {
+                const started = performance.now();
+                const hit = await lookup({engine, board, turn, ply:moves.length, banned:[...bans], reversible, budget:limits.timeMs, signal});
+                signal.throwIfAborted();
+                if (hit) report = {source:hit.book, code:hit.move, bookMs:hit.elapsedMs};
+                else limits.timeMs = Math.max(1, limits.timeMs - Math.ceil(performance.now() - started));
+            }
+            if (!report) report = await search(engine, competitor, board, turn, limits, state, signal, reversible, extraBans);
         }
         checkedMove(game, report.code, bans);
         moves.push(moveRecord(turn, report.code));
@@ -303,7 +363,7 @@ async function playGame(plan, task, signal) {
         text = JSON.stringify({ ...replay, learning });
     }
     await publish(join(plan.output, file), text);
-    await publishPgn(plan, task, replay, outcome.result);
+    await publishPgn(plan, task, replay, outcome.result, timeline);
     if (plan.resume) await rm(checkpoint, { force: true });
     return summary;
 }
@@ -321,7 +381,7 @@ async function openOutput(plan) {
     await mkdir(plan.output, { recursive: true });
     const hash = createHash('sha256');
     hash.update(JSON.stringify([plan.version, plan.search, plan.maxPlies, plan.players, plan.pairs,
-        Boolean(plan.singleGamePerStart)]));
+        Boolean(plan.singleGamePerStart), Boolean(plan.scoreForcedMoves), plan.diversityPlies, plan.diversityChoices]));
     for (const path of [plan.engine, plan.players.a.weights, plan.players.b.weights, plan.players.a.nnue, plan.players.b.nnue,
         plan.players.a.engine, plan.players.b.engine]) {
         if (path) hash.update(createHash('sha256').update(await readFile(path)).digest());
@@ -344,9 +404,19 @@ async function runPlan(plan, controller) {
     assert.ok([1, 2, 3].includes(plan.version), 'unsupported arena plan');
     assert.ok(isAbsolute(plan.engine) && isAbsolute(plan.output), 'engine and output must be absolute');
     await access(plan.engine);
+    const lookups = new Map();
+    for (const limits of [plan.search, plan.players.a.search, plan.players.b.search]) {
+        for (const name of Object.keys(searchModeFlags)) {
+            if (limits?.[name] !== undefined) assert.equal(typeof limits[name], 'boolean', 'invalid ' + name);
+        }
+    }
     for (const key of ['a', 'b']) {
         const player = plan.players[key];
         assert.ok(typeof player.name === 'string' && player.name.length, 'missing player name');
+        if (player.chessdb !== undefined) {
+            assert.ok(['https', 'http'].includes(player.chessdb), 'invalid player chessdb transport');
+            if (plan.version >= 2 && !lookups.has(player.chessdb)) lookups.set(player.chessdb, createBookLookup(player.chessdb));
+        }
         if (player.engine != null) {
             assert.ok(isAbsolute(player.engine), 'player engine must be an absolute path');
             await access(player.engine);
@@ -365,9 +435,11 @@ async function runPlan(plan, controller) {
     integer('threads', plan.search.threads, 1, 32);
     integer('concurrency', plan.concurrency, 1, Number.MAX_SAFE_INTEGER);
     integer('maxPlies', plan.maxPlies, 1, 4096);
-    for (const option of ['resume', 'singleGamePerStart']) {
+    for (const option of ['resume', 'singleGamePerStart', 'scoreForcedMoves']) {
         if (plan[option] !== undefined) assert.equal(typeof plan[option], 'boolean', 'invalid ' + option);
     }
+    if (plan.diversityPlies !== undefined) integer('diversityPlies', plan.diversityPlies, 0, plan.maxPlies);
+    if (plan.diversityChoices !== undefined) integer('diversityChoices', plan.diversityChoices, 1, 100);
     if (plan.pauseFile !== undefined) assert.ok(plan.resume && isAbsolute(plan.pauseFile), 'invalid pauseFile');
     assert.ok(Array.isArray(plan.pairs) && plan.pairs.length, 'no openings');
     const pairIds = new Set();
@@ -398,7 +470,7 @@ async function runPlan(plan, controller) {
     }
     if (plan.resume) {
         for (const [i, task] of tasks.entries()) {
-            games[i] = await recoverCompleted(plan, task);
+            games[i] = await recoverCompleted(plan, task, controller.signal);
             if (games[i]) await rm(join(plan.output, '.checkpoints', task.file), { force: true });
         }
         await publishSummary();
@@ -410,7 +482,7 @@ async function runPlan(plan, controller) {
             try {
                 if (games[i]) continue;
                 if (await paused(plan)) break;
-                games[i] = await playGame(plan, tasks[i], controller.signal);
+                games[i] = await playGame(plan, tasks[i], controller.signal, lookups);
                 if (!games[i]) break;
                 if (plan.resume) {
                     await publishSummary();

@@ -3,7 +3,7 @@ import test from 'node:test'
 import { positionHash, chineseChessAI, rankMoves, positionScore, playedPositionScore } from '../src/xiangqi/engine/chess-ai.js'
 import { canMove } from '../src/xiangqi/engine/ChessPieceRule.js'
 import { moveKey, repetitionBans } from '../src/xiangqi/engine/repetition.js'
-import { drawReason, reversibleHistory } from '../src/xiangqi/engine/draw.js'
+import { cloudMoveAllowed, drawReason, reversibleHistory } from '../src/xiangqi/engine/draw.js'
 
 function replay(setup, line, count, first = 'red') {
     let board = Array.from({length:10}, () => Array(9).fill(0))
@@ -86,8 +86,27 @@ test('the reversible suffix resets after a capture and starts with the actual si
         { origin:before, first:'black', moves:[] })
 })
 
+test('cloud moves use the current rule history even when the recommendation is cached', () => {
+    const setup = [[4,9,5],[5,0,12],[0,8,1],[8,1,8],[0,6,14]]
+    const cycle = [[0,8,0,7],[8,1,8,2],[0,7,0,8],[8,2,8,1]]
+    const fresh = replay(setup,cycle,0)
+    assert.ok(cloudMoveAllowed(fresh.board,fresh.turn,[],[],'0807'))
+    assert.equal(cloudMoveAllowed(fresh.board,fresh.turn,[],[moveKey(0,8,0,6)],'0807'),false)
+    assert.equal(cloudMoveAllowed(fresh.board,fresh.turn,[],[],'0817'),false)
+    const third = replay(setup,cycle,3)
+    assert.equal(cloudMoveAllowed(third.board,third.turn,third.history,[],'8281'),false)
+    const repeated = replay(setup,cycle,4)
+    assert.deepEqual(repeated.board,fresh.board)
+    assert.equal(cloudMoveAllowed(repeated.board,repeated.turn,repeated.history,[],'0806'),false)
+})
+
 // In game 27 the king is in check, and taking the last pawn saves half a point.
 const game27 = '000b00000/00000c000/000ba0000/000000000/000000000/000000000/000000000/300000000/000000000/000e50000'
+test('the local engine handles cloud moves that capture the last attacker', () => {
+    const board = game27.split('/').map(rank => Array.from(rank, n => parseInt(n,16)))
+    assert.ok(canMove(board.slice().reverse(),0,4,0,3))
+    assert.equal(cloudMoveAllowed(board,'red',[],[],'4939'),false)
+})
 test('game 27 ply 190 sees the drawing check evasion beyond the principal search horizon', () => {
     const board = game27.split('/').map(rank => Array.from(rank, n => parseInt(n, 16)))
     board[8][3] = 14

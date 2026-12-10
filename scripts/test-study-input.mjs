@@ -9,7 +9,7 @@ import { positionHash } from '../src/xiangqi/engine/chess-ai.js';
 const nativeImports = {
   'react-native': 'export const AppState={}, Platform={}',
   '@react-native-async-storage/async-storage': 'export default {}',
-  './analysisClient': 'export const requestAnalysis=null,requestCpp=null,usesCpp=false',
+  './analysisClient': 'export const iosCloudBook=null,requestAnalysis=null,requestCpp=null,searchHintToDepth=null,usesCpp=false',
   './useGameAudio': 'export const useGameAudio=null',
 };
 const hooks = registerHooks({ resolve(specifier, context, next) {

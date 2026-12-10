@@ -39,7 +39,7 @@ function threatens(board, attacker, victim) {
     return true
 }
 
-function pressure(steps, side) {
+function* pressure(steps, side) {
     let victims
     let checksOnly = true
     for (const step of steps) {
@@ -49,6 +49,7 @@ function pressure(steps, side) {
         const chased = new Set()
         for (const victim of step.pieces.filter(p => p.color !== side)) {
             if (victims && !victims.has(victim.id)) continue
+            yield
             for (const attacker of step.pieces.filter(p => p.color === side)) {
                 const moved = attacker.at.row === step.move.from.row && attacker.at.col === step.move.from.col
                 const dest = moved ? step.move.to : attacker.at
@@ -67,7 +68,16 @@ function pressure(steps, side) {
 // Compare both players over the same two returns to this position. A check
 // takes precedence over a chase; equal responsibility is an ordinary draw.
 export function repetitionOffender(cycle) {
-    const red = pressure(cycle, 'red'), black = pressure(cycle, 'black')
+    const search = repetitionOffenderSteps(cycle)
+    let step
+    do { step = search.next() } while (!step.done)
+    return step.value
+}
+
+// The asynchronous hint can pause a long-chase adjudication between victims.
+export function* repetitionOffenderSteps(cycle) {
+    const red = yield* pressure(cycle, 'red')
+    const black = yield* pressure(cycle, 'black')
     if (red === black) return null
     return { side: red > black ? 'red' : 'black', reason: Math.max(red, black) === 2 ? '长将' : '长捉' }
 }

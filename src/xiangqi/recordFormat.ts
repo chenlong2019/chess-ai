@@ -1,4 +1,6 @@
 import type { PieceColor } from './types';
+import { fenPieces, writeFen } from './fen.js';
+export { writeFen } from './fen.js';
 
 export type Annotations = Record<number, string>;
 export type GameResult = '*' | '1-0' | '0-1' | '1/2-1/2';
@@ -34,7 +36,6 @@ export interface GameRecord {
 }
 
 const initialBoard = '89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321';
-const fenPieces = '0RNBAKCPrnbakcp';
 const files = 'ABCDEFGHI';
 const results = ['*', '1-0', '0-1', '1/2-1/2'];
 export const maxRecordChars = 512000;
@@ -68,13 +69,6 @@ export function readFen(fen: string) {
   const round = Number(fullmove ?? 1);
   if (!Number.isSafeInteger(round) || round < 1) throw Error('FEN 回合数无效');
   return { board: rows.join('/'), side: (side === 'b' ? 'black' : 'red') as PieceColor, round };
-}
-
-export function writeFen(board: string, side: PieceColor, round: number, quietPlies = 0) {
-  if (!/^[0-9a-e]{9}(\/[0-9a-e]{9}){9}$/.test(board)) throw Error('起始棋盘格式无效');
-  const rows = board.split('/').map(row => Array.from(row, ch => fenPieces[parseInt(ch, 16)]).join('')
-    .replace(/0+/g, zeros => String(zeros.length)));
-  return `${rows.join('/')} ${side === 'red' ? 'w' : 'b'} - - ${quietPlies} ${round}`;
 }
 
 // Chinese Chess PGN uses ICCS squares A0..I9, seen from Red's baseline.

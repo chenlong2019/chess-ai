@@ -3,11 +3,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useMemo, useState } from 'react';
 import { basicCanMove, canMove, isCheck } from './engine/ChessPieceRule';
 import { moveToString, positionHash } from './engine/chess-ai';
-import { drawReason, reversibleHistory } from './engine/draw';
+import { cloudMoveAllowed, drawReason, reversibleHistory } from './engine/draw';
 import { moveKey, repetitionBans } from './engine/repetition';
 import { chooseSelfplayOpening, knownSelfplayOpening, openingMoveCode, selfplayOpeningMove } from './engine/selfplay-opening';
 import type { Input, SearchTiming, SearchEvaluation } from './analysisJobs';
-import { requestAnalysis, requestCpp, usesCpp } from './analysisClient';
+import { iosCloudBook, requestAnalysis, requestCpp, searchHintToDepth, usesCpp } from './analysisClient';
+import { deepenHint } from './hintSearch';
 import { INITIAL_PIECES } from './initialPosition';
 import type { GridPoint, Piece, PieceColor } from './types';
 
@@ -21,8 +22,10 @@ export interface Settings {
   defaultLevel?: number;
   showTargets?: boolean;
   flipped?: boolean;
+  cloudOpening?: boolean;
+  cloudEndgame?: boolean;
   moveTimeMs: number;
-  cppThreads: 'auto' | 1 | 2;
+  cppThreads: 'auto' | 1 | 2 | 4;
   red: 'human' | 'ai';
   black: 'human' | 'ai';
   hints: boolean;
@@ -37,9 +40,18 @@ interface Position {
   turn: PieceColor;
 }
 
+interface RankedMove {
+  name: string; score: number; depth: number; from: GridPoint; to: GridPoint;
+}
+
 interface Sample {
-  ply: number; board: string; turn: PieceColor; name: string; depth: number;
+  ply: number; board: string; turn: PieceColor; name: string; depth?: number;
   totalMs: number; timing?: SearchTiming; source: 'book' | 'search' | 'static' | 'backup' | 'forced' | 'graph';
+}
+type TimedSample = Sample & { depth: number };
+
+function isTimedSample(sample: Sample): sample is TimedSample {
+  return sample.source !== 'book' && sample.source !== 'forced' && sample.depth !== undefined;
 }
 interface AIReport { sample: Sample; name: string; turn: PieceColor; evaluation?: SearchEvaluation }
 
@@ -55,7 +67,7 @@ interface Game extends Position {
   id: string;
   selfplayOpening: string | null;
   sound?: { kind: MoveSound };
-  samples: Sample[];
+  samples: TimedSample[];
   settings: Settings;
   history: (Position & { computer: boolean; aiReport?: AIReport; hash: bigint; move: { from: GridPoint; to: GridPoint }; before: number[][]; after: number[][] })[];
   selected: GridPoint | null;
@@ -76,7 +88,7 @@ function move(game: Game, from: GridPoint, to: GridPoint, aiReport?: AIReport): 
   const before = encode(game.pieces);
   const snapshot = { pieces: game.pieces, turn: game.turn, move: { from, to }, aiReport, before,
     hash: positionHash(before, game.turn === 'red'), after: board, computer: game.settings[game.turn] === 'ai' };
-  const samples = aiReport && aiReport.sample.source !== 'book' && aiReport.sample.source !== 'forced'
+  const samples = aiReport && isTimedSample(aiReport.sample)
     ? [...game.samples.slice(-29), aiReport.sample] : game.samples;
   const capture = Boolean(before[to.row][to.col]);
   const check = game.settings.soundEffects && isCheck(board.slice().reverse(), game.turn === 'black');
@@ -202,7 +214,7 @@ function gameAtPly(line: Game, ply: number | null) {
 }
 
 export function useGame(externallyPaused: boolean) {
-  const [line, setGame] = useState(() => initialGame({ red: 'human', black: 'ai', hints: false, candidatePanel: false, predictionArrow: false, music: false, soundEffects: true, moveTimeMs: 5000, cppThreads: 'auto' }, 'red'));
+  const [line, setGame] = useState(() => initialGame({ red: 'human', black: 'ai', hints: false, candidatePanel: false, predictionArrow: false, music: false, soundEffects: true, cloudOpening: false, cloudEndgame: false, moveTimeMs: 5000, cppThreads: 'auto' }, 'red'));
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState('');
   useEffect(() => {
@@ -213,7 +225,8 @@ export function useGame(externallyPaused: boolean) {
       const session = raw ? JSON.parse(raw) : null;
       const preferences = prefs ? JSON.parse(prefs) : {};
       const base = { red:'human', black:'ai', hints:false, candidatePanel:panel==='on', predictionArrow:arrow==='on',
-        music:music==='on', soundEffects:sounds!=='off', moveTimeMs:5000, cppThreads:'auto', ...preferences };
+        music:music==='on', soundEffects:sounds!=='off', cloudOpening:false, cloudEndgame:false,
+        moveTimeMs:5000, cppThreads:'auto', ...preferences };
       const restored = session ? readGameRecord(session.body,{...base,...session.settings}).restored : initialGame(base,'red');
       if (active) setGame(session ? {...restored,id:session.id,started:session.started,updated:session.updated,created:session.created,archived:session.archived,resigned:session.resigned,sound:undefined} : restored);
     }
@@ -233,13 +246,12 @@ export function useGame(externallyPaused: boolean) {
   const game = useMemo(() => gameAtPly(line,cursor), [line,cursor]);
   const [background, setBackground] = useState(false);
   useEffect(() => {
-    if (Platform.OS !== 'ios') return;
     const sync = (state: string | null) => setBackground(state === 'background' || state === 'inactive');
     const subscription = AppState.addEventListener('change', sync);
     sync(AppState.currentState ?? null);
-    return () => subscription.remove();
+    return () => subscription?.remove();
   }, []);
-  const paused = !ready || externallyPaused || cursor !== null || background;
+  const paused = !ready || externallyPaused || cursor !== null || (Platform.OS === 'ios' && background);
   const { pieces, selected, turn } = game;
   const board = useMemo(() => encode(pieces), [pieces]);
   const rules = useMemo(() => board.slice().reverse(), [board]);
@@ -256,21 +268,51 @@ export function useGame(externallyPaused: boolean) {
   const searchPosition = useMemo(() => ({
     id: game.id, board, turn, history: game.history, computer, selfplay, opening: game.selfplayOpening,
     budget: game.settings.moveTimeMs, threads: game.settings.cppThreads,
-  }), [game.id, board, turn, game.history, computer, selfplay, game.selfplayOpening, game.settings.moveTimeMs, game.settings.cppThreads]);
-  const [hintBoard,setHintBoard] = useState<number[][] | null>(null);
-  const showHints = (game.settings.hints || hintBoard===board) && !computer && !!firstMove;
+    cloudOpening: game.settings.cloudOpening === true, cloudEndgame: game.settings.cloudEndgame === true,
+  }), [game.id, board, turn, game.history, computer, selfplay, game.selfplayOpening, game.settings.moveTimeMs, game.settings.cppThreads,
+    game.settings.cloudOpening, game.settings.cloudEndgame]);
+  const [hintRequest,setHintRequest] = useState<{position:typeof searchPosition; retry:number} | null>(null);
+  const manualHint = hintRequest?.position === searchPosition;
+  const showHints = (game.settings.hints || manualHint) && !computer && !!firstMove;
+  const deepHints = showHints && game.settings.red !== game.settings.black;
+  const quickCandidates = game.settings.candidatePanel || (showHints && !deepHints);
   const [analysis, setAnalysis] = useState<{
-    board: number[][]; turn: PieceColor; moves: { name: string; score: number; depth: number; from:GridPoint; to:GridPoint }[];
+    position: typeof searchPosition; moves: RankedMove[];
   } | null>(null);
   useEffect(() => {
-    if (paused || !firstMove || !(game.settings.candidatePanel || showHints)) return;
+    if (paused || !firstMove || !quickCandidates) return;
     let active = true;
     const timer = setTimeout(async () => {
-      const moves = await requestAnalysis('hints', { board, banned, red: turn === 'red' });
-      if (active) setAnalysis({ board, turn, moves });
+      const moves = await requestAnalysis('hints', { board, banned, red: turn === 'red', timeMs: 800 });
+      if (active) setAnalysis({ position:searchPosition, moves });
     }, 245);
     return () => { active = false; clearTimeout(timer); };
-  }, [board, banned, paused, firstMove, turn, game.settings.candidatePanel, showHints]);
+  }, [board, banned, paused, firstMove, turn, quickCandidates, searchPosition]);
+
+  const [hint, setHint] = useState<{
+    position:typeof searchPosition; move?:RankedMove; target?:number; proven?:boolean; error?:string;
+  } | null>(null);
+  const hintRetry = manualHint ? hintRequest.retry : 0;
+  useEffect(() => {
+    if (!deepHints || paused || background) return;
+    const controller = new AbortController();
+    const {board, turn, history, threads} = searchPosition;
+    const input: Input = {board, red:turn==='red', banned, cppThreads:threads, book:false, ply:history.length,
+      history:history.map(step => step.hash), reversible:reversibleHistory(board, turn, history)};
+    void deepenHint(input, controller.signal, (result, target) => {
+      const {fx, fy, tx, ty, depth, score, proven} = result;
+      const from = {col:fx,row:fy}, to = {col:tx,row:ty};
+      if (!pieces.some(p => p.color === turn && same(p.at, from)) || !targets(rules, from, bans).some(p => same(p, to)))
+        throw Error('提示着法未通过棋规校验');
+      const name = moveToString({fx,fy,tx,ty,piece:board[fy][fx]});
+      setHint({position:searchPosition, target, proven, move:{from,to,name,depth,score}});
+    }, searchHintToDepth).catch(() => {
+      if (!controller.signal.aborted) setHint(current => ({
+        ...(current?.position === searchPosition ? current : {}), position:searchPosition, error:'搜索中断，点「提示」重试',
+      }));
+    });
+    return () => controller.abort();
+  }, [deepHints, paused, background, searchPosition, banned, bans, pieces, rules, hintRetry]);
 
   const [progress, setProgress] = useState<{ position: typeof searchPosition; evaluation: SearchEvaluation } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -279,7 +321,7 @@ export function useGame(externallyPaused: boolean) {
     position: typeof searchPosition; started: number; source: Sample['source']; timing?: SearchTiming; evaluation?: SearchEvaluation; name: string; from: GridPoint; to: GridPoint;
   } | null>(null);
   useEffect(() => {
-    if (paused || !firstMove || (!computer && !game.settings.predictionArrow)) return;
+    if (paused || !firstMove || (!computer && (!game.settings.predictionArrow || deepHints))) return;
     let active = true;
     const started = performance.now();
     const budget = computer ? game.settings.moveTimeMs : 5000;
@@ -306,30 +348,49 @@ export function useGame(externallyPaused: boolean) {
       setProgress(null);
       setFailure(null);
       try {
+        const lookup = computer && (searchPosition.cloudOpening || searchPosition.cloudEndgame) && !banned.length ? iosCloudBook : null;
+        const reversible = cpp || lookup ? reversibleHistory(board, turn, game.history) : undefined;
+        let searchBudget = budget;
+        if (lookup && reversible) {
+          const lookupStarted = performance.now();
+          const hit = await lookup({
+            board: board.map(row => row.map(piece => piece.toString(16)).join('')).join('/'),
+            turn, ply: game.history.length, banned, reversible, budget, signal: controller.signal,
+            opening: searchPosition.cloudOpening, endgame: searchPosition.cloudEndgame,
+            allowed: move => cloudMoveAllowed(board, turn, game.history, banned, move),
+          });
+          if (!active || controller.signal.aborted) return;
+          if (hit) {
+            const [fx, fy, tx, ty] = Array.from(hit.move, Number);
+            publish({from:{col:fx,row:fy}, to:{col:tx,row:ty}}, undefined,
+              {path:'cloud', budget, book:hit.book}, 'book');
+            return;
+          }
+          searchBudget = Math.max(1, budget - Math.ceil(performance.now() - lookupStarted));
+        }
         const bookMove = selfplay && selfplayOpeningMove(searchPosition.opening, game.history, board, turn, bans);
         if (bookMove) {
           publish(bookMove, undefined, undefined, 'book');
           return;
         }
-        const reversible = cpp ? reversibleHistory(board, turn, game.history) : undefined;
-        const input: Input = { board, reversible, banned, red: turn === 'red', history: game.history.map(step => step.hash),
-          book: !selfplay, deepSearch, timeMs: budget, cppThreads: game.settings.cppThreads, moveDeadline: computer ? deadline : undefined };
+        const input: Input = { board, reversible, banned, red: turn === 'red', ply: game.history.length, history: game.history.map(step => step.hash),
+          book: !selfplay, deepSearch, timeMs: searchBudget, cppThreads: game.settings.cppThreads, moveDeadline: computer ? deadline : undefined };
         const { best, timing } = cpp ? await requestCpp(input, controller.signal) : await requestAnalysis('move', input, computer ? evaluation => {
             if (active) setProgress({ position: searchPosition, evaluation });
           } : undefined, controller.signal);
         if (!active) return;
-        let evaluation: SearchEvaluation | undefined;
-        let reply: { from: GridPoint; to: GridPoint } = firstMove;
         if (best) {
           const from = { col: best.fx, row: best.fy };
           const to = { col: best.tx, row: best.ty };
           if (pieces.some(p => p.color === turn && same(p.at, from)) && targets(rules, from, bans).some(p => same(p, to))) {
-            reply = { from, to };
-            evaluation = { score: best.score, depth: best.depth };
+            if (timing.book) publish({ from, to }, undefined, timing, 'book');
+            else publish({ from, to }, { score: best.score, depth: best.depth }, timing,
+              timing.graph ? 'graph' : best.book ? 'book' : best.depth ? 'search' : 'static');
+            return;
           }
         }
-        if (timing.path === 'cpp' && !evaluation) throw Error('C++ 返回的着法未通过棋规校验');
-        publish(reply, evaluation, timing, evaluation ? (timing.graph ? 'graph' : best.book ? 'book' : best.depth ? 'search' : 'static') : 'backup');
+        if (timing.path === 'cpp') throw Error('C++ 返回的着法未通过棋规校验');
+        publish(firstMove, undefined, timing, 'backup');
       } catch (error) {
         if (active && !cpp && computer) publish(firstMove);
         if (active && cpp) setFailure({position: searchPosition,message:controller.signal.aborted ? 'C++ 搜索超时' :
@@ -337,7 +398,7 @@ export function useGame(externallyPaused: boolean) {
       } finally { clearTimeout(watchdog); }
     }, 250);
     return () => { active = false; clearTimeout(timer); clearTimeout(watchdog); controller.abort(); };
-  }, [board, banned, bans, computer, firstMove, game.history, game.settings.moveTimeMs, game.settings.cppThreads, game.settings.predictionArrow, paused, pieces, rules, turn, attempt, selfplay, searchPosition]);
+  }, [board, banned, bans, computer, firstMove, game.history, game.settings.moveTimeMs, game.settings.cppThreads, game.settings.predictionArrow, paused, pieces, rules, turn, attempt, selfplay, searchPosition, deepHints]);
 
   useEffect(() => {
     if (!firstMove || !computer || paused || forecast?.position !== searchPosition) return;
@@ -345,7 +406,7 @@ export function useGame(externallyPaused: boolean) {
       const sample: Sample = { ply: game.history.length + 1, turn, name: forecast.name,
         board: board.map(row => row.map(piece => piece.toString(16)).join('')).join('/'),
         totalMs: Math.round(performance.now() - forecast.started), source: forecast.source,
-        depth: forecast.evaluation?.depth ?? 0, timing: forecast.timing };
+        depth: forecast.timing?.book ? undefined : forecast.evaluation?.depth ?? 0, timing: forecast.timing };
       setGame(current => current === game ? move(current, forecast.from, forecast.to,
         { name: forecast.name, turn, evaluation: forecast.evaluation, sample }) : current);
     }, 0);
@@ -443,7 +504,15 @@ export function useGame(externallyPaused: boolean) {
   useGameAudio(line.settings.music, line.settings.soundEffects, line.sound, cursor === null && checkNotice === '绝杀');
   const status = game.resigned ? (game.resigned==='red'?'黑方胜 · 红方认输':'红方胜 · 黑方认输') : draw ? '和棋 · ' + ({threefold:'三次重复局面','60 non-capture plies':'连续60手未吃子','no attacking material':'双方均无攻击子力'}[draw]) : !firstMove ? (turn === 'red' ? '黑方胜' : '红方胜') + (checkNotice ? ' · ' + side + '被' + checkNotice : '')
     : computer ? side + '思考中…' : inCheck ? side + '被将军，请应将' : side + '走棋';
-  const candidates = analysis?.board === board && analysis.turn === turn ? analysis.moves : [];
+  const quickMoves = analysis?.position === searchPosition ? analysis.moves : [];
+  const currentHint = deepHints && hint?.position === searchPosition ? hint : null;
+  const hintMove = currentHint?.move;
+  const candidates = hintMove ? [hintMove, ...quickMoves.filter(m => !same(m.from, hintMove.from) || !same(m.to, hintMove.to))] : quickMoves;
+  const recommendation = deepHints ? hintMove : candidates[0];
+  const hintText = currentHint?.error ?? (!recommendation ? '正在分析…' : !deepHints ? recommendation.name :
+    currentHint?.proven ? recommendation.name + ' · 已确定结果' :
+    recommendation.name + (recommendation.depth === currentHint?.target ? ' · 已完成 ' + recommendation.depth + ' 层' :
+      ' · 已完成 ' + recommendation.depth + ' / ' + currentHint?.target + ' 层，继续分析中'));
   const previous = game.history[undoIndex(game)];
   const lastMove = game.history[game.history.length - 1]?.move;
   const notation = useMemo(() => line.history.map(({ before, move: { from, to }, turn }) => ({
@@ -468,7 +537,9 @@ export function useGame(externallyPaused: boolean) {
     liveEvaluation: computer && !paused && progress?.position === searchPosition ? progress.evaluation : null,
     lastAI: game.history.slice().reverse().find(step => step.computer)?.aiReport,
     samples: game.samples, candidates, finished: !firstMove,
-    prediction: hintBoard===board && candidates.length && !paused ? candidates[0] : game.settings.predictionArrow && !paused && firstMove && forecast?.position === searchPosition ? forecast : null,
+    prediction: !paused && (manualHint || (deepHints && game.settings.predictionArrow)) ? recommendation ?? null :
+      game.settings.predictionArrow && !paused && firstMove && forecast?.position === searchPosition ? forecast : null,
     undoReturnsToAI: !!previous && game.settings[previous.turn] === 'ai',
-    requestHint:()=>setHintBoard(board), canUndo: !game.resigned && !!previous, settings: game.settings, turn, showHints };
+    requestHint:()=>setHintRequest({position:searchPosition, retry:hintRetry + (currentHint?.error ? 1 : 0)}),
+    canUndo: !game.resigned && !!previous, settings: game.settings, turn, showHints, hintText };
 }

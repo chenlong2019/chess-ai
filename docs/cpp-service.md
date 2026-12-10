@@ -19,6 +19,44 @@
 
 成功响应包含 `move`、`score`、`depth`、`nodes`、`elapsedMs` 和 `threads`。着法编码依次为起点列、起点行、终点列、终点行。终局的 `move` 为 null。双方都没有车、马、炮、兵卒时，轮走方有合法着即判和，返回 0 分。无合法着时轮走方判负。接口分数从请求行棋方看。局面改变或暂停时，页面取消尚未完成的请求。
 
+普通搜索按需启动常驻 C++ 进程，最多同时处理两个请求。后续请求复用空闲进程时，可使用该进程置换表中保留的搜索结果。两个进程各有一张表。模型文件更新后，服务会在下一次使用对应进程前更换进程。客户端取消正在执行的搜索时，该进程退出，下次请求会按需补充。
+
+## 中国象棋云库和本地 NNUE
+
+网页服务可从中国象棋云库读取推荐着。重建 C++ 引擎后，用以下 PowerShell 配置启动服务。这里选用 v3 处理出库局面，也可以沿用手工评估。
+
+```powershell
+npm run engine:build
+$env:CHESS_CPP_CHESSDB = 'https'
+$env:CHESS_CPP_NNUE = (Resolve-Path 'modules/xiangqi-engine/models/xiangqi-v3.nnue').Path
+npm run engine:serve
+```
+
+`CHESS_CPP_CHESSDB` 默认为 `off`。可选 `https` 或 `http`，后者显式使用官方明文接口。2026 年 12 月 10 日本机实测，官方 HTTPS 证书已过期，HTTP 可用。服务按配置的协议连接，只发送当前盘面、走方和根禁着，使用 `learn=0`。可在 `/health` 查看 `chessdb` 和 `evaluator`。直接调用原生引擎仍可离线搜索。[云库 API](http://www.chessdb.cn/cloudbook_api.html)
+
+| 局面 | 网页服务处理 |
+| --- | --- |
+| 盘面最多四子，含将帅 | 优先本地精确残局图 |
+| 已走 0–14 个半回合，双方车马炮合计至少六个 | 查云库开局推荐着 |
+| 五子及以上，双方车马炮合计不足六个 | 只接受云库 DTM 残局库直接推荐的单一着法 |
+| 其他局面、云库未命中或仅给待算候选 | 用本地引擎及所配评估器搜索 |
+
+网页传入 `ply`（自起始局面已走的半回合数）。缺少 `ply` 时跳过开局查库，`book:false` 对两类云库均生效。命中时响应的 `book` 为 `chessdb-opening` 或 `chessdb-endgame`，`score` 为 null，`depth`、`nodes` 和 `threads` 均为 0。网页会显示「云库开局」或「云库残局」。
+
+查库及本地校验共用每着预算的五分之一，最多 1 秒。未命中时将剩余时间交回本地引擎。网络错误后 30 秒内跳过新的联网查询。合法推荐可缓存 5 分钟，每次使用都用当前可逆历史复核。遇到重复、长将长捉禁着、临近连续 60 个半回合未吃子等情况，交给本地搜索。云库残局采用亚洲规则，使用库着时仅报告着法及来源。[云库棋规与排序说明](http://www.chessdb.cn/cloudbook_info.html)
+
+通用比赛脚本 `scripts/learning/arena.mjs` 的 v2、v3 计划可单独设置 `players.a.chessdb`、`players.b.chessdb` 为 `"https"` 或 `"http"`。未设置的选手全程使用本地引擎。云库跟随选手续行换色，比赛会在 JSON 和 PGN 中记录云库来源。可用同一选手的 `nnue` 字段指定出库后使用的模型。
+
+### iOS 对局设置
+
+iOS 的「偏好设置」和棋盘内的「设置」都有「云库开局」「云库残局」两个独立开关，首次使用默认关闭。开启后，电脑落子时直接查询所选阶段的中国象棋云库。着法通过本地盘面、禁着和可逆历史校验后才会采用。未命中或超时时用剩余预算在本机选着。「提示」继续按深度搜索。
+
+当前官方 HTTPS 证书过期，iOS 构建只为 `www.chessdb.cn` 配置 HTTP 例外。这个原生网络配置随新的 iOS 安装包生效。
+
+## 人机对弈的深度提示
+
+在人机对弈中点击「提示」或打开「走法提示」，会在玩家回合逐层计算推荐着法。网页通过 `GET /health` 确认 `hintMaxDepth` 为 64 后，向 `POST /api/search` 发送 `hintDepth`（1–64）、禁着及可逆历史。提示搜索跳过云库，按请求深度完成；`proven: true` 表示引擎已提前确定结果。玩家每次看到的层数来自上一次完整迭代。走棋、暂停或离开棋盘会取消请求。新版 iOS 原生引擎同样支持 64 层，旧服务及无原生引擎的平台使用可取消的 JavaScript 搜索，上限 32 层。
+
 ## 搜索日志
 
 启动 `npm run engine:serve` 的终端会打印服务配置、请求编号和原生搜索输出。相同内容追加到项目目录的 `logs/chess-cpp.log`。从项目目录运行 `Get-Content .\logs\chess-cpp.log -Tail 20 -Wait` 可实时查看。开始行的 allocatedThreads 是服务预留数，结束行的 threads 是原生引擎实际启动数。
