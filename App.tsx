@@ -3,7 +3,7 @@ import { copyText } from './src/xiangqi/clipboard';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Redirect, router, Stack, useFocusEffect, usePathname, useLocalSearchParams } from 'expo-router';
 import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text as NativeText, TextInput, type TextProps, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { usesCpp } from './src/xiangqi/analysisClient';
 import { advanceStudyReview, readGameRecord, restoreGameRecord, reviewCheckNotice, useGame, type Settings } from './src/xiangqi/useGame';
 import { deleteFolder, listFolders, listRecords, loadRecord, saveRecord, deleteRecord, insertRecordIfAbsent } from './src/xiangqi/recordLibrary';
@@ -14,6 +14,7 @@ import { encode } from './src/xiangqi/setup';
 import { SetupEditor } from './src/xiangqi/SetupEditor';
 import { CheckNotice } from './src/xiangqi/render/CheckNotice';
 import { Board } from './src/xiangqi/render/BoardSurface';
+import { createBoardMetrics } from './src/xiangqi/layout';
 import { getPieceImage } from './src/xiangqi/render/PieceLayer';
 import { MoveAnalysis, formatScore } from './src/xiangqi/render/MoveAnalysis';
 import { COLORS } from './src/xiangqi/theme';
@@ -21,10 +22,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { pickLibraryFile, readRecordFile, writeRecordFile } from './src/xiangqi/recordFile';
 import type { RecordFileInput } from './src/xiangqi/recordFileInput';
 import { RecordFolderDialog, type LibraryImportResult } from './src/xiangqi/RecordFolderDialog';
-import { applyStudyMove, deleteRecordVariation, exportPgn, getReviewPosition, maxRecordChars, mergeStudySnapshot, parseRecordText, recordLine, updatedAnnotations, withRecordAnnotation, type GameRecord, type RecordVariation } from './src/xiangqi/recordFormat';
+import { applyStudyMove, deleteRecordVariation, exportPgn, getReviewPosition, maxRecordChars, mergeStudySnapshot, parseRecordText, recordLine, updatedAnnotations, withRecordAnnotation, type GameRecord } from './src/xiangqi/recordFormat';
 import { studyBoardInput } from './src/xiangqi/studyInput';
-import { variationForks, variationNeighbors, type VariationFork } from './src/xiangqi/recordNavigation';
+import { variationForks } from './src/xiangqi/recordNavigation';
 import { ReplayNavigation, useReplayPlayback } from './src/xiangqi/ReplayNavigation';
+import { ReviewMenu } from './src/xiangqi/ReviewMenu';
 import { useReviewAnalysis, type ReviewPage } from './src/xiangqi/useReviewAnalysis';
 import type { ReviewAnalysisMode } from './src/xiangqi/reviewAnalysis';
 import { SelfAnalysisPanel, TrendPanel } from './src/xiangqi/render/ReviewAnalysisPanels';
@@ -136,23 +138,15 @@ function FlipBoardButton() {
     <AppIcon name="flip" color={palette.accent}/>
   </Pressable>;
 }
-function useBoardLayout(replay:boolean,hasForks=false,analysis=false) {
-  const {width,height,fontScale}=useWindowDimensions();
-  const insets=useSafeAreaInsets();
-  const wide=width>height && width>=(replay?540:768);
-  const availableHeight=height-(replay?insets.top+insets.bottom:0);
-  // Reserve space for playback controls and a readable note on short phones.
-  const reserved=wide?120:replay?(analysis?340:314)+(hasForks?50:0)+48*Math.max(0,fontScale-1):210;
-  const availableWidth=wide ? width-(analysis?348:330) : width-32;
-  return {wide,boardWidth:Math.min(560,availableWidth,Math.max(replay?150:180,(availableHeight-reserved)*0.89))};
-}
 function BoardScreen({children,bar}:{children:ReactNode;bar:ReactNode}) {
   useKeepAwake();
   const styles=useStyles();
   const palette=useAppearance();
   const {game,hold}=useSession();
-  const {wide,boardWidth}=useBoardLayout(false);
-  const notice=game.finished && game.checkNotice!=='绝杀' ? null : game.checkNotice;
+  const {width,height}=useWindowDimensions();
+  const wide=width>height && width>=768;
+  const boardWidth=Math.min(560, wide?width-330:width-32, Math.max(180,(height-(wide?120:210))*0.89));
+  const notice=game.finished && game.checkNotice==='将军' ? null : game.checkNotice;
   return <View style={styles.screen}>
     <View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="首页" style={styles.iconButton} onPress={()=>router.replace('/')}><AppIcon name="back" color={palette.accent}/></Pressable>
       <Text style={styles.heading}>{game.settings.red===game.settings.black ? (game.settings.red==='human'?'双人对弈':'AI 自弈') : '人机对弈'}</Text>
@@ -742,32 +736,6 @@ export function LibraryScreen() {
   </View>;
 }
 
-function PlaybackTool({label,description,disabled=false,onPress}:{
-  label:string; description?:string; disabled?:boolean; onPress:()=>void;
-}) {
-  const styles=useStyles();
-  return <Pressable accessibilityRole="button" accessibilityLabel={description??label} accessibilityState={{disabled}}
-    disabled={disabled} onPress={onPress} style={({pressed})=>[styles.playbackTool,pressed && styles.pressed,disabled && styles.disabled]}>
-    <Text numberOfLines={1} style={styles.playbackToolText}>{label}</Text>
-  </Pressable>;
-}
-
-function ReplayOptions({onOpen,children}:{onOpen:()=>void;children:(close:()=>void)=>ReactNode}) {
-  const styles=useStyles();
-  const [open,setOpen]=useState(false);
-  const close=()=>setOpen(false);
-  return <>
-    <PlaybackTool label="更多" description="更多棋谱操作" onPress={()=>{onOpen();setOpen(true);}}/>
-    {open && <DismissibleModal visible onClose={close} backdropStyle={styles.backdrop}>
-      <View accessibilityViewIsModal style={styles.card}>
-        <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>棋谱操作</Text>
-          <Button label="关闭" onPress={close}/></View>
-        <ScrollView style={styles.settingsScroll} contentContainerStyle={styles.form}>{children(close)}</ScrollView>
-      </View>
-    </DismissibleModal>}
-  </>;
-}
-
 function PgnActions({record,parsed,lineIndex}:{record:SavedRecord;parsed:GameRecord;lineIndex:number}) {
   const [pending,setPending]=useState<'copy'|'export'|null>(null);
   const [message,setMessage]=useState('');
@@ -795,32 +763,24 @@ function PgnActions({record,parsed,lineIndex}:{record:SavedRecord;parsed:GameRec
   </>;
 }
 
-function MoveAnnotation({ply,name,note,onEdit,onSave,studyMessage}:{
-  ply:number; name?:string; note:string; onEdit?:()=>void; onSave:(value:string)=>void|Promise<void>; studyMessage?:string;
+function MoveAnnotation({ply,name,note,onClose,onSave}:{
+  ply:number; name?:string; note:string; onClose:()=>void; onSave:(value:string)=>void|Promise<void>;
 }) {
   const styles=useStyles();
   const colors=useAppearance();
-  const [open,setOpen]=useState(false);
-  const [draft,setDraft]=useState('');
+  const [draft,setDraft]=useState(note);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
   const title=ply ? `第 ${ply} 手${name ? ' · '+name : ''}` : '起始局面';
-  const close=()=>{if(!saving)setOpen(false);};
+  const close=()=>{if(!saving)onClose();};
   async function save() {
     if(saving) return;
     setSaving(true); setError('');
-    try { await onSave(draft.trim()); setOpen(false); }
+    try { await onSave(draft.trim()); onClose(); }
     catch(e) { setError(e instanceof Error ? e.message : '注解保存失败，请重试'); }
     finally { setSaving(false); }
   }
-  return <View style={styles.noteCard}>
-    <View style={styles.noteHeading}><Text numberOfLines={1} accessibilityLiveRegion={studyMessage?'polite':undefined}
-      style={[styles.recordTitle,styles.noteTitle]}>{studyMessage??title}</Text>
-      <Button label={note?'编辑注解':'添加注解'} onPress={()=>{onEdit?.();setDraft(note);setError('');setOpen(true);}}/></View>
-    <ScrollView style={styles.noteScroll} accessibilityLabel="当前着法注解" showsVerticalScrollIndicator>
-      <Text selectable style={note?styles.noteText:styles.notePlaceholder}>{note||'暂无注解'}</Text>
-    </ScrollView>
-    <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
+  return <Modal visible transparent animationType="fade" onRequestClose={close}>
       <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS==='ios'?'padding':undefined}>
         <Pressable accessible={false} focusable={false} style={StyleSheet.absoluteFill} onPress={close}/>
         <View style={styles.card} accessibilityViewIsModal>
@@ -838,118 +798,37 @@ function MoveAnnotation({ply,name,note,onEdit,onSave,studyMessage}:{
               <Text style={styles.confirmText}>{saving?'保存中…':'保存注解'}</Text></Pressable></View>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
-  </View>;
+    </Modal>;
 }
 
-function MovePicker({notation,cursor,annotations,onPick,onOpen}:{
-  notation:{turn:PieceColor;name:string}[]; cursor:number; annotations:Record<number,string>; onPick:(ply:number)=>void; onOpen?:()=>void;
+function MovePicker({notation,cursor,annotations,onPick,onClose}:{
+  notation:{turn:PieceColor;name:string}[]; cursor:number; annotations:Record<number,string>; onPick:(ply:number)=>void; onClose:()=>void;
 }) {
   const styles=useStyles();
-  const [open,setOpen]=useState(false);
   const {height,fontScale}=useWindowDimensions();
   const rowHeight=Math.max(48,Math.ceil(fontScale*24)+16);
-  return <>
-    <PlaybackTool label="着法列表" disabled={!notation.length} onPress={()=>{onOpen?.();setOpen(true);}}/>
-    {open && <DismissibleModal visible onClose={()=>setOpen(false)} backdropStyle={styles.backdrop}>
-      <View accessibilityViewIsModal style={[styles.card,{height:Math.min(height*0.78,600)}]}>
+  const sheetHeight=Math.min(height*0.78,600);
+  const list=useRef<FlatList<(typeof notation)[number]>>(null);
+  const positioned=useRef(false);
+  return <DismissibleModal visible onClose={onClose} backdropStyle={styles.backdrop}>
+      <View accessibilityViewIsModal style={[styles.card,{height:sheetHeight}]}>
         <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>着法列表</Text>
-          <Button label="关闭" onPress={()=>setOpen(false)}/></View>
-        <FlatList data={notation} initialScrollIndex={Math.max(0,cursor-1)} keyExtractor={(_,i)=>String(i)}
+          <Button label="关闭" onPress={onClose}/></View>
+        <FlatList ref={list} style={{flex:1,minHeight:0}} data={notation} initialNumToRender={Math.ceil(sheetHeight/rowHeight)}
+          keyExtractor={(_,i)=>String(i)} onContentSizeChange={(_,contentHeight)=>{
+            if(positioned.current || !list.current || !contentHeight) return;
+            positioned.current=true;
+            list.current.scrollToOffset({offset:Math.max(0,cursor-1)*rowHeight,animated:false});
+          }}
           getItemLayout={(_,i)=>({index:i,length:rowHeight,offset:i*rowHeight})}
           renderItem={({item,index})=><Pressable accessibilityRole="button" accessibilityState={{selected:cursor===index+1}}
-            onPress={()=>{onPick(index+1);setOpen(false);}} style={[styles.moveChoice,{height:rowHeight},cursor===index+1 && styles.libraryTabActive]}>
+            onPress={()=>{onPick(index+1);onClose();}} style={[styles.moveChoice,{height:rowHeight},cursor===index+1 && styles.libraryTabActive]}>
             <Text style={styles.status}>{index+1}. {item.turn==='red'?'红':'黑'}</Text>
             <Text style={cursor===index+1 ? styles.buttonText : undefined}>{item.name}</Text>
             {!!annotations[index+1] && <Text style={styles.recordDate}>有注解</Text>}
           </Pressable>}/>
       </View>
-    </DismissibleModal>}
-  </>;
-}
-
-function VariationPicker({lines,selected,onOpen,onPick}:{
-  lines:RecordVariation[]; selected:number; onOpen:()=>void; onPick:(index:number)=>void;
-}) {
-  const styles=useStyles();
-  const [open,setOpen]=useState(false);
-  const {height}=useWindowDimensions();
-  const choices=useMemo(()=>[-1,...lines.map((_,index)=>index)], [lines]);
-  return <>
-    <PlaybackTool label={selected===-1?'主线 ▾':`变着 ${selected+1} ▾`}
-      description={selected===-1?`主线 · ${lines.length} 条变着`:`变着 ${selected+1} · 切换线路`}
-      onPress={()=>{onOpen();setOpen(true);}}/>
-    {open && <DismissibleModal visible onClose={()=>setOpen(false)} backdropStyle={styles.backdrop}>
-      <View accessibilityViewIsModal style={[styles.card,{maxHeight:height*0.78}]}>
-        <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>选择复盘线路</Text>
-          <Button label="关闭" onPress={()=>setOpen(false)}/></View>
-        <FlatList data={choices} keyExtractor={i=>String(i)} renderItem={({item:i})=>{
-          const branch=lines[i];
-          return <Pressable accessibilityRole="button" accessibilityState={{selected:i===selected}}
-            onPress={()=>{setOpen(false);onPick(i);}} style={[styles.moveChoice,styles.variationChoice,i===selected && styles.libraryTabActive]}>
-            <Text style={styles.recordTitle}>{branch?[`${branch.study?'推演':'变着'} ${i+1}`,branch.firstMoveName].filter(Boolean).join(' · '):'主线'}</Text>
-            {branch && <Text style={styles.status}>{`${branch.parent<0?'主线':'变着 '+(branch.parent+1)}第 ${branch.start+1} 手起 · ${branch.moves.length} 手`}</Text>}
-          </Pressable>;
-        }}/>
-      </View>
-    </DismissibleModal>}
-  </>;
-}
-
-function forkChoiceLabel(index:number,lineIndex:number,continuation?:boolean) {
-  const kind=continuation?'推演':index===0 ? (lineIndex===-1?'主线':'原续着') : '变着';
-  return `${index+1} ${kind}`;
-}
-
-function ForkChoices({fork,onPick,onExpand}:{
-  fork:VariationFork; onPick:(lineIndex:number,ply:number)=>void; onExpand:(ply:number)=>void;
-}) {
-  const styles=useStyles();
-  return <View style={styles.forkRow}>
-    <Pressable accessibilityRole="button" accessibilityLabel={`第 ${fork.ply} 手分支，查看全部 ${fork.choices.length} 种走法`}
-      onPress={()=>onExpand(fork.ply)} style={({pressed})=>[styles.forkLabel,pressed && styles.pressed]}>
-      <Text numberOfLines={1} style={styles.forkCaption}>{`第${fork.ply}手`}</Text>
-      <Text numberOfLines={1} style={styles.forkName}>分支 ▾</Text>
-    </Pressable>
-    <ScrollView key={fork.ply} horizontal style={styles.forkScroll} contentContainerStyle={styles.forkOptions}
-      accessibilityLabel={`第 ${fork.ply} 手的走法`}>
-      {fork.choices.map(({lineIndex,ply,name,selected},index)=>{
-        const label=forkChoiceLabel(index,lineIndex,fork.continuation);
-        return <Pressable key={lineIndex} accessibilityRole="button" accessibilityState={{selected}}
-          accessibilityLabel={`第 ${ply} 手，${label}，${name}`} onPress={()=>onPick(lineIndex,ply)}
-          style={({pressed})=>[styles.forkChoice,selected && styles.forkSelected,pressed && styles.pressed]}>
-          <Text numberOfLines={1} style={[styles.forkCaption,selected && styles.forkSelectedText]}>{label}</Text>
-          <Text numberOfLines={1} style={[styles.forkName,selected && styles.forkSelectedText]}>{name}</Text>
-        </Pressable>;
-      })}
-    </ScrollView>
-  </View>;
-}
-
-function ForkChoiceSheet({fork,adjacent,onPick,onClose}:{
-  fork:VariationFork; adjacent?:VariationFork; onPick:(index:number,ply:number)=>void; onClose:()=>void;
-}) {
-  const styles=useStyles();
-  return <DismissibleModal visible onClose={onClose} backdropStyle={styles.backdrop}>
-    <View accessibilityViewIsModal style={styles.card}>
-      <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>选择分支</Text>
-        <Button label="关闭" onPress={onClose}/></View>
-      <ScrollView style={styles.settingsScroll} contentContainerStyle={styles.form}>
-        {(adjacent?[fork,adjacent]:[fork]).map(group=><View key={group.ply}>
-          <Text accessibilityRole="header" style={styles.sectionTitle}>{`第 ${group.ply} 手 · ${group.choices.length} 种走法`}</Text>
-          {group.choices.map(({lineIndex,ply,name,selected},i)=>{
-            const label=forkChoiceLabel(i,lineIndex,group.continuation);
-            return <Pressable key={lineIndex} accessibilityRole="button" accessibilityState={{selected}}
-              accessibilityLabel={`第 ${ply} 手，${label}，${name}`} onPress={()=>onPick(lineIndex,ply)}
-              style={({pressed})=>[styles.forkSheetChoice,selected && styles.forkSelected,pressed && styles.pressed]}>
-              <Text style={styles.status}>{label}</Text><Text style={styles.recordTitle}>{name}</Text>
-              {selected && <Text style={styles.forkSelectedText}>✓</Text>}
-            </Pressable>;
-          })}
-        </View>)}
-      </ScrollView>
-    </View>
-  </DismissibleModal>;
+    </DismissibleModal>;
 }
 
 function DeleteReviewBranch({index,record,onDelete,onDone}:{index:number;record:GameRecord;
@@ -985,32 +864,41 @@ export function RecordReviewScreen() {
 type StudyOrigin = {lineIndex:number;ply:number};
 type LiveStudy = {record:SavedRecord;ply:number};
 
-const reviewPages = [['record','棋谱'],['trend','局势图'],['analysis','自我分析']] as const;
+const boardHeightPerWidth=createBoardMetrics(1).height;
 
-function ReviewTabs({page,onSelect}:{page:ReviewPage;onSelect:(page:ReviewPage)=>void}) {
+function ReviewLayout({header,footer,details,children}:{
+  header:ReactNode; footer:ReactNode; details:ReactNode; children:(width:number)=>ReactNode;
+}) {
   const styles=useStyles();
-  return <View accessibilityRole="tablist" style={styles.reviewTabs}>
-    {reviewPages.map(([id,label])=><Pressable key={id} accessibilityRole="tab" accessibilityState={{selected:id===page}} aria-selected={id===page}
-      onPress={()=>onSelect(id)} style={({pressed})=>[styles.reviewTab,id===page && styles.libraryTabActive,pressed && styles.pressed]}>
-      <Text style={id===page?styles.selectedTab:styles.status}>{label}</Text>
-    </Pressable>)}
-  </View>;
-}
-
-function AdvantageBar({score,flipped}:{score?:number|null;flipped:boolean}) {
-  const styles=useStyles();
-  if(score==null) return <View accessible accessibilityLabel="局势未评分" style={[styles.advantageBar,styles.advantageUnknown]}/>;
-  const red=0.5+0.46*Math.tanh(score/650);
-  return <View accessible accessibilityLabel={score===0?'局势均衡':score>0?'红方占优':'黑方占优'}
-    style={[styles.advantageBar,flipped && {flexDirection:'column-reverse'}]}>
-    <View style={[styles.advantageBlack,{flex:1-red}]}/>
-    <View style={[styles.advantageRed,{flex:red}]}/>
+  const {width,height,fontScale}=useWindowDimensions();
+  const wide=width>height && width>=540;
+  const [frame,setFrame]=useState({width:0,height:0});
+  // Anchor the board to the viewport. Menu content, longer notes and incoming
+  // engine results share the space below it without changing its geometry.
+  const summarySpace=wide ? 0 : Math.max(60,Math.ceil(24*fontScale)+8);
+  const boardHeightLimit=Math.max(0,frame.height-summarySpace);
+  const boardWidth=Math.floor(Math.min(frame.width,boardHeightLimit/boardHeightPerWidth));
+  const boardTop=Math.max(0,(boardHeightLimit-boardWidth*boardHeightPerWidth)/2);
+  const summary=<View style={styles.reviewSummary}>{details}</View>;
+  return <View style={[styles.screen,wide && styles.reviewSplit]}>
+    {!wide && header}
+    <View style={[styles.boardStage,{paddingTop:boardTop}]} onLayout={e=>{
+      const {width,height}=e.nativeEvent.layout;
+      setFrame(previous=>previous.width===width && previous.height===height ? previous : {width,height});
+    }}>
+      {boardWidth>0 && children(boardWidth)}
+      {!wide && <ScrollView style={styles.underBoard} keyboardShouldPersistTaps="handled">{summary}</ScrollView>}
+    </View>
+    <View style={wide && [styles.reviewRail,{width:Math.max(244,Math.min(380,width-height/boardHeightPerWidth))}]}>
+      {wide && <>{header}<ScrollView style={styles.railBody} contentContainerStyle={styles.railContent}>{summary}</ScrollView></>}
+      {footer}
+    </View>
   </View>;
 }
 
 function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,replayOptions}:{
   id:string;source?:string;batch?:string;gameId?:string;number?:string;folder?:string;liveStudy?:LiveStudy;onReturn?:()=>void;
-  replayOptions?:(close:()=>void,lineIndex:number,cursor:number)=>ReactNode;
+  replayOptions?:(close:(afterDismiss?:()=>void)=>void,lineIndex:number,cursor:number)=>ReactNode;
 }) {
   const styles=useStyles();
   const palette=useAppearance();
@@ -1031,7 +919,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   const [showAnalysisArrow,setShowAnalysisArrow]=useState(true);
   const [lineIndex,setLineIndex]=useState(-1);
   const [parsed,setParsed]=useState<GameRecord|null>(null);
-  const [forkSheetPly,setForkSheetPly]=useState<number|null>(null);
+  const [dialog,setDialog]=useState<'moves'|'note'|null>(null);
   const [studyOrigin,setStudyOrigin]=useState<StudyOrigin|null>(null);
   const [selected,setSelected]=useState<GridPoint|null>(null);
   const [feedback,setFeedback]=useState('');
@@ -1039,26 +927,20 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   const [conflict,setConflict]=useState(false);
   const writing=useRef<symbol|null>(null);
   const lines=parsed?.variations;
-  const {wide,boardWidth}=useBoardLayout(true,!!lines?.length,page!=='record');
-  const analysis=useReviewAnalysis(review,page,cursor,analysisMode);
+  const analysis=useReviewAnalysis(review,page,cursor,page==='analysis'?analysisMode:'normal');
   const {playing,toggle,stop,select:seek}=useReplayPlayback(cursor,review?.history.length??0,setCursor);
-  const {previous,next}=useMemo(()=>variationNeighbors(lines??[],lineIndex,cursor,parsed?.moves.length),[lines,lineIndex,cursor,parsed?.moves.length]);
   const forks=useMemo(()=>parsed && review ? variationForks(parsed,lineIndex,review.history,
     review.history.length ? undefined : encode(review.pieces)) : [],[parsed,lineIndex,review]);
   const studyInput=useMemo(()=>review ? studyBoardInput(review,cursor,selected) : null,[review,cursor,selected]);
-  const playedFork=forks.find(fork=>fork.ply===cursor);
   const upcomingFork=forks.find(fork=>fork.ply===cursor+1);
-  const visibleFork=upcomingFork??playedFork??forks.find(fork=>fork.ply>cursor)??forks.at(-1);
   const boardArrows=useMemo(()=>upcomingFork?.choices.flatMap(({move,name,lineIndex},i)=>
     move?[{...move,name,lineIndex,number:i+1}]:[]),[upcomingFork]);
-  const openFork=forks.find(fork=>fork.ply===forkSheetPly);
-  const adjacentFork=openFork===playedFork?upcomingFork:openFork===upcomingFork?playedFork:undefined;
   // Keep the decoded record and playback cursor when only the viewing direction changes.
   const [recordSettings]=useState(game.settings);
   useEffect(()=>{
     const request=new AbortController();
     setReview(null); setRecord(null); setLocalCopy(false); setError(''); setCursor(0); stop();
-    setParsed(null); setLineIndex(-1); setForkSheetPly(null);
+    setParsed(null); setLineIndex(-1); setDialog(null);
     setSelected(null); setFeedback(''); setStudyOrigin(null); setConflict(false); setSaving(false);
     async function open() {
       const saved=await loadRecord(id);
@@ -1105,7 +987,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   }
   function selectLine(index:number,ply?:number) {
     if(writing.current || !parsed || (index!==-1 && !lines?.[index])) return;
-    stop(); setForkSheetPly(null);
+    stop();
     if(index===lineIndex) {
       if(ply!==undefined) select(ply);
       return;
@@ -1116,11 +998,6 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
       setReview(restored); setLineIndex(index); setError('');
       select(ply ?? (index===-1 ? Math.min(lines?.[lineIndex]?.start??0,restored.history.length) : lines![index].start+1));
     } catch(e) { setError(e instanceof Error?e.message:'无法读取这条变着'); }
-  }
-  function showFork(ply:number) {
-    if(writing.current) return;
-    stop();
-    setForkSheetPly(ply);
   }
   // Commit the tree and its displayed position together after the conditional write succeeds.
   async function persist(data:GameRecord,afterSave:()=>void,markRecent=false) {
@@ -1153,7 +1030,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     const restored=restoreGameRecord(recordLine(change.record,change.lineIndex),recordSettings,'replay').restored;
     return persist(change.record,()=>{
       setReview(restored); setLineIndex(change.lineIndex); setCursor(change.ply);
-      setForkSheetPly(null); setStudyOrigin(null); setSelected(null); setFeedback('已删除分支');
+      setStudyOrigin(null); setSelected(null); setFeedback('已删除分支');
     });
   }
   async function studyPress(at:GridPoint,from?:GridPoint) {
@@ -1177,14 +1054,6 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
       setFeedback(e instanceof Error?e.message:'推演保存失败，请重试');
     }
   }
-  function jumpVariation(target:{ply:number;lineIndex:number}) {
-    const fork=forks.find(item=>item.ply===target.ply);
-    if(fork && fork.ply!==cursor && fork.ply!==cursor+1) {
-      select(fork.ply-1);
-      return;
-    }
-    selectLine(target.lineIndex,target.ply);
-  }
   async function saveNote(value:string) {
     if(!record || !review) return;
     if(writing.current) throw Error('正在保存推演，请稍后再试');
@@ -1204,87 +1073,79 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     if(!ok) throw Error('请重新载入棋谱后保存注解');
   }
   const best=analysis.result?.move;
-  const isChart=page==='trend';
-  const board=<View style={styles.boardShadow}><Board darkAppearance={palette.darkBoard} flipped={game.settings.flipped}
-      maxWidth={isChart?boardWidth-18:boardWidth}
-      variationArrows={page==='record' && !selected ? boardArrows : undefined}
-      onSelectVariation={page==='record' && upcomingFork?index=>selectLine(index,upcomingFork.ply):undefined}
-      prediction={page==='analysis' && showAnalysisArrow && !selected ? best : undefined}
-      onPressPoint={isChart ? undefined : studyPress} showTargets={game.settings.showTargets!==false}
-      state={position?{pieces:position.pieces,turn:position.turn,selected,legalTargets:studyInput?.legalTargets??[],lastMove:lastStep?.move}:undefined}/>
-      {notice && <CheckNotice label={notice} key={lineIndex+':'+cursor+':'+notice}/>}</View>;
-  return <View style={styles.screen}>
-    <View style={styles.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel={home?'返回首页':liveStudy?'返回对局':fromReplay?'返回打谱':'返回棋谱列表'} style={styles.backLink}
-        onPress={()=>{if(onReturn) onReturn(); else router.dismissTo(destination);}}>
-        <AppIcon name="back" color={palette.accent} size={18}/><Text style={styles.buttonText}>{home?'首页':liveStudy?'对局':fromReplay?'打谱':'棋谱'}</Text>
-      </Pressable>
-      <Text numberOfLines={1} accessibilityRole="header" style={[styles.heading,styles.reviewHeading]}>{liveStudy?'打谱':record?.title??'棋谱复盘'}</Text>
-      <Text style={styles.status}>{review ? `第 ${cursor} / ${review.history.length} 手` : ''}</Text>
-      {review && <FlipBoardButton/>}
-    </View>
-    <View style={[styles.body,review && wide ? styles.columns : null]}>
-    {review && position && <View style={styles.reviewBoard}>{board}
-      {isChart && <AdvantageBar score={analysis.points[cursor]?.redScore} flipped={!!game.settings.flipped}/>}
-    </View>}
-    <View style={[styles.reviewPanel,wide && styles.reviewSidebar]}>
-      {review && <ReviewTabs page={page} onSelect={selectPage}/>}
-      {review && page==='record' && visibleFork && <ForkChoices fork={visibleFork} onPick={selectLine} onExpand={showFork}/>}
-      {review && page==='record' && <View style={styles.playbackRow}>
-        <PlaybackTool label={playing?'暂停':'自动播放'} disabled={!review.history.length} onPress={()=>{
-          if(writing.current) return;
-          setSelected(null); setFeedback(''); toggle();
-        }}/>
-        <PlaybackTool label="保存棋局" disabled={saving || conflict} onPress={savePosition}/>
-        <MovePicker notation={notation} cursor={cursor} annotations={review.annotations} onOpen={stop} onPick={select}/>
-        {!!lines?.length && <VariationPicker lines={lines} selected={lineIndex} onOpen={stop} onPick={selectLine}/>}
-        <ReplayOptions onOpen={stop}>{close=> <>
-          {record && <Text style={styles.recordTitle}>{record.title}</Text>}
-          {(review.pgnHeaders?.Red || review.pgnHeaders?.Black) ? <Text style={styles.status}>
-            {[review.pgnHeaders.Red && '红方 '+review.pgnHeaders.Red,review.pgnHeaders.Black && '黑方 '+review.pgnHeaders.Black,
-              review.recordResult && review.recordResult!=='*' && resultLabel(review.recordResult)].filter(Boolean).join(' · ')}
-          </Text> : null}
-          {studyOrigin && <Button label="返回原谱" onPress={()=>{
-            if(writing.current) return;
-            selectLine(studyOrigin.lineIndex,studyOrigin.ply); setStudyOrigin(null); close();
-          }}/>}
-          {parsed && lineIndex>=0 && !conflict && <DeleteReviewBranch key={lineIndex} index={lineIndex} record={parsed} onDelete={deleteBranch} onDone={close}/>}
-          {conflict && <Button label="重新载入最新棋谱" onPress={()=>{close();setRetry(v=>v+1);}}/>}
-          {record && parsed && <PgnActions key={record.id+':'+lineIndex} record={record} parsed={parsed} lineIndex={lineIndex}/>}
-          {replayOptions?.(close,lineIndex,cursor)}
-        </>}</ReplayOptions>
-      </View>}
-      {review && page==='record' && <MoveAnnotation key={id+':'+lineIndex+':'+cursor} ply={cursor} name={notation[cursor-1]?.name}
-        studyMessage={feedback || (selected?(position?.turn==='red'?'红方':'黑方')+'走棋 · 请选择落点':undefined)}
-        note={review.annotations[cursor]??''} onEdit={stop} onSave={saveNote}/>}
-      {review && page!=='record' && <ScrollView key={page} style={styles.analysisScroll} contentContainerStyle={styles.analysisContent}>
-        {page==='trend' ? <TrendPanel points={analysis.points} cursor={cursor} length={review.history.length}
-          mode={analysisMode} onModeChange={setAnalysisMode} onSelect={select} moveName={notation[cursor-1]?.name}
-          error={analysis.error} onRetry={analysis.retry}/> :
-          <SelfAnalysisPanel result={analysis.result} mode={analysisMode} onModeChange={setAnalysisMode}
-            showHints={showAnalysisArrow} onShowHintsChange={setShowAnalysisArrow} busy={analysis.busy} error={analysis.error} onRetry={analysis.retry}
-            onPlayMove={best && !saving && !conflict ? ()=>studyPress(best.to,best.from) : undefined}/>}
-        {page==='analysis' && !!feedback && <Text accessibilityLiveRegion="polite" style={styles.status}>{feedback}</Text>}
-        {(!!lines?.length || !!studyOrigin) && <View style={styles.analysisLine}>
-          {!!lines?.length && <VariationPicker lines={lines} selected={lineIndex} onOpen={stop} onPick={selectLine}/>}
-          {studyOrigin && <Button label="返回原谱" disabled={saving} onPress={()=>{
-            selectLine(studyOrigin.lineIndex,studyOrigin.ply); setStudyOrigin(null);
-          }}/>}
-        </View>}
-      </ScrollView>}
-      {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
-      {conflict && <Button label="重新载入最新棋谱" onPress={()=>setRetry(v=>v+1)}/>}
-      {!record && !!error && <Button label="重新加载棋谱" onPress={()=>setRetry(v=>v+1)}/>}
-      {!review && !error && <Text style={styles.status}>正在读取棋谱…</Text>}
-    </View></View>
-    {review && <View style={styles.bar}>
-      <ReplayNavigation cursor={cursor} length={review.history.length} onSelect={select}
-        onStepForward={upcomingFork?()=>showFork(upcomingFork.ply):undefined}
-        onPreviousVariation={previous?()=>jumpVariation(previous):undefined}
-        onNextVariation={next?()=>jumpVariation(next):undefined}/>
-    </View>}
-    {openFork && <ForkChoiceSheet fork={openFork} adjacent={adjacentFork} onPick={selectLine} onClose={()=>setForkSheetPly(null)}/>}
+  function reanalyze() {
+    stop();
+    analysis.reanalyze();
+  }
+  const note=review?.annotations[cursor]??'';
+  const moveName=notation[cursor-1]?.name;
+  const title=page==='trend'?'局势图':page==='analysis'?'自我分析':liveStudy?'打谱':record?.title??'棋谱';
+  const header=<View style={styles.reviewHeader}>
+    <Pressable accessibilityRole="button" accessibilityLabel={home?'返回首页':liveStudy?'返回对局':fromReplay?'返回打谱':'返回棋谱列表'}
+      style={styles.iconButton} onPress={()=>{if(onReturn) onReturn(); else router.dismissTo(destination);}}>
+      <AppIcon name="back" color={palette.accent} size={20}/>
+    </Pressable>
+    <Text numberOfLines={1} accessibilityRole="header" style={styles.reviewTitle}>{title}</Text>
+    {review && <Text numberOfLines={1} style={styles.status}>{page==='record' && moveName?moveName+' · ':''}{cursor} / {review.history.length} 手</Text>}
+    {playing && <Pressable accessibilityRole="button" accessibilityLabel="暂停" style={styles.iconButton} onPress={stop}>
+      <AppIcon name="pause" color={palette.accent} size={20}/>
+    </Pressable>}
   </View>;
+  const details=<>
+    {review && page==='trend' && <TrendPanel points={analysis.points} cursor={cursor} length={review.history.length}
+      onSelect={select} error={analysis.error} onRetry={analysis.retry}
+      refreshing={analysis.refreshing} onReanalyze={reanalyze}/>}
+    {review && page==='analysis' && <SelfAnalysisPanel result={analysis.result} busy={analysis.busy}
+      error={analysis.error} onRetry={analysis.retry} refreshing={analysis.refreshing} onReanalyze={reanalyze}
+      onPlayMove={best && !saving && !conflict ? ()=>studyPress(best.to,best.from) : undefined}/>}
+    {page==='record' && !!note && <Pressable accessibilityRole="button" accessibilityLabel={'当前着法注解：'+note}
+      style={styles.notePreview} onPress={()=>{stop();setDialog('note');}}>
+      <Text numberOfLines={2} style={styles.noteText}>{note}</Text>
+    </Pressable>}
+    {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.status}>{feedback}</Text>}
+    {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
+    {conflict && <Button label="重新载入最新棋谱" onPress={()=>setRetry(v=>v+1)}/>}
+    {!review && (error ? <Button label="重新加载棋谱" onPress={()=>setRetry(v=>v+1)}/> : <Text style={styles.status}>正在读取棋谱…</Text>)}
+  </>;
+  const footer=review && <View style={styles.reviewFooter}>
+    <ReplayNavigation cursor={cursor} length={review.history.length} onSelect={select}/>
+    <ReviewMenu page={page} onSelectPage={selectPage} lines={lines} lineIndex={lineIndex} onSelectLine={selectLine}
+      mode={analysisMode} onModeChange={setAnalysisMode} showHints={showAnalysisArrow} onShowHintsChange={setShowAnalysisArrow}
+      onOpen={stop}>{close=><>
+        {record && <Text style={styles.recordTitle}>{record.title}</Text>}
+        {(review.pgnHeaders?.Red || review.pgnHeaders?.Black) && <Text style={styles.status}>
+          {[review.pgnHeaders.Red && '红方 '+review.pgnHeaders.Red,review.pgnHeaders.Black && '黑方 '+review.pgnHeaders.Black,
+            review.recordResult && review.recordResult!=='*' && resultLabel(review.recordResult)].filter(Boolean).join(' · ')}
+        </Text>}
+        <Button label="着法列表" disabled={!notation.length} onPress={()=>close(()=>setDialog('moves'))}/>
+        <Button label={note?'编辑注解':'添加注解'} disabled={saving || conflict} onPress={()=>close(()=>setDialog('note'))}/>
+        <Button label="翻转棋盘" onPress={()=>{game.flipBoard();close();}}/>
+        <Button label="自动播放" disabled={saving || !notation.length} onPress={()=>close(()=>{
+          setSelected(null);setFeedback('');toggle();
+        })}/>
+        <Button label="保存棋局" disabled={saving || conflict} onPress={()=>{close();void savePosition();}}/>
+        {studyOrigin && <Button label="返回原谱" disabled={saving} onPress={()=>{
+          selectLine(studyOrigin.lineIndex,studyOrigin.ply);setStudyOrigin(null);close();
+        }}/>}
+        {parsed && lineIndex>=0 && !conflict && <DeleteReviewBranch key={lineIndex} index={lineIndex} record={parsed} onDelete={deleteBranch} onDone={close}/>}
+        {record && parsed && <PgnActions key={record.id+':'+lineIndex} record={record} parsed={parsed} lineIndex={lineIndex}/>}
+        {replayOptions?.(close,lineIndex,cursor)}
+    </>}</ReviewMenu>
+  </View>;
+  return <>
+    <ReviewLayout header={header} details={details} footer={footer}>{boardWidth=>review && position &&
+      <View style={styles.boardShadow}><Board maxWidth={boardWidth} darkAppearance={palette.darkBoard} flipped={game.settings.flipped}
+        variationArrows={page==='record' && !selected ? boardArrows : undefined}
+        onSelectVariation={page==='record' && upcomingFork?index=>selectLine(index,upcomingFork.ply):undefined}
+        prediction={page==='analysis' && showAnalysisArrow && !selected ? best : undefined}
+        onPressPoint={page==='trend' ? undefined : studyPress} showTargets={game.settings.showTargets!==false}
+        state={{pieces:position.pieces,turn:position.turn,selected,legalTargets:studyInput?.legalTargets??[],lastMove:lastStep?.move}}/>
+        {notice && <CheckNotice label={notice} key={lineIndex+':'+cursor+':'+notice}/>}
+      </View>}
+    </ReviewLayout>
+    {review && dialog==='moves' && <MovePicker notation={notation} cursor={cursor} annotations={review.annotations} onPick={select} onClose={()=>setDialog(null)}/>}
+    {dialog==='note' && <MoveAnnotation ply={cursor} name={moveName} note={note} onSave={saveNote} onClose={()=>setDialog(null)}/>}
+  </>;
 }
 export function ReplayScreen() {
   useKeepAwake();
@@ -1306,7 +1167,7 @@ function LiveReplay({initialPly}:{initialPly:number}) {
   });
   const [studyImport,setStudyImport]=useState<{file:{name:string;data:ReturnType<typeof parseRecordText>};folders:RecordFolder[]}|null>(null);
   function leave() {if(router.canGoBack()) router.back(); else router.replace('/game');}
-  async function importGame(previous:boolean,close:()=>void) {
+  async function importGame(previous:boolean,close:(afterDismiss?:()=>void)=>void) {
     if (busy) return;
     setBusy(true);
     setMessage('');
@@ -1320,8 +1181,7 @@ function LiveReplay({initialPly}:{initialPly:number}) {
       if(data.variations?.length) {
         const folders=await listFolders();
         const name=data.pgnHeaders?.Title || data.pgnHeaders?.Event || (previous?'旧存档':'导入棋谱');
-        close();
-        setStudyImport({file:{name,data},folders});
+        close(()=>setStudyImport({file:{name,data},folders}));
         return;
       }
       game.importRecord(text);
@@ -1545,37 +1405,18 @@ function createStyles(p:AppAppearance) {
     recordRow:{minHeight:70,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:16,paddingVertical:12,backgroundColor:p.surface},
     recordSummary:{flex:1,gap:5}, recordTitle:{fontSize:17,fontWeight:'600',color:p.text},
     recordDate:{fontSize:13,lineHeight:18,color:p.secondaryText},
-    reviewHeading:{flex:1,minWidth:0},
-    reviewTabs:{flexDirection:'row',backgroundColor:p.secondarySurface,padding:3,borderRadius:12,flexShrink:0},
-    reviewTab:{flex:1,minHeight:44,justifyContent:'center',alignItems:'center',borderRadius:9},
-    reviewBoard:{flexDirection:'row',alignItems:'stretch',gap:6},
-    advantageBar:{width:12,borderRadius:6,overflow:'hidden',borderWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
-    advantageUnknown:{backgroundColor:p.secondarySurface},
-    advantageBlack:{backgroundColor:p.dark?'#424551':'#454550'},advantageRed:{backgroundColor:p.dark?'#DD806F':'#B75343'},
-    analysisScroll:{flex:1,minHeight:0},analysisContent:{gap:8,paddingBottom:8},
-    analysisLine:{flexDirection:'row',alignItems:'center',gap:8},
-    reviewPanel:{flex:1,width:'100%',maxWidth:640,minHeight:0,alignSelf:'center',paddingHorizontal:12,paddingBottom:8,gap:6},
-    reviewSidebar:{maxWidth:300,alignSelf:'stretch'},
-    forkRow:{flexDirection:'row',alignItems:'stretch',gap:4,flexShrink:0},
-    forkLabel:{minWidth:44,minHeight:46,alignItems:'center',justifyContent:'center'},
-    forkScroll:{flex:1,minWidth:0},
-    forkOptions:{flexGrow:1,gap:3},
-    forkChoice:{flexGrow:1,minWidth:59,minHeight:46,paddingHorizontal:2,alignItems:'center',justifyContent:'center',borderRadius:9,backgroundColor:p.surface},
-    forkCaption:{fontSize:12,lineHeight:16,color:p.secondaryText},
-    forkName:{fontSize:14,lineHeight:20,fontWeight:'600',color:p.text},
-    forkSelected:{backgroundColor:p.tint},
-    forkSelectedText:{color:p.accent,fontWeight:'700'},
-    forkSheetChoice:{minHeight:48,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:12,marginTop:4,borderRadius:9},
-    playbackRow:{flexDirection:'row',alignItems:'stretch',flexShrink:0,gap:4},
-    playbackTool:{flex:1,minWidth:0,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:p.surface},
-    playbackToolText:{color:p.accent,fontSize:15,fontWeight:'500'},
-    noteCard:{flex:1,minHeight:0,borderRadius:14,paddingHorizontal:12,paddingVertical:4,backgroundColor:p.surface,overflow:'hidden'},
-    noteScroll:{flex:1,minHeight:0},
-    noteTitle:{flex:1,minWidth:0},
-    notePlaceholder:{fontSize:15,lineHeight:23,color:p.secondaryText},
+    reviewSplit:{flexDirection:'row'},
+    boardStage:{flex:1,minWidth:0,minHeight:0,alignItems:'center'},
+    underBoard:{flex:1,minHeight:0,width:'100%'},
+    reviewRail:{minHeight:0,borderLeftWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
+    railBody:{flex:1},railContent:{flexGrow:1,justifyContent:'center'},
+    reviewHeader:{minHeight:44,paddingRight:12,flexDirection:'row',alignItems:'center',gap:6},
+    reviewTitle:{flex:1,minWidth:0,fontSize:18,fontWeight:'600',color:p.text},
+    reviewSummary:{width:'100%',maxWidth:640,alignSelf:'center',paddingHorizontal:8},
+    reviewFooter:{flexDirection:'row',alignItems:'center',borderTopWidth:StyleSheet.hairlineWidth,borderColor:p.separator,backgroundColor:p.surface},
+    notePreview:{minHeight:44,padding:6,justifyContent:'center'},
     noteHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
     moveChoice:{flexDirection:'row',alignItems:'center',gap:16,paddingHorizontal:20,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
-    variationChoice:{minHeight:48,flexDirection:'column',alignItems:'flex-start',justifyContent:'center',gap:2,paddingVertical:6},
     noteText:{fontSize:16,lineHeight:23,color:p.text,paddingBottom:8},
     noteInput:{minHeight:100,maxHeight:170,fontSize:16,lineHeight:23,textAlignVertical:'top',padding:12,borderRadius:12,color:p.text,backgroundColor:p.secondarySurface},
     pressed:{opacity:0.72},disabled:{opacity:0.44},backdrop:{flex:1,backgroundColor:p.backdrop,justifyContent:'flex-end',alignItems:'center'},

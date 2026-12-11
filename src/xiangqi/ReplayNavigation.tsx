@@ -49,19 +49,14 @@ interface Props {
   cursor: number;
   length: number;
   onSelect: (ply: number) => void;
-  onStepForward?: () => void;
-  onPreviousVariation?: () => void;
-  onNextVariation?: () => void;
 }
 
-export function ReplayNavigation({ cursor, length, onSelect, onStepForward, onPreviousVariation, onNextVariation }: Props) {
+export function ReplayNavigation({ cursor, length, onSelect }: Props) {
   const colors = useAppearance();
   const actions: [string, (() => void) | undefined][] = [
     ['开局', cursor > 0 ? () => onSelect(0) : undefined],
-    ['上变', onPreviousVariation],
     ['上一步', cursor > 0 ? () => onSelect(cursor - 1) : undefined],
-    ['下一步', onStepForward ?? (cursor < length ? () => onSelect(cursor + 1) : undefined)],
-    ['下变', onNextVariation],
+    ['下一步', cursor < length ? () => onSelect(cursor + 1) : undefined],
     ['终局', cursor < length ? () => onSelect(length) : undefined],
   ];
 

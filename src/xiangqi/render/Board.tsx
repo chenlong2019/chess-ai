@@ -46,7 +46,7 @@ function PredictionArrow({from,to,cell,name,color}:{from:{x:number;y:number};to:
 }
 
 /** 棋盘对外唯一入口：负责尺寸计算与三层组合（Canvas / 文字 / 输入） */
-export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, prediction, variationArrows, onSelectVariation, darkAppearance=false, flipped=false, showTargets=true, exactHit = false, maxWidth = 560 }: Props) {
+export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, prediction, variationArrows, onSelectVariation, darkAppearance=false, flipped=false, showTargets=true, exactHit = false, maxWidth }: Props) {
   const state=useMemo(()=>flipped ? {...original,
     pieces:original.pieces.map(p=>({...p,at:rotate(p.at)})),
     selected:original.selected && rotate(original.selected),
@@ -54,7 +54,7 @@ export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, pre
     lastMove:original.lastMove && {from:rotate(original.lastMove.from),to:rotate(original.lastMove.to)}
   } : original,[original,flipped]);
   const { width: screenWidth } = useWindowDimensions();
-  const availableWidth = Math.min(screenWidth - 32, maxWidth);
+  const availableWidth = Math.min(screenWidth, maxWidth ?? Math.min(560, screenWidth - 32));
   const metrics = useMemo(() => createBoardMetrics(availableWidth), [availableWidth]);
   const interactive=!!onPressPoint;
   const variationLayout=useMemo(()=>variationArrows?.length ? layoutVariationArrows(metrics,variationArrows,

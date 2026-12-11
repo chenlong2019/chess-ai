@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { moveKey } from './engine/repetition';
 import { analyzeReviewPosition, type ReviewAnalysisMode, type ReviewAnalysisResult } from './reviewAnalysis';
@@ -37,25 +37,33 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
   const [cache, setCache] = useState(() => new Map<string, LineAnalysis>());
   const {points, errors} = cache.get(key) ?? empty;
   const result = points[ply];
+  const selection = useMemo(() => ({key, ply, page}), [key, ply, page]);
+  const [manual, setManual] = useState<{selection: typeof selection; pending: boolean}>();
+  const currentOnly = manual?.selection === selection ? manual : undefined;
+  const request = currentOnly?.pending ? currentOnly : undefined;
+  const running = useRef<AbortController | null>(null);
   let target = -1;
   if (active && page !== 'record' && ply >= 0 && ply < count) {
-    if (!result) target = ply;
+    // An explicit refresh pauses the automatic scan until the user navigates.
+    if (currentOnly) target = request ? ply : -1;
+    else if (!result) target = ply;
     else if (page === 'trend') target = points.findIndex(point => !point);
   }
-  const error = errors[target];
+  const error = request ? undefined : errors[currentOnly ? ply : target];
 
   // Only the next required position drives this effect. Switching between the
   // two panels can keep a search for the selected ply running.
   useEffect(() => {
     if (!review || target < 0 || error) return;
     const controller = new AbortController();
+    running.current = controller;
     analyzeReviewPosition(review, target, mode, controller.signal).then(point => {
       if (controller.signal.aborted) return;
       setCache(previous => {
         const entry = previous.get(key) ?? empty;
         const points = entry.points.slice();
         points[target] = point;
-        return new Map(previous).set(key, {...entry, points});
+        return new Map(previous).set(key, {points, errors:{...entry.errors, [target]:undefined}});
       });
     }, cause => {
       if (controller.signal.aborted) return;
@@ -64,9 +72,19 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
         const entry = previous.get(key) ?? empty;
         return new Map(previous).set(key, {...entry, errors:{...entry.errors, [target]:message}});
       });
+    }).finally(() => {
+      if (request && !controller.signal.aborted) {
+        setManual(previous => previous === request ? {...request, pending:false} : previous);
+      }
     });
-    return () => controller.abort();
-  }, [review, target, mode, key, empty, error]);
+    return () => { controller.abort(); running.current = null; };
+  }, [review, target, mode, key, empty, error, request]);
+
+  function reanalyze() {
+    if (!active || !review || page === 'record' || ply < 0 || ply >= count || request) return;
+    running.current?.abort();
+    setManual({selection, pending:true});
+  }
 
   function retry() {
     if (!error) return;
@@ -77,5 +95,7 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
     });
   }
 
-  return {points, result, error, retry, busy:active && page === 'analysis' && !result && !error};
+  return {points, result, error, reanalyze, refreshing:!!request,
+    retry:target >= 0 && target !== ply ? retry : undefined,
+    busy:active && page === 'analysis' && !result && !error};
 }

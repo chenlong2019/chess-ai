@@ -33,7 +33,7 @@ export function Board(props: ComponentProps<typeof GameBoard>) {
   }, [Renderer]);
 
   if (Renderer) return <Renderer {...props}/>;
-  const metrics = createBoardMetrics(Math.min(width - 32, props.maxWidth ?? 560));
+  const metrics = createBoardMetrics(Math.min(width, props.maxWidth ?? Math.min(560, width - 32)));
   return <View style={{ width: metrics.width, height: metrics.height, backgroundColor: colors.surface,
     justifyContent: 'center', alignItems: 'center', gap: 12 }}>
     {failed ? <>

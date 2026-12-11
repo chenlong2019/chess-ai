@@ -11,6 +11,7 @@ const paths = {
   cpu: 'M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2 4h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
   history: 'M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v5l3 2',
   play: 'M7 4.5 20 12 7 19.5z',
+  pause: 'M8 5v14M16 5v14',
   chevron: 'm9 5 7 7-7 7',
   back: 'm15 5-7 7 7 7',
   menu: 'M4 6h16M4 12h16M4 18h16',
