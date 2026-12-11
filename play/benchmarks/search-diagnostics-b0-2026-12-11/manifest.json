@@ -1,0 +1,12 @@
+{
+  "binarySha256": "23d4c9ba37bed6c7716de2bb8cfde1df6a0d6062458c3784e0df090cfde97b1f",
+  "baselineSha256": "da3b1d809cb1a72061418183b00e99f7254e227d102a20e23b09755f31c19242",
+  "suiteSha256": "d790127816e8aba989d5d2d52effedf48b62fec4fe6d295e6e674a618b08361f",
+  "experimentId": "b0-ccd062481b1143abb9703c251a82ba74",
+  "commit": "6c5386bf9f36ce1de4a1a620ce80241eb041828d",
+  "affinity": 20,
+  "machine": "win-amd64",
+  "processor": "13th Gen Intel(R) Core(TM) i9-13900HX",
+  "logicalProcessors": 32,
+  "os": "Windows-10-10.0.26300-SP0"
+}

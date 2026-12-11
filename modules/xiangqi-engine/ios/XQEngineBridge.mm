@@ -56,7 +56,11 @@ using Clock = std::chrono::steady_clock;
             _active = cancel;
         }
         const auto start = Clock::now();
-        auto elapsed = [&] { return int(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-start).count()); };
+        auto elapsedSince = [](Clock::time_point since) {
+            return int(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-since).count());
+        };
+        const bool gameplaySearch = [input[@"gameplaySearch"] boolValue];
+        int graphMs=0;
         Position p=Position::parse([input[@"board"] UTF8String], [input[@"black"] boolValue]);
         Options o;
         o.setGameplayPreset(true);
@@ -95,12 +99,14 @@ using Clock = std::chrono::steady_clock;
             o.quietPlies=count;
         }
         if (!o.fixedDepth && suffix && std::count_if(p.cells.begin(),p.cells.end(),[](int k){return k!=0;})<=5) {
+            const auto graphStart=Clock::now();
             if (!_solver) _solver=std::make_unique<EndgameSolver>(true);
             auto graph=_solver->solve(p,o.reversibleHistory,o.banned,std::max(1,budget*7/10),cancel.get());
+            graphMs=elapsedSince(graphStart);
             if (graph && !cancel->load()) {
                 int score=((graph->score>0)-(graph->score<0))*(998999-std::min(graph->distance,95));
                 return @{@"move":@(graph->move.code().c_str()),@"score":@(score),@"depth":@0,@"threads":@1,
-                    @"elapsedMs":@(elapsed()),@"graph":@{@"distance":graph->score ? @(graph->distance) : NSNull.null,
+                    @"elapsedMs":@(gameplaySearch ? graphMs : elapsedSince(start)),@"graph":@{@"distance":graph->score ? @(graph->distance) : NSNull.null,
                     @"positions":@(graph->positions),@"cached":@(graph->cached)}};
             }
         }
@@ -110,11 +116,13 @@ using Clock = std::chrono::steady_clock;
         if (!_nnueModel) _nnueModel = NnueModel::load(_nnuePath.fileSystemRepresentation);
         o.nnue = _nnueModel;
 #endif
-        if (!o.fixedDepth) o.milliseconds=std::max(1,budget-elapsed());
+        if (!o.fixedDepth) o.milliseconds=std::max(1,budget-(gameplaySearch ? graphMs : elapsedSince(start)));
+        const auto searchStart=Clock::now();
         auto result=search(p,o);
+        const int elapsedMs=gameplaySearch ? graphMs+elapsedSince(searchStart) : elapsedSince(start);
         if(cancel->load()) return @{@"error":@"cancelled"};
         NSMutableDictionary *response=[@{@"move":@(result.best.code().c_str()),@"score":@(result.score),@"depth":@(result.depth),
-            @"threads":@(result.workers),@"elapsedMs":@(elapsed()),@"nodes":@(result.nodes)} mutableCopy];
+            @"threads":@(result.workers),@"elapsedMs":@(elapsedMs),@"nodes":@(result.nodes)} mutableCopy];
         if (o.fixedDepth) {
             response[@"hintDepth"]=hintDepth;
             response[@"proven"]=@(result.proven);

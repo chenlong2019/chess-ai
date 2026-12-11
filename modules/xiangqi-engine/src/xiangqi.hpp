@@ -91,6 +91,7 @@ struct StepRecord { Position before; Move move; };
 enum class Repetition { none, draw, redResponsible, blackResponsible };
 Repetition adjudicateRepetition(const Position& p,const std::vector<StepRecord>& line);
 class NnueModel;
+struct SearchDiagnostics;
 struct Options {
     int depth=32, milliseconds=5000, threads=1;
     std::vector<Move> banned;
@@ -109,6 +110,9 @@ struct Options {
     bool singularExtension=false; // Extend a TT move after checking its alternatives.
     bool rootHeuristics=false; // Apply root move penalties and avoidable repetition filters.
     bool fixedDepth=false; // Use depth and cancellation as the limits, ignoring milliseconds.
+    SearchDiagnostics* diagnostics=nullptr;
+    std::uint64_t nodeLimit=0; // Exact visit budget for single-worker comparisons, including verification.
+    bool pvs=true, lmr=true, tt=true, nmp=true;
 
     void setGameplayPreset(bool enabled) {
         rootVerification=enabled;

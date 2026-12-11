@@ -1,0 +1,1926 @@
+{
+  "summary": {
+    "roundMs": [
+      {
+        "control": 1903,
+        "candidate": 1906
+      },
+      {
+        "control": 1635,
+        "candidate": 1630
+      },
+      {
+        "control": 1650,
+        "candidate": 1649
+      },
+      {
+        "control": 1645,
+        "candidate": 1649
+      },
+      {
+        "control": 1764,
+        "candidate": 1791
+      },
+      {
+        "control": 1708,
+        "candidate": 1738
+      },
+      {
+        "control": 1799,
+        "candidate": 1729
+      },
+      {
+        "control": 1773,
+        "candidate": 1762
+      }
+    ],
+    "pairedTimePctMedian": 0.04851988088982462,
+    "totalNodes": {
+      "control": 2937550,
+      "candidate": 2937647
+    },
+    "moveChanges": 0
+  },
+  "roots": [
+    {
+      "id": "18c408ebada339aa5e6e215dac88ac7763ac6b187fb1d15abaead4335bd358cc-p13",
+      "runs": {
+        "control": {
+          "bestMove": "1022",
+          "score": -61,
+          "nodes": 53319,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            36,
+            34,
+            34,
+            34,
+            33,
+            38,
+            33,
+            36
+          ]
+        },
+        "candidate": {
+          "bestMove": "1022",
+          "score": -61,
+          "nodes": 53319,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            35,
+            35,
+            32,
+            34,
+            32,
+            38,
+            33,
+            40
+          ]
+        }
+      }
+    },
+    {
+      "id": "2ffbc65915b55f08857c62b8fd83f25b21ceeacf5fc862342376fdc2645d5cea-p8",
+      "runs": {
+        "candidate": {
+          "bestMove": "1927",
+          "score": 71,
+          "nodes": 65615,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            40,
+            36,
+            35,
+            36,
+            36,
+            37,
+            37,
+            37
+          ]
+        },
+        "control": {
+          "bestMove": "1927",
+          "score": 71,
+          "nodes": 65615,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            39,
+            39,
+            35,
+            36,
+            35,
+            38,
+            36,
+            39
+          ]
+        }
+      }
+    },
+    {
+      "id": "6c2bcfed4811a9dae25cca6b4c451f575f393b562d8835c67bacd833005364fc-p7",
+      "runs": {
+        "control": {
+          "bestMove": "8131",
+          "score": -104,
+          "nodes": 61945,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            45,
+            41,
+            39,
+            40,
+            40,
+            44,
+            41,
+            43
+          ]
+        },
+        "candidate": {
+          "bestMove": "8131",
+          "score": -104,
+          "nodes": 61945,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            45,
+            40,
+            40,
+            40,
+            40,
+            43,
+            42,
+            48
+          ]
+        }
+      }
+    },
+    {
+      "id": "7928a76b83864406c0ddf4cfe831c7e95f79d4271c5b04987aa5095ed994b515-p14",
+      "runs": {
+        "candidate": {
+          "bestMove": "0858",
+          "score": 48,
+          "nodes": 128358,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            79,
+            71,
+            71,
+            72,
+            72,
+            79,
+            73,
+            77
+          ]
+        },
+        "control": {
+          "bestMove": "0858",
+          "score": 48,
+          "nodes": 128358,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            82,
+            71,
+            71,
+            71,
+            72,
+            80,
+            75,
+            76
+          ]
+        }
+      }
+    },
+    {
+      "id": "85d7cef4e6963037c5dcf042995ad81a28ecd3906eab6cf0ad902fda731574dc-p13",
+      "runs": {
+        "control": {
+          "bestMove": "1666",
+          "score": 14,
+          "nodes": 21978,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            16,
+            14,
+            14,
+            14,
+            14,
+            15,
+            14,
+            14
+          ]
+        },
+        "candidate": {
+          "bestMove": "1666",
+          "score": 14,
+          "nodes": 21978,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            16,
+            14,
+            14,
+            14,
+            14,
+            15,
+            14,
+            14
+          ]
+        }
+      }
+    },
+    {
+      "id": "9496bd7f564f00f30180f3077b316ed89e0f1688cb3b9e823b84f873791d733d-p8",
+      "runs": {
+        "candidate": {
+          "bestMove": "1927",
+          "score": -11,
+          "nodes": 26625,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            18,
+            16,
+            16,
+            16,
+            16,
+            18,
+            16,
+            16
+          ]
+        },
+        "control": {
+          "bestMove": "1927",
+          "score": -11,
+          "nodes": 26625,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            18,
+            16,
+            17,
+            15,
+            16,
+            18,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "id": "9ab61ae0fc2424a92ccd0fbeb591da4c2493ef3a5540b749447f13a788376e89-p11",
+      "runs": {
+        "control": {
+          "bestMove": "6465",
+          "score": 32,
+          "nodes": 65117,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            39,
+            35,
+            35,
+            35,
+            35,
+            39,
+            36,
+            38
+          ]
+        },
+        "candidate": {
+          "bestMove": "6465",
+          "score": 32,
+          "nodes": 65117,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            39,
+            35,
+            35,
+            35,
+            35,
+            40,
+            36,
+            36
+          ]
+        }
+      }
+    },
+    {
+      "id": "a6323bd730991237bf8f395dc0a6a2f135540f443368ee3941b1818414b8c238-p10",
+      "runs": {
+        "candidate": {
+          "bestMove": "7773",
+          "score": 60,
+          "nodes": 107711,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            74,
+            65,
+            65,
+            65,
+            63,
+            73,
+            83,
+            66
+          ]
+        },
+        "control": {
+          "bestMove": "7773",
+          "score": 60,
+          "nodes": 107711,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            73,
+            64,
+            64,
+            64,
+            64,
+            70,
+            148,
+            66
+          ]
+        }
+      }
+    },
+    {
+      "id": "e29d1c4e7fef3920c101225c6ac17257cd886350f95fbe761872be222d6d2768-p11",
+      "runs": {
+        "control": {
+          "bestMove": "1022",
+          "score": -26,
+          "nodes": 60450,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            44,
+            38,
+            39,
+            38,
+            39,
+            39,
+            38,
+            38
+          ]
+        },
+        "candidate": {
+          "bestMove": "1022",
+          "score": -26,
+          "nodes": 60450,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            43,
+            38,
+            38,
+            38,
+            39,
+            39,
+            38,
+            39
+          ]
+        }
+      }
+    },
+    {
+      "id": "f79ae9d381217aa2d869b102191a9f8508ecac2db61a995f0a4735dc994836dc-p12",
+      "runs": {
+        "candidate": {
+          "bestMove": "3948",
+          "score": -3,
+          "nodes": 106374,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            68,
+            60,
+            60,
+            61,
+            61,
+            68,
+            61,
+            64
+          ]
+        },
+        "control": {
+          "bestMove": "3948",
+          "score": -3,
+          "nodes": 106374,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            71,
+            61,
+            60,
+            63,
+            62,
+            65,
+            61,
+            62
+          ]
+        }
+      }
+    },
+    {
+      "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+      "runs": {
+        "control": {
+          "bestMove": "4445",
+          "score": 203,
+          "nodes": 72648,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            44,
+            37,
+            38,
+            38,
+            39,
+            41,
+            48,
+            39
+          ]
+        },
+        "candidate": {
+          "bestMove": "4445",
+          "score": 203,
+          "nodes": 72648,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            44,
+            37,
+            37,
+            38,
+            39,
+            44,
+            38,
+            39
+          ]
+        }
+      }
+    },
+    {
+      "id": "0f069009df72e48586949760247744c2b7fda5a4961e656924f7afc0facfee19-p74",
+      "runs": {
+        "candidate": {
+          "bestMove": "4742",
+          "score": 657,
+          "nodes": 16255,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            9,
+            7,
+            7,
+            7,
+            8,
+            9,
+            8,
+            8
+          ]
+        },
+        "control": {
+          "bestMove": "4742",
+          "score": 657,
+          "nodes": 16255,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            9,
+            8,
+            7,
+            8,
+            8,
+            8,
+            8,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "id": "2244a4a350bbeeea372ba8b6e02eb761c009b588405fb4d047ddf9a717f12338-p20",
+      "runs": {
+        "control": {
+          "bestMove": "2625",
+          "score": 32,
+          "nodes": 90667,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            60,
+            51,
+            52,
+            51,
+            52,
+            54,
+            53,
+            53
+          ]
+        },
+        "candidate": {
+          "bestMove": "2625",
+          "score": 32,
+          "nodes": 90667,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            63,
+            51,
+            50,
+            51,
+            51,
+            59,
+            52,
+            53
+          ]
+        }
+      }
+    },
+    {
+      "id": "26cbf730f68f82d0582dab3e1fcba666b420fd1fda1d620f1c16f8f4d1a6e8c2-p29",
+      "runs": {
+        "candidate": {
+          "bestMove": "2425",
+          "score": 65,
+          "nodes": 33961,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            23,
+            20,
+            19,
+            19,
+            20,
+            20,
+            19,
+            19
+          ]
+        },
+        "control": {
+          "bestMove": "2425",
+          "score": 65,
+          "nodes": 33961,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            23,
+            19,
+            19,
+            19,
+            19,
+            20,
+            19,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "id": "3e12f56b5f96c8fce36781977646fae10f13f07c38109773b0428dcd4af14c6c-p60",
+      "runs": {
+        "control": {
+          "bestMove": "7675",
+          "score": 58,
+          "nodes": 78860,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            48,
+            38,
+            38,
+            39,
+            39,
+            40,
+            39,
+            43
+          ]
+        },
+        "candidate": {
+          "bestMove": "7675",
+          "score": 58,
+          "nodes": 78860,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            45,
+            38,
+            37,
+            39,
+            39,
+            40,
+            42,
+            40
+          ]
+        }
+      }
+    },
+    {
+      "id": "58deed27921bf9c008c48efa15e284fd7c8b365cf872651b4b04c95ad0a8ad02-p23",
+      "runs": {
+        "candidate": {
+          "bestMove": "3237",
+          "score": -25,
+          "nodes": 162441,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            109,
+            94,
+            91,
+            95,
+            95,
+            100,
+            98,
+            98
+          ]
+        },
+        "control": {
+          "bestMove": "3237",
+          "score": -25,
+          "nodes": 162441,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            113,
+            94,
+            92,
+            95,
+            94,
+            96,
+            98,
+            99
+          ]
+        }
+      }
+    },
+    {
+      "id": "8a2885c15fac0e6b501faf2db404835b8401ec97011d647629f70804db3ff4fc-p21",
+      "runs": {
+        "control": {
+          "bestMove": "1222",
+          "score": -130,
+          "nodes": 57618,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            36,
+            31,
+            31,
+            30,
+            32,
+            32,
+            35,
+            41
+          ]
+        },
+        "candidate": {
+          "bestMove": "1222",
+          "score": -130,
+          "nodes": 57618,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            36,
+            31,
+            31,
+            31,
+            33,
+            33,
+            36,
+            32
+          ]
+        }
+      }
+    },
+    {
+      "id": "8ea9228e52ab3dca407554daf78b62190f47dfffefa9acba4295e65778a83bd4-p44",
+      "runs": {
+        "candidate": {
+          "bestMove": "6669",
+          "score": 151,
+          "nodes": 58633,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            37,
+            30,
+            29,
+            30,
+            33,
+            30,
+            33,
+            30
+          ]
+        },
+        "control": {
+          "bestMove": "6669",
+          "score": 151,
+          "nodes": 58633,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            36,
+            30,
+            29,
+            30,
+            32,
+            31,
+            31,
+            30
+          ]
+        }
+      }
+    },
+    {
+      "id": "94fe16a70c08dda767e22484f5bfcf15ca23987bf2f2da63b161594811b8057f-p49",
+      "runs": {
+        "control": {
+          "bestMove": "6265",
+          "score": 380,
+          "nodes": 35577,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            25,
+            20,
+            20,
+            20,
+            22,
+            20,
+            21,
+            21
+          ]
+        },
+        "candidate": {
+          "bestMove": "6265",
+          "score": 380,
+          "nodes": 35577,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            23,
+            20,
+            20,
+            20,
+            21,
+            20,
+            20,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "id": "ae6f2f9cabf55cc6d1dc6903eab447a852d6ebc695f889c442506cd900602972-p90",
+      "runs": {
+        "candidate": {
+          "bestMove": "4355",
+          "score": -20,
+          "nodes": 23273,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            23,
+            16,
+            15,
+            16,
+            18,
+            16,
+            16,
+            17
+          ]
+        },
+        "control": {
+          "bestMove": "4355",
+          "score": -20,
+          "nodes": 23273,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            19,
+            16,
+            15,
+            16,
+            18,
+            15,
+            16,
+            21
+          ]
+        }
+      }
+    },
+    {
+      "id": "c30b22cdb499e459b05887e66b1d38972c2b5b716455d681774b0c680a68615d-p47",
+      "runs": {
+        "control": {
+          "bestMove": "1656",
+          "score": 402,
+          "nodes": 61200,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            40,
+            34,
+            34,
+            34,
+            38,
+            35,
+            36,
+            37
+          ]
+        },
+        "candidate": {
+          "bestMove": "1656",
+          "score": 402,
+          "nodes": 61200,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            40,
+            34,
+            33,
+            35,
+            37,
+            38,
+            41,
+            40
+          ]
+        }
+      }
+    },
+    {
+      "id": "e4df8fb60f47c41dee557cbbd9e95e612595a1e42c6dcc1445aea0e01081eac8-p16",
+      "runs": {
+        "candidate": {
+          "bestMove": "6353",
+          "score": -115,
+          "nodes": 44884,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            32,
+            26,
+            25,
+            26,
+            28,
+            26,
+            26,
+            26
+          ]
+        },
+        "control": {
+          "bestMove": "6353",
+          "score": -115,
+          "nodes": 44884,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            30,
+            25,
+            25,
+            25,
+            28,
+            26,
+            26,
+            27
+          ]
+        }
+      }
+    },
+    {
+      "id": "0af3d82b636b07c386e328183fcfe5604aec9fedb245ac29c53f8a76326f535c-p38",
+      "runs": {
+        "control": {
+          "bestMove": "1555",
+          "score": -7,
+          "nodes": 31323,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            25,
+            18,
+            18,
+            19,
+            21,
+            19,
+            19,
+            20
+          ]
+        },
+        "candidate": {
+          "bestMove": "1555",
+          "score": -7,
+          "nodes": 31323,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            23,
+            19,
+            19,
+            19,
+            21,
+            19,
+            19,
+            19
+          ]
+        }
+      }
+    },
+    {
+      "id": "1f33acaccc930140e5014c491a1a5bb994a0a0cde51267339c60f9c05663e6d1-p47",
+      "runs": {
+        "candidate": {
+          "bestMove": "1415",
+          "score": 761,
+          "nodes": 456708,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            289,
+            233,
+            232,
+            239,
+            264,
+            236,
+            248,
+            252
+          ]
+        },
+        "control": {
+          "bestMove": "1415",
+          "score": 761,
+          "nodes": 456708,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            281,
+            234,
+            233,
+            237,
+            259,
+            248,
+            247,
+            254
+          ]
+        }
+      }
+    },
+    {
+      "id": "4b763f9f774431de96d7feb736ab179d35b7fa678d0a62debc7f52d463c3ee13-p82",
+      "runs": {
+        "control": {
+          "bestMove": "4465",
+          "score": -296,
+          "nodes": 51598,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            36,
+            26,
+            28,
+            27,
+            29,
+            27,
+            27,
+            27
+          ]
+        },
+        "candidate": {
+          "bestMove": "4465",
+          "score": -296,
+          "nodes": 51695,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            34,
+            26,
+            27,
+            27,
+            29,
+            27,
+            28,
+            27
+          ]
+        }
+      }
+    },
+    {
+      "id": "8b48a5ced9e99f52f36905ee113a5742a280fd7464c1b0c062d367cba4259752-p45",
+      "runs": {
+        "candidate": {
+          "bestMove": "3834",
+          "score": -47,
+          "nodes": 103434,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            63,
+            50,
+            49,
+            50,
+            53,
+            52,
+            53,
+            51
+          ]
+        },
+        "control": {
+          "bestMove": "3834",
+          "score": -47,
+          "nodes": 103434,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            64,
+            49,
+            49,
+            50,
+            52,
+            50,
+            52,
+            53
+          ]
+        }
+      }
+    },
+    {
+      "id": "9efd1cb6d5244eee90fcaac5949b79cd5b95aeb4e241449d99d89477665a5e2e-p21",
+      "runs": {
+        "control": {
+          "bestMove": "4122",
+          "score": -25,
+          "nodes": 79054,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            56,
+            45,
+            45,
+            45,
+            49,
+            47,
+            47,
+            46
+          ]
+        },
+        "candidate": {
+          "bestMove": "4122",
+          "score": -25,
+          "nodes": 79054,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            54,
+            44,
+            45,
+            45,
+            50,
+            65,
+            46,
+            48
+          ]
+        }
+      }
+    },
+    {
+      "id": "a1966195578d7921a939bdf19a0fc126a303f0b06ad773c1e93c036bc89d454f-p12",
+      "runs": {
+        "candidate": {
+          "bestMove": "5948",
+          "score": 79,
+          "nodes": 80056,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            50,
+            42,
+            41,
+            42,
+            48,
+            43,
+            46,
+            44
+          ]
+        },
+        "control": {
+          "bestMove": "5948",
+          "score": 79,
+          "nodes": 80056,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            45,
+            43,
+            41,
+            42,
+            48,
+            43,
+            48,
+            45
+          ]
+        }
+      }
+    },
+    {
+      "id": "f08a07e30411956eac42f50f3ec1de5690192c0ed869462a6193a923d21a1877-p35",
+      "runs": {
+        "control": {
+          "bestMove": "3474",
+          "score": -179,
+          "nodes": 51027,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            31,
+            31,
+            29,
+            30,
+            34,
+            30,
+            36,
+            31
+          ]
+        },
+        "candidate": {
+          "bestMove": "3474",
+          "score": -179,
+          "nodes": 51027,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            32,
+            29,
+            29,
+            30,
+            33,
+            30,
+            30,
+            30
+          ]
+        }
+      }
+    },
+    {
+      "id": "f26c89c8d0dd2d9cd34376ccf035faef91976d1f7bb222a64df5d3246ac2862d-p40",
+      "runs": {
+        "candidate": {
+          "bestMove": "1712",
+          "score": 149,
+          "nodes": 54208,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            27,
+            26,
+            26,
+            26,
+            30,
+            28,
+            27,
+            27
+          ]
+        },
+        "control": {
+          "bestMove": "1712",
+          "score": 149,
+          "nodes": 54208,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            28,
+            26,
+            26,
+            26,
+            29,
+            26,
+            26,
+            26
+          ]
+        }
+      }
+    },
+    {
+      "id": "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44",
+      "runs": {
+        "control": {
+          "bestMove": "6242",
+          "score": 79,
+          "nodes": 118595,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            67,
+            63,
+            62,
+            63,
+            70,
+            64,
+            68,
+            73
+          ]
+        },
+        "candidate": {
+          "bestMove": "6242",
+          "score": 79,
+          "nodes": 118595,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            69,
+            63,
+            64,
+            64,
+            89,
+            65,
+            70,
+            70
+          ]
+        }
+      }
+    },
+    {
+      "id": "0af40216c98b104b399c2eb73c67f273d73e84d18c67576af5ea474262e32e5b-p9",
+      "runs": {
+        "candidate": {
+          "bestMove": "1014",
+          "score": 13,
+          "nodes": 133194,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            81,
+            72,
+            73,
+            73,
+            84,
+            71,
+            77,
+            84
+          ]
+        },
+        "control": {
+          "bestMove": "1014",
+          "score": 13,
+          "nodes": 133194,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            80,
+            71,
+            77,
+            72,
+            86,
+            71,
+            77,
+            81
+          ]
+        }
+      }
+    },
+    {
+      "id": "f1cc23a677b9f8cca6127e5dc3bbd7693bbc6859e21b22f8f8ec68654d28164f-p7",
+      "runs": {
+        "control": {
+          "bestMove": "1022",
+          "score": 27,
+          "nodes": 41253,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            26,
+            23,
+            24,
+            24,
+            28,
+            25,
+            24,
+            27
+          ]
+        },
+        "candidate": {
+          "bestMove": "1022",
+          "score": 27,
+          "nodes": 41253,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            25,
+            23,
+            29,
+            24,
+            27,
+            23,
+            24,
+            26
+          ]
+        }
+      }
+    },
+    {
+      "id": "fa8307e1b33020679b5a317bf2ec9623394a2db2bbcd651748cab45a8f0a55cb-p14",
+      "runs": {
+        "candidate": {
+          "bestMove": "4757",
+          "score": 15,
+          "nodes": 86230,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            55,
+            50,
+            61,
+            52,
+            58,
+            51,
+            54,
+            59
+          ]
+        },
+        "control": {
+          "bestMove": "4757",
+          "score": 15,
+          "nodes": 86230,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            58,
+            51,
+            57,
+            51,
+            58,
+            51,
+            53,
+            59
+          ]
+        }
+      }
+    },
+    {
+      "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+      "runs": {
+        "control": {
+          "bestMove": "4839",
+          "score": -555,
+          "nodes": 2081,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            5,
+            4,
+            5,
+            5,
+            5,
+            4,
+            5,
+            5
+          ]
+        },
+        "candidate": {
+          "bestMove": "4839",
+          "score": -555,
+          "nodes": 2081,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            5,
+            4,
+            5,
+            5,
+            5,
+            4,
+            5,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "2a13f6dfc6c494d674300c2e3fb7ed5675ac2915316cb46aeb1378def6e287b0-p75",
+      "runs": {
+        "candidate": {
+          "bestMove": "6626",
+          "score": -95,
+          "nodes": 28741,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            17,
+            14,
+            15,
+            15,
+            17,
+            15,
+            15,
+            17
+          ]
+        },
+        "control": {
+          "bestMove": "6626",
+          "score": -95,
+          "nodes": 28741,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            17,
+            15,
+            16,
+            15,
+            18,
+            15,
+            16,
+            18
+          ]
+        }
+      }
+    },
+    {
+      "id": "756f9aa4e752a071989303d0ea755076abd4779ea7642883ac6b11eb8d42ee56-p57",
+      "runs": {
+        "control": {
+          "bestMove": "8667",
+          "score": -53,
+          "nodes": 14960,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            10,
+            9,
+            10,
+            9,
+            11,
+            9,
+            10,
+            11
+          ]
+        },
+        "candidate": {
+          "bestMove": "8667",
+          "score": -53,
+          "nodes": 14960,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            11,
+            9,
+            10,
+            9,
+            11,
+            9,
+            9,
+            11
+          ]
+        }
+      }
+    },
+    {
+      "id": "a64ae2487fabfc1724be285391b08eb2eae570c0577b8b9413b5140c7629694b-p70",
+      "runs": {
+        "candidate": {
+          "bestMove": "6959",
+          "score": -58,
+          "nodes": 5344,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            6,
+            5,
+            5,
+            5,
+            6,
+            5,
+            5,
+            6
+          ]
+        },
+        "control": {
+          "bestMove": "6959",
+          "score": -58,
+          "nodes": 5344,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            5,
+            5,
+            6,
+            5,
+            6,
+            5,
+            5,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "cda2a373d31f092d798b54590e85e3334ecc1e44cf1dec48676b3b131b8f0d23-p125",
+      "runs": {
+        "control": {
+          "bestMove": "4634",
+          "score": -36,
+          "nodes": 48172,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            29,
+            25,
+            27,
+            26,
+            30,
+            26,
+            27,
+            30
+          ]
+        },
+        "candidate": {
+          "bestMove": "4634",
+          "score": -36,
+          "nodes": 48172,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            29,
+            26,
+            28,
+            25,
+            32,
+            26,
+            26,
+            30
+          ]
+        }
+      }
+    },
+    {
+      "id": "e7941b8aa3b99522620c0f460757af46a2ce32d9ab789207baad2290f57ce26b-p108",
+      "runs": {
+        "candidate": {
+          "bestMove": "4658",
+          "score": -362,
+          "nodes": 34823,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            23,
+            19,
+            21,
+            19,
+            23,
+            20,
+            19,
+            24
+          ]
+        },
+        "control": {
+          "bestMove": "4658",
+          "score": -362,
+          "nodes": 34823,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            21,
+            19,
+            21,
+            20,
+            25,
+            20,
+            20,
+            25
+          ]
+        }
+      }
+    },
+    {
+      "id": "advanced-pawn-and-horse",
+      "runs": {
+        "control": {
+          "bestMove": "4353",
+          "score": 144,
+          "nodes": 6611,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            8,
+            7,
+            8,
+            8,
+            9,
+            7,
+            7,
+            9
+          ]
+        },
+        "candidate": {
+          "bestMove": "4353",
+          "score": 144,
+          "nodes": 6611,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            9,
+            7,
+            8,
+            7,
+            10,
+            7,
+            7,
+            9
+          ]
+        }
+      }
+    },
+    {
+      "id": "cannon-and-pawn",
+      "runs": {
+        "candidate": {
+          "bestMove": "2416",
+          "score": -269,
+          "nodes": 9403,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            9,
+            7,
+            8,
+            7,
+            9,
+            7,
+            7,
+            8
+          ]
+        },
+        "control": {
+          "bestMove": "2416",
+          "score": -269,
+          "nodes": 9403,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            8,
+            7,
+            8,
+            7,
+            9,
+            7,
+            7,
+            8
+          ]
+        }
+      }
+    },
+    {
+      "id": "horse-and-bishop",
+      "runs": {
+        "control": {
+          "bestMove": "5556",
+          "score": 206,
+          "nodes": 6222,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            7,
+            6,
+            6,
+            6,
+            7,
+            6,
+            6,
+            7
+          ]
+        },
+        "candidate": {
+          "bestMove": "5556",
+          "score": 206,
+          "nodes": 6222,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            7,
+            6,
+            7,
+            6,
+            7,
+            6,
+            6,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "id": "rook-against-horse-pawns",
+      "runs": {
+        "candidate": {
+          "bestMove": "0616",
+          "score": -119,
+          "nodes": 13909,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            11,
+            10,
+            11,
+            10,
+            12,
+            10,
+            12,
+            12
+          ]
+        },
+        "control": {
+          "bestMove": "0616",
+          "score": -119,
+          "nodes": 13909,
+          "completedDepth": 6,
+          "proven": false,
+          "elapsedMs": [
+            11,
+            9,
+            11,
+            10,
+            12,
+            10,
+            10,
+            11
+          ]
+        }
+      }
+    },
+    {
+      "id": "double-rook-mate",
+      "runs": {
+        "control": {
+          "bestMove": "0151",
+          "score": 998998,
+          "nodes": 6,
+          "completedDepth": 1,
+          "proven": true,
+          "elapsedMs": [
+            4,
+            3,
+            4,
+            3,
+            4,
+            3,
+            3,
+            3
+          ]
+        },
+        "candidate": {
+          "bestMove": "0151",
+          "score": 998998,
+          "nodes": 6,
+          "completedDepth": 1,
+          "proven": true,
+          "elapsedMs": [
+            3,
+            3,
+            4,
+            3,
+            4,
+            3,
+            3,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "id": "horse-stalemate",
+      "runs": {
+        "candidate": {
+          "bestMove": "0120",
+          "score": 998998,
+          "nodes": 1,
+          "completedDepth": 1,
+          "proven": true,
+          "elapsedMs": [
+            3,
+            3,
+            3,
+            3,
+            4,
+            3,
+            3,
+            3
+          ]
+        },
+        "control": {
+          "bestMove": "0120",
+          "score": 998998,
+          "nodes": 1,
+          "completedDepth": 1,
+          "proven": true,
+          "elapsedMs": [
+            4,
+            3,
+            3,
+            3,
+            4,
+            3,
+            4,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "id": "only-evasion",
+      "runs": {
+        "control": {
+          "bestMove": "4959",
+          "score": -998997,
+          "nodes": 26,
+          "completedDepth": 2,
+          "proven": true,
+          "elapsedMs": [
+            4,
+            3,
+            3,
+            3,
+            4,
+            3,
+            3,
+            3
+          ]
+        },
+        "candidate": {
+          "bestMove": "4959",
+          "score": -998997,
+          "nodes": 26,
+          "completedDepth": 2,
+          "proven": true,
+          "elapsedMs": [
+            4,
+            3,
+            3,
+            3,
+            4,
+            3,
+            3,
+            4
+          ]
+        }
+      }
+    },
+    {
+      "id": "quiet-horse-mate",
+      "runs": {
+        "candidate": {
+          "bestMove": "2311",
+          "score": 998994,
+          "nodes": 47062,
+          "completedDepth": 6,
+          "proven": true,
+          "elapsedMs": [
+            26,
+            23,
+            26,
+            23,
+            31,
+            25,
+            25,
+            26
+          ]
+        },
+        "control": {
+          "bestMove": "2311",
+          "score": 998994,
+          "nodes": 47062,
+          "completedDepth": 6,
+          "proven": true,
+          "elapsedMs": [
+            27,
+            24,
+            25,
+            24,
+            26,
+            25,
+            24,
+            26
+          ]
+        }
+      }
+    }
+  ],
+  "depth": 6,
+  "cpu": 14,
+  "hashes": {
+    "control": "3091aebd27864de4a626ca1065fc346386897a1e73b0564cfd37e4b54616521c",
+    "candidate": "6344452966aab535761c09456a0cef62264cab5e3d82948d687cba5a7df5261b"
+  },
+  "suiteSha256": "d790127816e8aba989d5d2d52effedf48b62fec4fe6d295e6e674a618b08361f",
+  "settings": "Eight alternated pairs per root, cold processes, one thread, quiet diagnostics, stable root, no root graph or exchange probe; engine-reported milliseconds."
+}

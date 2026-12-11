@@ -5,16 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usesCpp } from '../xiangqi/analysisClient';
 import type { PieceColor } from '../xiangqi/types';
 import type { Settings, useGame } from '../xiangqi/useGame';
+import { effectiveMoveTimeMs, moveTimePresets, sampleSummary } from '../xiangqi/moveTime';
 import { ActionRow, chrome, ui } from './game-chrome';
 
 export type SheetMode = 'menu' | 'new' | 'settings';
 type Samples = ReturnType<typeof useGame>['samples'];
-
-function summary(samples: Samples) {
-  const elapsed = samples.map(s => s.totalMs).sort((a, b) => a - b);
-  const percentile = (p: number) => elapsed[Math.ceil(elapsed.length * p) - 1];
-  return `达 6 层 ${samples.filter(s => s.depth >= 6).length}/${samples.filter(s => !s.timing?.graph).length} · 超 5 秒 ${elapsed.filter(ms => ms > 5000).length} 次 · P50 ${percentile(0.5)} ms · P95 ${percentile(0.95)} ms · 最慢 ${elapsed.at(-1)} ms`;
-}
 
 function Choice<T extends string | number>({ label, value, options, change }: {
   label: string; value: T; options: [T, string][]; change: (value: T) => void;
@@ -29,7 +24,6 @@ function Choice<T extends string | number>({ label, value, options, change }: {
 
 const players: [Settings['red'], string][] = [['human', '玩家'], ['ai', 'AI 电脑']];
 const sides: [PieceColor, string][] = [['red', '红方'], ['black', '黑方']];
-const budgets: [Settings['moveTimeMs'], string][] = [[5000, '5 秒'], [60000, '1 分钟']];
 const threads: [Settings['cppThreads'], string][] = [['auto', '自动'], [1, '1 线程'], [2, '2 线程']];
 
 interface Props {
@@ -43,6 +37,11 @@ export function GameSheet({ mode, visible, draft, setDraft, side, setSide, sampl
   const insets = useSafeAreaInsets();
   const [showData, setShowData] = useState(false);
   const menu = mode === 'menu';
+  const moveTime = effectiveMoveTimeMs(draft);
+  const budgets: number[] = [...moveTimePresets];
+  if (!budgets.includes(moveTime)) budgets.push(moveTime);
+  const timeOptions: [number, string][] = budgets.sort((a, b) => a - b)
+    .map(ms => [ms, ms / 1000 + ' 秒']);
   const formHeight = Math.min(700, (height - insets.top - insets.bottom) * 0.86);
   const title = menu ? '对局菜单' : mode === 'new' ? '开始新局' : '对局设置';
 
@@ -74,13 +73,14 @@ export function GameSheet({ mode, visible, draft, setDraft, side, setSide, sampl
               <Switch label="候选着法面板" value={draft.candidatePanel} onValueChange={candidatePanel => setDraft({ ...draft, candidatePanel })} />
               <Switch label="走法提示" value={draft.hints} onValueChange={hints => setDraft({ ...draft, hints })} />
             </FieldGroup.Section>
-            {usesCpp && <FieldGroup.Section title="引擎">
-              <Choice label="搜索线程" value={draft.cppThreads} options={threads} change={cppThreads => setDraft({ ...draft, cppThreads })} />
-              <Choice label="AI 每步用时" value={draft.moveTimeMs} options={budgets} change={moveTimeMs => setDraft({ ...draft, moveTimeMs })} />
-            </FieldGroup.Section>}
+            <FieldGroup.Section title="引擎">
+              {usesCpp && <Choice label="搜索线程" value={draft.cppThreads} options={threads} change={cppThreads => setDraft({ ...draft, cppThreads })} />}
+              <Choice label="AI 每步搜索时间" value={moveTime} options={timeOptions} change={moveTimeMs =>
+                setDraft({ ...draft, moveTimeMs, customMoveTime: !moveTimePresets.some(ms => ms === moveTimeMs) })} />
+            </FieldGroup.Section>
             {mode === 'settings' && <FieldGroup.Section title={`AI 性能采样（${samples.length}/30）`}>
               <FieldText>记录最近的非开局库 AI 着法。整步耗时从开始思考计至落子。</FieldText>
-              {samples.length > 0 && <FieldText>{summary(samples)}</FieldText>}
+              {samples.length > 0 && <FieldText>{sampleSummary(samples)}</FieldText>}
               {samples.length > 0 && <Button variant="text" label={showData ? '收起采样数据' : '查看采样数据'} onPress={() => setShowData(!showData)} />}
               {showData && samples.length > 0 && <RNHostView matchContents={{ vertical: true }}><Text selectable style={chrome.note}>{JSON.stringify(samples)}</Text></RNHostView>}
               {samples.map((s, i) => <FieldText key={i}>{`${s.ply}. ${s.name}　${s.timing?.path ?? '未知路径'}${s.timing?.workers ? ' ×' + s.timing.workers : ''}　${s.timing?.graph ? `残局图 · ${s.timing.graph.positions} 局面 · ${s.timing.graph.cached ? '复用' : '首次求解'}` : `${s.depth} 层`}　预算 ${s.timing?.budget ?? '—'} ms　搜索 ${s.timing?.searchMs ?? '—'} ms　整步 ${s.totalMs} ms${s.source === 'backup' ? '（备用）' : ''}`}</FieldText>)}

@@ -1,0 +1,90 @@
+{
+  "version": 3,
+  "search": {
+    "timeMs": 1000,
+    "depth": 32,
+    "threads": 1
+  },
+  "players": {
+    "a": {
+      "name": "candidate",
+      "weights": null,
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\candidate.exe"
+    },
+    "b": {
+      "name": "baseline",
+      "weights": null,
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\control.exe"
+    }
+  },
+  "maxPlies": 320,
+  "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\control.exe",
+  "output": "D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-24\\games",
+  "pairs": [
+    {
+      "id": "103bfb04666696cea28f5af92dafc8115409e8505388a8e6674dcc301cb76071-p51",
+      "opening": {
+        "id": "103bfb04666696cea28f5af92dafc8115409e8505388a8e6674dcc301cb76071-p51",
+        "group": "103bfb04666696cea28f5af92dafc8115409e8505388a8e6674dcc301cb76071",
+        "board": "89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321",
+        "phase": "endgame",
+        "turn": "red",
+        "moves": [
+          "7747",
+          "7062",
+          "7967",
+          "8070",
+          "8979",
+          "1022",
+          "1907",
+          "6364",
+          "1727",
+          "0010",
+          "0919",
+          "7276",
+          "1913",
+          "1202",
+          "1323",
+          "1012",
+          "2325",
+          "2042",
+          "6665",
+          "2214",
+          "6564",
+          "1406",
+          "2575",
+          "7075",
+          "6775",
+          "0627",
+          "7976",
+          "4264",
+          "4767",
+          "6442",
+          "6947",
+          "1218",
+          "6727",
+          "0207",
+          "7666",
+          "6274",
+          "6656",
+          "0706",
+          "7554",
+          "3041",
+          "5948",
+          "4344",
+          "5676",
+          "7453",
+          "7673",
+          "1813",
+          "7383",
+          "5334",
+          "8313",
+          "3413",
+          "8685"
+        ]
+      }
+    }
+  ],
+  "resume": true,
+  "concurrency": 1
+}

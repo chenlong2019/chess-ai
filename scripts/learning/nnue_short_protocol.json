@@ -1,0 +1,14 @@
+{
+  "seed": 20261211,
+  "baseSha256": "b98b389c4b7dc56c065aaed5473091f5b4e33242f0ed87e35c8041da7fa9167a",
+  "epochs": [1, 2, 4, 8],
+  "optimizer": "Adam, no weight decay",
+  "outputLr": 0.0007,
+  "towerLr": 0.0002,
+  "batchPairs": 32,
+  "loss": "Huber on red-score sibling gap (beta 0.25) plus 0.25 * Huber on red-score children (beta 0.5), scores in 400 cp units, with the continuous material guard",
+  "training": "Same disagreement labels, four symmetry views, seeded shuffles and ordinary output in both arms. Freeze sparse output coefficients in both. Only the full arm may update the shared piece embeddings and hidden bias.",
+  "devSelection": "For each candidate, minimize native guarded pair gap MAE, then minimize equal-tie mean regret, then pick the earliest epoch. Same criteria between selected candidates, prefer head-only on an exact tie.",
+  "blind": "72 frozen independent roots, identical one-second search budget, classical, v4, head-only, full. Adjudicate the union of chosen moves from each parent at 131072 nodes per move. Recheck primary divergences against classical and v4 at 524288 nodes per move. Shared moves contribute zero.",
+  "promotion": "Require positive lower bound of paired two-sided 95% bootstrap mean move advantage against both v4 and classical at 131072 nodes, consistent positive deep means and both tactical regressions passing. Treat as evidence about one-second decisions, not Elo."
+}

@@ -1,0 +1,1512 @@
+{
+  "engineSha256": "23d4c9ba37bed6c7716de2bb8cfde1df6a0d6062458c3784e0df090cfde97b1f",
+  "suiteSha256": "d790127816e8aba989d5d2d52effedf48b62fec4fe6d295e6e674a618b08361f",
+  "parent": {
+    "id": "0af3d82b636b07c386e328183fcfe5604aec9fedb245ac29c53f8a76326f535c-p38",
+    "category": "tactical",
+    "source": "Dataset/對局/大師對局/以賽事分類/五羊杯/00000286.pgn",
+    "board": "00abc0800/0000b0009/0090a0000/e0080600e/0de0e0000/01000d010/707070007/002036000/000040000/000054300",
+    "turn": "red",
+    "reversible": {
+      "origin": "00abc0800/0000b0009/0090a0000/e0080600e/0de0e0000/01000d010/707070007/002036000/000040000/000054300",
+      "first": "red",
+      "moves": []
+    }
+  },
+  "parentMove": "7555",
+  "captured": true,
+  "child": {
+    "id": "0af3d82b636b07c386e328183fcfe5604aec9fedb245ac29c53f8a76326f535c-p38/7555",
+    "board": "00abc0800/0000b0009/0090a0000/e0080600e/0de0e0000/010001000/707070007/002036000/000040000/000054300",
+    "turn": "black",
+    "reversible": {
+      "origin": "00abc0800/0000b0009/0090a0000/e0080600e/0de0e0000/010001000/707070007/002036000/000040000/000054300",
+      "first": "black",
+      "moves": []
+    }
+  },
+  "config": {
+    "threads": 1,
+    "evaluator": "classical",
+    "tt": "cold process",
+    "gameplayPreset": true,
+    "exchangeProbe": false,
+    "rootGraph": false,
+    "childScorePerspective": "black",
+    "parentScorePerspective": "red",
+    "switches": [
+      "both",
+      "no-lmr",
+      "no-pvs",
+      "neither"
+    ]
+  },
+  "originalParentRuns": [
+    {
+      "arm": "both",
+      "root": {
+        "bestMove": "1555",
+        "score": 46,
+        "completedDepth": 7,
+        "nodes": 43790,
+        "proven": false
+      },
+      "samplePly": 1,
+      "sampleRemainingDepth": 3,
+      "parentAttempt": {
+        "move": "7555",
+        "depth": 4,
+        "attempt": 1,
+        "rank": 1,
+        "alpha": -999999,
+        "beta": 999999,
+        "completed": true,
+        "score": -1,
+        "nodes": 780
+      },
+      "legalCount": 44,
+      "priorityFrequency": {
+        "2000000": 1,
+        "400016": 1,
+        "48": 1,
+        "0": 39,
+        "-493695": 1,
+        "-497695": 1
+      },
+      "firstThree": [
+        {
+          "move": "8162",
+          "searchOrderingRank": 1,
+          "generatedRank": 18,
+          "priority": 2000000,
+          "searched": true,
+          "completed": true,
+          "alpha": -999999,
+          "beta": 999999,
+          "reduction": 0,
+          "score": 1,
+          "nodes": 460
+        },
+        {
+          "move": "2425",
+          "searchOrderingRank": 2,
+          "generatedRank": 43,
+          "priority": 400016,
+          "searched": true,
+          "completed": true,
+          "alpha": 1,
+          "beta": 999999,
+          "reduction": 0,
+          "score": -39,
+          "nodes": 12
+        },
+        {
+          "move": "4150",
+          "searchOrderingRank": 3,
+          "generatedRank": 17,
+          "priority": 48,
+          "searched": true,
+          "completed": true,
+          "alpha": 1,
+          "beta": 999999,
+          "reduction": 0,
+          "score": -79,
+          "nodes": 11
+        }
+      ],
+      "target": {
+        "move": "6066",
+        "searchOrderingRank": 14,
+        "generatedRank": 11,
+        "priority": 0,
+        "searched": true,
+        "completed": true,
+        "alpha": 1,
+        "beta": 999999,
+        "reduction": 1,
+        "score": 1,
+        "nodes": 12
+      },
+      "fullOrder": [
+        "8162",
+        "2425",
+        "4150",
+        "2002",
+        "4050",
+        "6070",
+        "6080",
+        "6050",
+        "6061",
+        "6062",
+        "6063",
+        "6064",
+        "6065",
+        "6066",
+        "6067",
+        "6068",
+        "4152",
+        "4132",
+        "8173",
+        "2201",
+        "2243",
+        "2210",
+        "2234",
+        "0304",
+        "3343",
+        "3323",
+        "3313",
+        "3334",
+        "3335",
+        "3336",
+        "3337",
+        "3338",
+        "3339",
+        "3332",
+        "3331",
+        "8384",
+        "1404",
+        "1413",
+        "1412",
+        "1411",
+        "1410",
+        "4445",
+        "3353",
+        "6069"
+      ]
+    },
+    {
+      "arm": "no-lmr",
+      "root": {
+        "bestMove": "1555",
+        "score": 27,
+        "completedDepth": 7,
+        "nodes": 96747,
+        "proven": false
+      },
+      "samplePly": 1,
+      "sampleRemainingDepth": 3,
+      "parentAttempt": {
+        "move": "7555",
+        "depth": 4,
+        "attempt": 1,
+        "rank": 1,
+        "alpha": -999999,
+        "beta": 999999,
+        "completed": true,
+        "score": -1,
+        "nodes": 1109
+      },
+      "legalCount": 44,
+      "priorityFrequency": {
+        "2000000": 1,
+        "400016": 1,
+        "48": 1,
+        "0": 39,
+        "-493695": 1,
+        "-497695": 1
+      },
+      "firstThree": [
+        {
+          "move": "8162",
+          "searchOrderingRank": 1,
+          "generatedRank": 18,
+          "priority": 2000000,
+          "searched": true,
+          "completed": true,
+          "alpha": -999999,
+          "beta": 999999,
+          "reduction": 0,
+          "score": 1,
+          "nodes": 460
+        },
+        {
+          "move": "2425",
+          "searchOrderingRank": 2,
+          "generatedRank": 43,
+          "priority": 400016,
+          "searched": true,
+          "completed": true,
+          "alpha": 1,
+          "beta": 999999,
+          "reduction": 0,
+          "score": -39,
+          "nodes": 12
+        },
+        {
+          "move": "4150",
+          "searchOrderingRank": 3,
+          "generatedRank": 17,
+          "priority": 48,
+          "searched": true,
+          "completed": true,
+          "alpha": 1,
+          "beta": 999999,
+          "reduction": 0,
+          "score": -79,
+          "nodes": 11
+        }
+      ],
+      "target": {
+        "move": "6066",
+        "searchOrderingRank": 14,
+        "generatedRank": 11,
+        "priority": 0,
+        "searched": true,
+        "completed": true,
+        "alpha": 1,
+        "beta": 999999,
+        "reduction": 0,
+        "score": 1,
+        "nodes": 22
+      },
+      "fullOrder": [
+        "8162",
+        "2425",
+        "4150",
+        "2002",
+        "4050",
+        "6070",
+        "6080",
+        "6050",
+        "6061",
+        "6062",
+        "6063",
+        "6064",
+        "6065",
+        "6066",
+        "6067",
+        "6068",
+        "4152",
+        "4132",
+        "8173",
+        "2201",
+        "2243",
+        "2210",
+        "2234",
+        "0304",
+        "3343",
+        "3323",
+        "3313",
+        "3334",
+        "3335",
+        "3336",
+        "3337",
+        "3338",
+        "3339",
+        "3332",
+        "3331",
+        "8384",
+        "1404",
+        "1413",
+        "1412",
+        "1411",
+        "1410",
+        "4445",
+        "3353",
+        "6069"
+      ]
+    },
+    {
+      "arm": "no-pvs",
+      "root": {
+        "bestMove": "1555",
+        "score": 46,
+        "completedDepth": 7,
+        "nodes": 119773,
+        "proven": false
+      },
+      "samplePly": 1,
+      "sampleRemainingDepth": 3,
+      "parentAttempt": {
+        "move": "7555",
+        "depth": 4,
+        "attempt": 1,
+        "rank": 1,
+        "alpha": -999999,
+        "beta": 999999,
+        "completed": true,
+        "score": -1,
+        "nodes": 1062
+      },
+      "legalCount": 44,
+      "priorityFrequency": {
+        "2000000": 1,
+        "400016": 1,
+        "48": 1,
+        "0": 39,
+        "-493695": 1,
+        "-497695": 1
+      },
+      "firstThree": [
+        {
+          "move": "8162",
+          "searchOrderingRank": 1,
+          "generatedRank": 18,
+          "priority": 2000000,
+          "searched": true,
+          "completed": true,
+          "alpha": -999999,
+          "beta": 999999,
+          "reduction": 0,
+          "score": 1,
+          "nodes": 416
+        },
+        {
+          "move": "2425",
+          "searchOrderingRank": 2,
+          "generatedRank": 43,
+          "priority": 400016,
+          "searched": true,
+          "completed": true,
+          "alpha": 1,
+          "beta": 999999,
+          "reduction": 0,
+          "score": -17,
+          "nodes": 51
+        },
+        {
+          "move": "4150",
+          "searchOrderingRank": 3,
+          "generatedRank": 17,
+          "priority": 48,
+          "searched": true,
+          "completed": true,
+          "alpha": 1,
+          "beta": 999999,
+          "reduction": 0,
+          "score": -79,
+          "nodes": 53
+        }
+      ],
+      "target": {
+        "move": "6066",
+        "searchOrderingRank": 14,
+        "generatedRank": 11,
+        "priority": 0,
+        "searched": true,
+        "completed": true,
+        "alpha": 1,
+        "beta": 999999,
+        "reduction": 1,
+        "score": 1,
+        "nodes": 12
+      },
+      "fullOrder": [
+        "8162",
+        "2425",
+        "4150",
+        "2002",
+        "4050",
+        "6070",
+        "6080",
+        "6050",
+        "6061",
+        "6062",
+        "6063",
+        "6064",
+        "6065",
+        "6066",
+        "6067",
+        "6068",
+        "4152",
+        "4132",
+        "8173",
+        "2201",
+        "2243",
+        "2210",
+        "2234",
+        "0304",
+        "3343",
+        "3323",
+        "3313",
+        "3334",
+        "3335",
+        "3336",
+        "3337",
+        "3338",
+        "3339",
+        "3332",
+        "3331",
+        "8384",
+        "1404",
+        "1413",
+        "1412",
+        "1411",
+        "1410",
+        "4445",
+        "3353",
+        "6069"
+      ]
+    },
+    {
+      "arm": "neither",
+      "root": {
+        "bestMove": "1555",
+        "score": 27,
+        "completedDepth": 7,
+        "nodes": 371070,
+        "proven": false
+      },
+      "samplePly": 1,
+      "sampleRemainingDepth": 3,
+      "parentAttempt": {
+        "move": "7555",
+        "depth": 4,
+        "attempt": 1,
+        "rank": 1,
+        "alpha": -999999,
+        "beta": 999999,
+        "completed": true,
+        "score": -1,
+        "nodes": 3055
+      },
+      "legalCount": 44,
+      "priorityFrequency": {
+        "2000000": 1,
+        "400016": 1,
+        "48": 1,
+        "0": 39,
+        "-493695": 1,
+        "-497695": 1
+      },
+      "firstThree": [
+        {
+          "move": "8162",
+          "searchOrderingRank": 1,
+          "generatedRank": 18,
+          "priority": 2000000,
+          "searched": true,
+          "completed": true,
+          "alpha": -999999,
+          "beta": 999999,
+          "reduction": 0,
+          "score": 1,
+          "nodes": 416
+        },
+        {
+          "move": "2425",
+          "searchOrderingRank": 2,
+          "generatedRank": 43,
+          "priority": 400016,
+          "searched": true,
+          "completed": true,
+          "alpha": 1,
+          "beta": 999999,
+          "reduction": 0,
+          "score": -17,
+          "nodes": 51
+        },
+        {
+          "move": "4150",
+          "searchOrderingRank": 3,
+          "generatedRank": 17,
+          "priority": 48,
+          "searched": true,
+          "completed": true,
+          "alpha": 1,
+          "beta": 999999,
+          "reduction": 0,
+          "score": -79,
+          "nodes": 53
+        }
+      ],
+      "target": {
+        "move": "6066",
+        "searchOrderingRank": 14,
+        "generatedRank": 11,
+        "priority": 0,
+        "searched": true,
+        "completed": true,
+        "alpha": 1,
+        "beta": 999999,
+        "reduction": 0,
+        "score": 1,
+        "nodes": 60
+      },
+      "fullOrder": [
+        "8162",
+        "2425",
+        "4150",
+        "2002",
+        "4050",
+        "6070",
+        "6080",
+        "6050",
+        "6061",
+        "6062",
+        "6063",
+        "6064",
+        "6065",
+        "6066",
+        "6067",
+        "6068",
+        "4152",
+        "4132",
+        "8173",
+        "2201",
+        "2243",
+        "2210",
+        "2234",
+        "0304",
+        "3343",
+        "3323",
+        "3313",
+        "3334",
+        "3335",
+        "3336",
+        "3337",
+        "3338",
+        "3339",
+        "3332",
+        "3331",
+        "8384",
+        "1404",
+        "1413",
+        "1412",
+        "1411",
+        "1410",
+        "4445",
+        "3353",
+        "6069"
+      ]
+    }
+  ],
+  "freshRootDepth": [
+    {
+      "arm": "both",
+      "depth": 3,
+      "bestMove": "8162",
+      "score": 1,
+      "completedDepth": 3,
+      "nodes": 3467,
+      "proven": false
+    },
+    {
+      "arm": "both",
+      "depth": 5,
+      "bestMove": "8162",
+      "score": -3,
+      "completedDepth": 5,
+      "nodes": 18863,
+      "proven": false
+    },
+    {
+      "arm": "both",
+      "depth": 7,
+      "bestMove": "8162",
+      "score": -8,
+      "completedDepth": 7,
+      "nodes": 100920,
+      "proven": false
+    },
+    {
+      "arm": "both",
+      "depth": 8,
+      "bestMove": "8162",
+      "score": 7,
+      "completedDepth": 8,
+      "nodes": 320967,
+      "proven": false
+    },
+    {
+      "arm": "no-lmr",
+      "depth": 3,
+      "bestMove": "8162",
+      "score": 1,
+      "completedDepth": 3,
+      "nodes": 3467,
+      "proven": false
+    },
+    {
+      "arm": "no-lmr",
+      "depth": 5,
+      "bestMove": "8162",
+      "score": -3,
+      "completedDepth": 5,
+      "nodes": 23870,
+      "proven": false
+    },
+    {
+      "arm": "no-lmr",
+      "depth": 7,
+      "bestMove": "8162",
+      "score": 17,
+      "completedDepth": 7,
+      "nodes": 119998,
+      "proven": false
+    },
+    {
+      "arm": "no-lmr",
+      "depth": 8,
+      "bestMove": "8162",
+      "score": 4,
+      "completedDepth": 8,
+      "nodes": 1014390,
+      "proven": false
+    },
+    {
+      "arm": "no-pvs",
+      "depth": 3,
+      "bestMove": "8162",
+      "score": 1,
+      "completedDepth": 3,
+      "nodes": 3587,
+      "proven": false
+    },
+    {
+      "arm": "no-pvs",
+      "depth": 5,
+      "bestMove": "8162",
+      "score": -3,
+      "completedDepth": 5,
+      "nodes": 45440,
+      "proven": false
+    },
+    {
+      "arm": "no-pvs",
+      "depth": 7,
+      "bestMove": "8162",
+      "score": -8,
+      "completedDepth": 7,
+      "nodes": 203237,
+      "proven": false
+    },
+    {
+      "arm": "no-pvs",
+      "depth": 8,
+      "bestMove": "8162",
+      "score": 12,
+      "completedDepth": 8,
+      "nodes": 526338,
+      "proven": false
+    },
+    {
+      "arm": "neither",
+      "depth": 3,
+      "bestMove": "8162",
+      "score": 1,
+      "completedDepth": 3,
+      "nodes": 3587,
+      "proven": false
+    },
+    {
+      "arm": "neither",
+      "depth": 5,
+      "bestMove": "8162",
+      "score": -3,
+      "completedDepth": 5,
+      "nodes": 64271,
+      "proven": false
+    },
+    {
+      "arm": "neither",
+      "depth": 7,
+      "bestMove": "8162",
+      "score": -12,
+      "completedDepth": 7,
+      "nodes": 657108,
+      "proven": false
+    },
+    {
+      "arm": "neither",
+      "depth": 8,
+      "bestMove": "8162",
+      "score": -5,
+      "completedDepth": 8,
+      "nodes": 2634745,
+      "proven": false
+    }
+  ],
+  "freshRootNodes": [
+    {
+      "arm": "both",
+      "budget": 60000,
+      "bestMove": "8162",
+      "score": 23,
+      "completedDepth": 6,
+      "nodes": 60000,
+      "proven": false
+    },
+    {
+      "arm": "both",
+      "budget": 600000,
+      "bestMove": "8162",
+      "score": 27,
+      "completedDepth": 9,
+      "nodes": 600000,
+      "proven": false
+    },
+    {
+      "arm": "both",
+      "budget": 2000000,
+      "bestMove": "8162",
+      "score": -10,
+      "completedDepth": 10,
+      "nodes": 2000000,
+      "proven": false
+    },
+    {
+      "arm": "no-lmr",
+      "budget": 60000,
+      "bestMove": "8162",
+      "score": -3,
+      "completedDepth": 5,
+      "nodes": 60000,
+      "proven": false
+    },
+    {
+      "arm": "no-lmr",
+      "budget": 600000,
+      "bestMove": "8162",
+      "score": 17,
+      "completedDepth": 7,
+      "nodes": 600000,
+      "proven": false
+    },
+    {
+      "arm": "no-lmr",
+      "budget": 2000000,
+      "bestMove": "8162",
+      "score": 4,
+      "completedDepth": 8,
+      "nodes": 2000000,
+      "proven": false
+    },
+    {
+      "arm": "no-pvs",
+      "budget": 60000,
+      "bestMove": "8162",
+      "score": -3,
+      "completedDepth": 5,
+      "nodes": 60000,
+      "proven": false
+    },
+    {
+      "arm": "no-pvs",
+      "budget": 600000,
+      "bestMove": "8162",
+      "score": 12,
+      "completedDepth": 8,
+      "nodes": 600000,
+      "proven": false
+    },
+    {
+      "arm": "no-pvs",
+      "budget": 2000000,
+      "bestMove": "8162",
+      "score": 6,
+      "completedDepth": 9,
+      "nodes": 2000000,
+      "proven": false
+    },
+    {
+      "arm": "neither",
+      "budget": 60000,
+      "bestMove": "8162",
+      "score": -15,
+      "completedDepth": 4,
+      "nodes": 60000,
+      "proven": false
+    },
+    {
+      "arm": "neither",
+      "budget": 600000,
+      "bestMove": "8162",
+      "score": 4,
+      "completedDepth": 6,
+      "nodes": 600000,
+      "proven": false
+    },
+    {
+      "arm": "neither",
+      "budget": 2000000,
+      "bestMove": "8162",
+      "score": -12,
+      "completedDepth": 7,
+      "nodes": 2000000,
+      "proven": false
+    }
+  ],
+  "freshRootForced": [
+    {
+      "arm": "both",
+      "depth": 3,
+      "forced": "6066",
+      "bestMove": "6066",
+      "score": -79,
+      "completedDepth": 3,
+      "nodes": 771,
+      "proven": false
+    },
+    {
+      "arm": "both",
+      "depth": 7,
+      "forced": "6066",
+      "bestMove": "6066",
+      "score": -84,
+      "completedDepth": 7,
+      "nodes": 15086,
+      "proven": false
+    },
+    {
+      "arm": "both",
+      "depth": 8,
+      "forced": "6066",
+      "bestMove": "6066",
+      "score": -52,
+      "completedDepth": 8,
+      "nodes": 38427,
+      "proven": false
+    },
+    {
+      "arm": "both",
+      "depth": 3,
+      "forced": "8162",
+      "bestMove": "8162",
+      "score": 1,
+      "completedDepth": 3,
+      "nodes": 539,
+      "proven": false
+    },
+    {
+      "arm": "both",
+      "depth": 7,
+      "forced": "8162",
+      "bestMove": "8162",
+      "score": 3,
+      "completedDepth": 7,
+      "nodes": 19112,
+      "proven": false
+    },
+    {
+      "arm": "both",
+      "depth": 8,
+      "forced": "8162",
+      "bestMove": "8162",
+      "score": 4,
+      "completedDepth": 8,
+      "nodes": 103543,
+      "proven": false
+    },
+    {
+      "arm": "no-lmr",
+      "depth": 3,
+      "forced": "6066",
+      "bestMove": "6066",
+      "score": -79,
+      "completedDepth": 3,
+      "nodes": 771,
+      "proven": false
+    },
+    {
+      "arm": "no-lmr",
+      "depth": 7,
+      "forced": "6066",
+      "bestMove": "6066",
+      "score": -46,
+      "completedDepth": 7,
+      "nodes": 60728,
+      "proven": false
+    },
+    {
+      "arm": "no-lmr",
+      "depth": 8,
+      "forced": "6066",
+      "bestMove": "6066",
+      "score": -52,
+      "completedDepth": 8,
+      "nodes": 127141,
+      "proven": false
+    },
+    {
+      "arm": "no-lmr",
+      "depth": 3,
+      "forced": "8162",
+      "bestMove": "8162",
+      "score": 1,
+      "completedDepth": 3,
+      "nodes": 539,
+      "proven": false
+    },
+    {
+      "arm": "no-lmr",
+      "depth": 7,
+      "forced": "8162",
+      "bestMove": "8162",
+      "score": -9,
+      "completedDepth": 7,
+      "nodes": 100351,
+      "proven": false
+    },
+    {
+      "arm": "no-lmr",
+      "depth": 8,
+      "forced": "8162",
+      "bestMove": "8162",
+      "score": 4,
+      "completedDepth": 8,
+      "nodes": 310702,
+      "proven": false
+    },
+    {
+      "arm": "no-pvs",
+      "depth": 3,
+      "forced": "6066",
+      "bestMove": "6066",
+      "score": -79,
+      "completedDepth": 3,
+      "nodes": 698,
+      "proven": false
+    },
+    {
+      "arm": "no-pvs",
+      "depth": 7,
+      "forced": "6066",
+      "bestMove": "6066",
+      "score": -51,
+      "completedDepth": 7,
+      "nodes": 50320,
+      "proven": false
+    },
+    {
+      "arm": "no-pvs",
+      "depth": 8,
+      "forced": "6066",
+      "bestMove": "6066",
+      "score": -39,
+      "completedDepth": 8,
+      "nodes": 138577,
+      "proven": false
+    },
+    {
+      "arm": "no-pvs",
+      "depth": 3,
+      "forced": "8162",
+      "bestMove": "8162",
+      "score": 1,
+      "completedDepth": 3,
+      "nodes": 480,
+      "proven": false
+    },
+    {
+      "arm": "no-pvs",
+      "depth": 7,
+      "forced": "8162",
+      "bestMove": "8162",
+      "score": 4,
+      "completedDepth": 7,
+      "nodes": 103799,
+      "proven": false
+    },
+    {
+      "arm": "no-pvs",
+      "depth": 8,
+      "forced": "8162",
+      "bestMove": "8162",
+      "score": 4,
+      "completedDepth": 8,
+      "nodes": 263137,
+      "proven": false
+    },
+    {
+      "arm": "neither",
+      "depth": 3,
+      "forced": "6066",
+      "bestMove": "6066",
+      "score": -79,
+      "completedDepth": 3,
+      "nodes": 698,
+      "proven": false
+    },
+    {
+      "arm": "neither",
+      "depth": 7,
+      "forced": "6066",
+      "bestMove": "6066",
+      "score": -39,
+      "completedDepth": 7,
+      "nodes": 247067,
+      "proven": false
+    },
+    {
+      "arm": "neither",
+      "depth": 8,
+      "forced": "6066",
+      "bestMove": "6066",
+      "score": -52,
+      "completedDepth": 8,
+      "nodes": 632587,
+      "proven": false
+    },
+    {
+      "arm": "neither",
+      "depth": 3,
+      "forced": "8162",
+      "bestMove": "8162",
+      "score": 1,
+      "completedDepth": 3,
+      "nodes": 480,
+      "proven": false
+    },
+    {
+      "arm": "neither",
+      "depth": 7,
+      "forced": "8162",
+      "bestMove": "8162",
+      "score": -12,
+      "completedDepth": 7,
+      "nodes": 308234,
+      "proven": false
+    },
+    {
+      "arm": "neither",
+      "depth": 8,
+      "forced": "8162",
+      "bestMove": "8162",
+      "score": -5,
+      "completedDepth": 8,
+      "nodes": 931753,
+      "proven": false
+    }
+  ],
+  "controlledSingleMove": {
+    "sourceSha256": "073c0be3f2efb442c738d401827e891bfda7ed933dfa7551fccdf5ca68f7a3d1",
+    "verifiedControl": true,
+    "verifiedPriorDepths": 3,
+    "stageScorePerspective": "black",
+    "outcomes": {
+      "control": {
+        "stages": [
+          {
+            "stage": "probe",
+            "rank": 14,
+            "childDepth": 1,
+            "alpha": 1,
+            "beta": 2,
+            "score": 1,
+            "nodes": 12
+          }
+        ],
+        "target": {
+          "move": "6066",
+          "searchOrderingRank": 14,
+          "generatedRank": 11,
+          "priority": 0,
+          "searched": true,
+          "completed": true,
+          "alpha": 1,
+          "beta": 999999,
+          "reduction": 1,
+          "score": 1,
+          "nodes": 12
+        },
+        "root": {
+          "bestMove": "1555",
+          "score": 46,
+          "completedDepth": 7,
+          "nodes": 43790,
+          "proven": false
+        },
+        "iterations": [
+          {
+            "depth": 1,
+            "completed": true,
+            "bestMove": "1555",
+            "score": 80,
+            "nodes": 76,
+            "nodesDelta": 76,
+            "pv": [
+              "1555"
+            ]
+          },
+          {
+            "depth": 2,
+            "completed": true,
+            "bestMove": "1555",
+            "score": -2,
+            "nodes": 847,
+            "nodesDelta": 771,
+            "pv": [
+              "1555",
+              "8162"
+            ]
+          },
+          {
+            "depth": 3,
+            "completed": true,
+            "bestMove": "7555",
+            "score": 55,
+            "nodes": 4637,
+            "nodesDelta": 3790,
+            "pv": [
+              "7555",
+              "8162",
+              "1535"
+            ]
+          },
+          {
+            "depth": 4,
+            "completed": true,
+            "bestMove": "1555",
+            "score": 48,
+            "nodes": 10520,
+            "nodesDelta": 5883,
+            "pv": [
+              "1555",
+              "8162",
+              "2625",
+              "2425"
+            ]
+          },
+          {
+            "depth": 5,
+            "completed": true,
+            "bestMove": "1555",
+            "score": 48,
+            "nodes": 19109,
+            "nodesDelta": 8589,
+            "pv": [
+              "1555",
+              "8162",
+              "2625",
+              "2425",
+              "5525"
+            ]
+          },
+          {
+            "depth": 6,
+            "completed": true,
+            "bestMove": "1555",
+            "score": -7,
+            "nodes": 31323,
+            "nodesDelta": 12214,
+            "pv": [
+              "1555",
+              "8162",
+              "2625",
+              "2425",
+              "5525",
+              "6254"
+            ]
+          },
+          {
+            "depth": 7,
+            "completed": true,
+            "bestMove": "1555",
+            "score": 46,
+            "nodes": 43790,
+            "nodesDelta": 12467,
+            "pv": [
+              "1555",
+              "8162",
+              "2625",
+              "2425",
+              "5525",
+              "6254",
+              "7535"
+            ]
+          }
+        ],
+        "parentMoveAtDepth4": {
+          "move": "7555",
+          "depth": 4,
+          "attempt": 1,
+          "rank": 1,
+          "alpha": -999999,
+          "beta": 999999,
+          "completed": true,
+          "score": -1,
+          "nodes": 780
+        }
+      },
+      "skip-lmr": {
+        "stages": [
+          {
+            "stage": "probe",
+            "rank": 14,
+            "childDepth": 2,
+            "alpha": 1,
+            "beta": 2,
+            "score": 1,
+            "nodes": 22
+          }
+        ],
+        "target": {
+          "move": "6066",
+          "searchOrderingRank": 14,
+          "generatedRank": 11,
+          "priority": 0,
+          "searched": true,
+          "completed": true,
+          "alpha": 1,
+          "beta": 999999,
+          "reduction": 0,
+          "score": 1,
+          "nodes": 22
+        },
+        "root": {
+          "bestMove": "1555",
+          "score": 46,
+          "completedDepth": 7,
+          "nodes": 43800,
+          "proven": false
+        },
+        "iterations": [
+          {
+            "depth": 1,
+            "completed": true,
+            "bestMove": "1555",
+            "score": 80,
+            "nodes": 76,
+            "nodesDelta": 76,
+            "pv": [
+              "1555"
+            ]
+          },
+          {
+            "depth": 2,
+            "completed": true,
+            "bestMove": "1555",
+            "score": -2,
+            "nodes": 847,
+            "nodesDelta": 771,
+            "pv": [
+              "1555",
+              "8162"
+            ]
+          },
+          {
+            "depth": 3,
+            "completed": true,
+            "bestMove": "7555",
+            "score": 55,
+            "nodes": 4637,
+            "nodesDelta": 3790,
+            "pv": [
+              "7555",
+              "8162",
+              "1535"
+            ]
+          },
+          {
+            "depth": 4,
+            "completed": true,
+            "bestMove": "1555",
+            "score": 48,
+            "nodes": 10530,
+            "nodesDelta": 5893,
+            "pv": [
+              "1555",
+              "8162",
+              "2625",
+              "2425"
+            ]
+          },
+          {
+            "depth": 5,
+            "completed": true,
+            "bestMove": "1555",
+            "score": 48,
+            "nodes": 19119,
+            "nodesDelta": 8589,
+            "pv": [
+              "1555",
+              "8162",
+              "2625",
+              "2425",
+              "5525"
+            ]
+          },
+          {
+            "depth": 6,
+            "completed": true,
+            "bestMove": "1555",
+            "score": -7,
+            "nodes": 31333,
+            "nodesDelta": 12214,
+            "pv": [
+              "1555",
+              "8162",
+              "2625",
+              "2425",
+              "5525",
+              "6254"
+            ]
+          },
+          {
+            "depth": 7,
+            "completed": true,
+            "bestMove": "1555",
+            "score": 46,
+            "nodes": 43800,
+            "nodesDelta": 12467,
+            "pv": [
+              "1555",
+              "8162",
+              "2625",
+              "2425",
+              "5525",
+              "6254",
+              "7535"
+            ]
+          }
+        ],
+        "parentMoveAtDepth4": {
+          "move": "7555",
+          "depth": 4,
+          "attempt": 1,
+          "rank": 1,
+          "alpha": -999999,
+          "beta": 999999,
+          "completed": true,
+          "score": -1,
+          "nodes": 790
+        }
+      },
+      "first": {
+        "stages": [
+          {
+            "stage": "first",
+            "rank": 1,
+            "childDepth": 2,
+            "alpha": -999999,
+            "beta": 999999,
+            "score": -79,
+            "nodes": 643
+          }
+        ],
+        "target": {
+          "move": "6066",
+          "searchOrderingRank": 1,
+          "generatedRank": 11,
+          "priority": 2100000,
+          "searched": true,
+          "completed": true,
+          "alpha": -999999,
+          "beta": 999999,
+          "reduction": 0,
+          "score": -79,
+          "nodes": 643
+        },
+        "root": {
+          "bestMove": "1555",
+          "score": 46,
+          "completedDepth": 7,
+          "nodes": 44517,
+          "proven": false
+        },
+        "iterations": [
+          {
+            "depth": 1,
+            "completed": true,
+            "bestMove": "1555",
+            "score": 80,
+            "nodes": 76,
+            "nodesDelta": 76,
+            "pv": [
+              "1555"
+            ]
+          },
+          {
+            "depth": 2,
+            "completed": true,
+            "bestMove": "1555",
+            "score": -2,
+            "nodes": 847,
+            "nodesDelta": 771,
+            "pv": [
+              "1555",
+              "8162"
+            ]
+          },
+          {
+            "depth": 3,
+            "completed": true,
+            "bestMove": "7555",
+            "score": 55,
+            "nodes": 4637,
+            "nodesDelta": 3790,
+            "pv": [
+              "7555",
+              "8162",
+              "1535"
+            ]
+          },
+          {
+            "depth": 4,
+            "completed": true,
+            "bestMove": "1555",
+            "score": 48,
+            "nodes": 11797,
+            "nodesDelta": 7160,
+            "pv": [
+              "1555",
+              "8162",
+              "2625",
+              "2425"
+            ]
+          },
+          {
+            "depth": 5,
+            "completed": true,
+            "bestMove": "1555",
+            "score": 48,
+            "nodes": 20039,
+            "nodesDelta": 8242,
+            "pv": [
+              "1555",
+              "8162",
+              "2625",
+              "2425",
+              "5525"
+            ]
+          },
+          {
+            "depth": 6,
+            "completed": true,
+            "bestMove": "1555",
+            "score": -7,
+            "nodes": 32754,
+            "nodesDelta": 12715,
+            "pv": [
+              "1555",
+              "8162",
+              "2625",
+              "2425",
+              "5525",
+              "6254"
+            ]
+          },
+          {
+            "depth": 7,
+            "completed": true,
+            "bestMove": "1555",
+            "score": 46,
+            "nodes": 44517,
+            "nodesDelta": 11763,
+            "pv": [
+              "1555",
+              "8162",
+              "2625",
+              "2425",
+              "5525",
+              "6254",
+              "7535"
+            ]
+          }
+        ],
+        "parentMoveAtDepth4": {
+          "move": "7555",
+          "depth": 4,
+          "attempt": 1,
+          "rank": 1,
+          "alpha": -999999,
+          "beta": 999999,
+          "completed": true,
+          "score": -1,
+          "nodes": 1510
+        }
+      }
+    }
+  }
+}

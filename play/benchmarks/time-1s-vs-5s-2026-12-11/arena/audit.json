@@ -1,0 +1,275 @@
+{
+  "complete": true,
+  "validatedGames": 40,
+  "validatedStarts": 20,
+  "engineSha256": "23d4c9ba37bed6c7716de2bb8cfde1df6a0d6062458c3784e0df090cfde97b1f",
+  "completeUTC": "2026-12-11T07:43:24.284655+00:00",
+  "checks": [
+    "Restored both games by replaying every stored move, including pre-start history, with arena --plan resume.",
+    "Verified forced-move markers, legal moves, repetition bans, terminal adjudication and search-stat limits through the arena recovery path.",
+    "Round-tripped PGN and checked moves, color, start setup and outcome against JSON.",
+    "Verified frozen input, root position, single-thread budget and swapped colors for every pair; game summary unchanged by replay."
+  ],
+  "pairs": [
+    {
+      "pair": 1,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "c433eabe9b6ccd79ed37c04f9d48c6f5591e9f24b0a153704b21c51b1560ff61",
+        "pair-00001-red-a.pgn": "5bdf4682ad7e18410ec40737dac4a3f35a684dcff1b73b1c5d4633e580de6764",
+        "pair-00001-red-b.json": "db64c4b31fb25bc56493aafd154d356821d7ec9e9464e14c5f71abd62269c8ee",
+        "pair-00001-red-b.pgn": "a5372b55312ac94cca056fa67d449bd1657514909b0e0977a61c266ebb55dcaa"
+      },
+      "validators": [
+        "(node:28352) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-01\\games",
+        "(node:27920) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 2,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "a753c0e5664e76b87268021c75da2e19971ddfb0ee6f28067bae4907ae2e8278",
+        "pair-00001-red-a.pgn": "879bface0fb3cda75add01c7f18ac6f33e2193a8dd020ad79715073190672abf",
+        "pair-00001-red-b.json": "4e2278fec51e512d7d20c1bb4f069e9db9e7d14f494ad05060ab5ecb420fbe10",
+        "pair-00001-red-b.pgn": "90770109b038a06277a8c8eac9723df42ed507d6e3696070c5ae0c48196b4d5c"
+      },
+      "validators": [
+        "(node:14400) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-02\\games",
+        "(node:8140) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 3,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "add066014d2638213a24db4d47911c38c53da5480e7e1dc9f35a62e299872778",
+        "pair-00001-red-a.pgn": "a8c63b4f902e7a48cbe89423a138dd6d5445dc79cc09db62e59f410bda91e8d3",
+        "pair-00001-red-b.json": "275b64b11d095db64912d0a466c350ef5a9f877482646eef0597a06ae95155e1",
+        "pair-00001-red-b.pgn": "5084f817cea3d739fe56d45c351551ff1c8455e472cf2d5973206ab0ef8215c4"
+      },
+      "validators": [
+        "(node:17236) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-03\\games",
+        "(node:11756) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 4,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "f9077aa5a9900fd67c5593a87c1bee43fe8fe07072bca928881d82fcccffa587",
+        "pair-00001-red-a.pgn": "dcbb2cb8c642c91196d1d5f56124b52436c8c8eb369b791cf6f7e4f4d683d2c6",
+        "pair-00001-red-b.json": "cc77e98f788fb452f15773849bc53fa4dd5f6d02e5b300a9f0dbb0dcaaaca46d",
+        "pair-00001-red-b.pgn": "e4824795b1fa6435bf50d25fd861703cd246b13e58b6aefe857234c0354d4c58"
+      },
+      "validators": [
+        "(node:15176) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-04\\games",
+        "(node:9220) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 5,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "09a1c542800f99948d265937c788adb1ccc0ddb19595186201be1e2585aa943e",
+        "pair-00001-red-a.pgn": "d39f5f351f37d2e383cfa43cc9c02f69780747babe65970435c579e144941f69",
+        "pair-00001-red-b.json": "4e46587e6b436b97ca23052ccc63e9477aafd31c1175a45c2d8b762b00f9143c",
+        "pair-00001-red-b.pgn": "e2522d640793346aa518939802105ec877a70fa545dbb3ec34253de6a30f66b5"
+      },
+      "validators": [
+        "(node:13616) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-05\\games",
+        "(node:11712) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 6,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "f21fe1441440937b31646cb2205ece6b0d8dd36ffb3193bbaa06dde4d824f85a",
+        "pair-00001-red-a.pgn": "27f0950c26f9ef0d4573585a6cfec4b961f222dcde18827652794b53577aa2be",
+        "pair-00001-red-b.json": "cc11a9f43b93dc3501669b12e50fbbce6f8a9d1d2795842d17105e18e73c0861",
+        "pair-00001-red-b.pgn": "5cd3b67d525e43283463d000ce93a0865a7291f83f62c463548d69260c6a7cd6"
+      },
+      "validators": [
+        "(node:2820) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-06\\games",
+        "(node:8464) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 7,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "11285731fef64217be7e05673b9adb6fa65900c98f9070f775ab4b6f10073e9e",
+        "pair-00001-red-a.pgn": "b05ee15681dd703d37812e299671a9ffc413287e588da89ecc42262d73806e9c",
+        "pair-00001-red-b.json": "10275e592c9f2c09435174ecd035124138177b1cec1c7ffc248ccb9fd2ebaa77",
+        "pair-00001-red-b.pgn": "ad08afbfcd3761b54c138c847fc99206001c9d7f9bca6d0e7957e353a5c53d03"
+      },
+      "validators": [
+        "(node:21972) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-07\\games",
+        "(node:14028) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 8,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "361489cc02efd4919ae2653a0aa71775d73edfc1b77bb92a8e290221ba844a4d",
+        "pair-00001-red-a.pgn": "d70028fedcc8518b8955b3d431af489876fe96d3446da48917ada8fee37a3e67",
+        "pair-00001-red-b.json": "bc6f021719024bf84885979815527fb76d1a322f97e5874ba0a81a928a607cf5",
+        "pair-00001-red-b.pgn": "fd010ce65b51b290feff5edf4194d3adc3fddf0b31a010d7a440015c3b1f7b4b"
+      },
+      "validators": [
+        "(node:22576) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-08\\games",
+        "(node:27332) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 9,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "d2a94cbbe7aff09958d33ad424647c6e527a5a32540c012aeb222ddf78a10c14",
+        "pair-00001-red-a.pgn": "ebbeff8554b34601a02f94c4e64c96f29d1fc3538f88d342701dc343b7ef534d",
+        "pair-00001-red-b.json": "ff19aabbbc83945103e8435a834add9c5167ca72f2d673fb8e5ec95df884a585",
+        "pair-00001-red-b.pgn": "0f733cf80bd052ce04208336f4d1b97cbb4977fbc2ddb79114f0dd6ab5991492"
+      },
+      "validators": [
+        "(node:22584) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-09\\games",
+        "(node:4544) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 10,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "5514bef71fc01bb3c2cf7167bc4b9123c37726602e1d5c03c08a9dcea45bb778",
+        "pair-00001-red-a.pgn": "5f7a4f5a23c5e670535dd96206bce714110b3cb36236878c3887fd5c3537c5e8",
+        "pair-00001-red-b.json": "8838551b71b22fab1b6e2c3faeb46503e22cf5912377f300eeeca761c341c633",
+        "pair-00001-red-b.pgn": "62461837cea09e2ecfff701f27bfc132623dba646fb3652c5c58796a42636ff9"
+      },
+      "validators": [
+        "(node:7416) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-10\\games",
+        "(node:4168) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 11,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "9c0eeebcb617272d61a0e50920cc9e4f1f8457266b07a1e790e5b46a500a4762",
+        "pair-00001-red-a.pgn": "dda6dd2df2f4b6e9ed8eb675c8dcf4266aac34a46f46f563e3228873d416e5e5",
+        "pair-00001-red-b.json": "307145bb10db4599fb8d1d4f7b6eddfbda0a9c0ae4a11639d75c0fbdd54022fe",
+        "pair-00001-red-b.pgn": "81afebb33bc6952b1377a38a47f5fd036db9f39c28ee369c401c179018790a06"
+      },
+      "validators": [
+        "(node:16960) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-11\\games",
+        "(node:8412) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 12,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "8a214a56a3f584543c6613deb9a184c1b2c2d82baca884331b5317ed8ea96038",
+        "pair-00001-red-a.pgn": "d1e626c76b5193ca3f097aa7c51cc8dc9f01c110ebd0c0873345f9510b4cf7b4",
+        "pair-00001-red-b.json": "11ad3e7823ca0d74fb9055c9c55c513c5deb3fdce263076bc3364f31071aa718",
+        "pair-00001-red-b.pgn": "3d797e29139afdceefff0f087a2fcf6e67c426994e6e20845aa8ac9b67996d34"
+      },
+      "validators": [
+        "(node:4272) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-12\\games",
+        "(node:7880) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 13,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "5efd451609d3b32765bbf4d8c9982f3710063156c9c64ad584cdbda5987d2dd4",
+        "pair-00001-red-a.pgn": "0188606c3d3ae91f78d798bbb1c9a91905a6db34f590f3583bf7dbbfb42cebe6",
+        "pair-00001-red-b.json": "38b989162072a30c90097319cafb24c9e6007fba80593bbc282b9f7688988923",
+        "pair-00001-red-b.pgn": "740b03f670b9f80669338cbc3e983a2945efc5ac2980c8df1e83c0e1bc74c9c5"
+      },
+      "validators": [
+        "(node:14852) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-13\\games",
+        "(node:17012) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 14,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "e5a8c5c85a09a48e0dae6ca5f243ab7098c558459196d705fe4677e8165f495f",
+        "pair-00001-red-a.pgn": "ad1f1cd0fd0265f0a28bab995b4a030276ccfc654ae4997328962904a88cd444",
+        "pair-00001-red-b.json": "b98a386996b4e48a285144ce2fa49be785e7c2064627872537c789738807ae50",
+        "pair-00001-red-b.pgn": "e0939af1330293504c9b30a815fd56b9916e31b9bd91d9af49e22c3d2c0dc426"
+      },
+      "validators": [
+        "(node:2968) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-14\\games",
+        "(node:24904) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 15,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "26321235446a7db915a1fe676441ba88797f6100c2e4ddf4568e6b3ceb7f4325",
+        "pair-00001-red-a.pgn": "dc1071cf7902b77ceb621c6d4040cc58a0d2f18e3bbf1d6fb730f704737697ed",
+        "pair-00001-red-b.json": "56b7d9b9bf05edd016384e419e411384e0930f9ed0b1488fbb6262f356175f02",
+        "pair-00001-red-b.pgn": "e67b4095bfbc614400a75596027836863209ee3a5b0f132eb0266d788897b4f1"
+      },
+      "validators": [
+        "(node:5608) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-15\\games",
+        "(node:2260) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 16,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "a8343b31a7341c363cf7b6e64012ac7adb83e0a633387225556a9c4d6588b0be",
+        "pair-00001-red-a.pgn": "360bc6727a619ee509587d4ece8e14be7234b53caf30c7b29bd5edd50c4ca9f2",
+        "pair-00001-red-b.json": "8f92a2264598475241e3d0078c39949e74866451415967de93c2f17dccf11229",
+        "pair-00001-red-b.pgn": "d81672dab0d2eca8979de2805fed52075847ebc94b8ba08474448dad932b0922"
+      },
+      "validators": [
+        "(node:6260) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-16\\games",
+        "(node:23792) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 17,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "b4c6a2f1b7781755eddd584f307f8144fa81d6ef0de268d99666bccb81f9fdaa",
+        "pair-00001-red-a.pgn": "440e91f6fe23dabeadb65993eb70c60929917e9ef445eea040b2945a2d6acae8",
+        "pair-00001-red-b.json": "8b7199fb6ee0b7656a3139587c9617abf78e49613683248ea650e8c0a46934ce",
+        "pair-00001-red-b.pgn": "1c4173526fc3906a2d719d4dd41efe69fe6989250c26860b2b13b87410598575"
+      },
+      "validators": [
+        "(node:4272) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-17\\games",
+        "(node:6408) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 18,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "f9584fb0bdb97733fc3a98c8d2bc784de133f758584419218c0c494e0a760754",
+        "pair-00001-red-a.pgn": "bebc8a2c21e20b1247db674131578cd6aefaf271a30ed9702e5993be78c74ea7",
+        "pair-00001-red-b.json": "32db1ea42b82caa44e03b7a5989d6542fa5a79255f1617c561aa31bc35423fe6",
+        "pair-00001-red-b.pgn": "7bdeb22ed46092cad50748fb149f1b23c21e08d85fcdbbdb5ca8d7e65aa992d7"
+      },
+      "validators": [
+        "(node:5452) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-18\\games",
+        "(node:7228) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 19,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "4e07b86b07ae76f6d99338bc4090e7b8a35e9a6d923497dc5d6debc24c243d59",
+        "pair-00001-red-a.pgn": "a10f716c191c881abfcb23c047791ac35bc95502813b26f2c2f84af4b0ca2f95",
+        "pair-00001-red-b.json": "c960476ad71234a6892aab3d8557f019694b7d9678730247205a2d269613c95f",
+        "pair-00001-red-b.pgn": "050bbd98f683e5104c0198a5c7208671b2554102e9a61b4f2b9ea8b621ce0ffa"
+      },
+      "validators": [
+        "(node:27740) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-19\\games",
+        "(node:24492) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": 20,
+      "resultFilesSha256": {
+        "pair-00001-red-a.json": "8d31f8cc4a5db9355c2a520f9d9e41eb6683c7d6e8a9ef0c70295b15c4c51550",
+        "pair-00001-red-a.pgn": "677c6924a3a03d2a68611ad48bdaed066fa356e6a376347f679bcfed85bb9c8e",
+        "pair-00001-red-b.json": "6b88dfbff6fb4c06e980e3ae57a1faf45f6e44309be59cd558dbe846b0efa3e3",
+        "pair-00001-red-b.pgn": "6fddd5013e91df076be2aaa355fc430df1f89dbac69905ec83d7c55ea7f609cb"
+      },
+      "validators": [
+        "(node:2888) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/engine/ChessPieceRule.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-20\\games",
+        "(node:26552) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/games/chess-games/src/xiangqi/recordFormat.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to D:\\games\\chess-games\\package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\nValidated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    }
+  ]
+}

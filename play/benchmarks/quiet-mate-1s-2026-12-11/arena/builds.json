@@ -1,0 +1,10 @@
+{
+  "baseline": {
+    "path": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\control.exe",
+    "sha256": "3091aebd27864de4a626ca1065fc346386897a1e73b0564cfd37e4b54616521c"
+  },
+  "candidate": {
+    "path": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\candidate.exe",
+    "sha256": "6344452966aab535761c09456a0cef62264cab5e3d82948d687cba5a7df5261b"
+  }
+}

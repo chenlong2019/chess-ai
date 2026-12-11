@@ -1,0 +1,181 @@
+{
+  "source": "Windows GetLogicalProcessorInformationEx(RelationProcessorCore)",
+  "cores": [
+    {
+      "osPhysicalCore": 0,
+      "efficiencyClass": 1,
+      "logicalIds": [
+        0,
+        1
+      ]
+    },
+    {
+      "osPhysicalCore": 1,
+      "efficiencyClass": 1,
+      "logicalIds": [
+        2,
+        3
+      ]
+    },
+    {
+      "osPhysicalCore": 2,
+      "efficiencyClass": 1,
+      "logicalIds": [
+        4,
+        5
+      ]
+    },
+    {
+      "osPhysicalCore": 3,
+      "efficiencyClass": 1,
+      "logicalIds": [
+        6,
+        7
+      ]
+    },
+    {
+      "osPhysicalCore": 4,
+      "efficiencyClass": 1,
+      "logicalIds": [
+        8,
+        9
+      ]
+    },
+    {
+      "osPhysicalCore": 5,
+      "efficiencyClass": 1,
+      "logicalIds": [
+        10,
+        11
+      ]
+    },
+    {
+      "osPhysicalCore": 6,
+      "efficiencyClass": 1,
+      "logicalIds": [
+        12,
+        13
+      ]
+    },
+    {
+      "osPhysicalCore": 7,
+      "efficiencyClass": 1,
+      "logicalIds": [
+        14,
+        15
+      ]
+    },
+    {
+      "osPhysicalCore": 8,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        16
+      ]
+    },
+    {
+      "osPhysicalCore": 9,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        17
+      ]
+    },
+    {
+      "osPhysicalCore": 10,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        18
+      ]
+    },
+    {
+      "osPhysicalCore": 11,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        19
+      ]
+    },
+    {
+      "osPhysicalCore": 12,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        20
+      ]
+    },
+    {
+      "osPhysicalCore": 13,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        21
+      ]
+    },
+    {
+      "osPhysicalCore": 14,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        22
+      ]
+    },
+    {
+      "osPhysicalCore": 15,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        23
+      ]
+    },
+    {
+      "osPhysicalCore": 16,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        24
+      ]
+    },
+    {
+      "osPhysicalCore": 17,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        25
+      ]
+    },
+    {
+      "osPhysicalCore": 18,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        26
+      ]
+    },
+    {
+      "osPhysicalCore": 19,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        27
+      ]
+    },
+    {
+      "osPhysicalCore": 20,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        28
+      ]
+    },
+    {
+      "osPhysicalCore": 21,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        29
+      ]
+    },
+    {
+      "osPhysicalCore": 22,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        30
+      ]
+    },
+    {
+      "osPhysicalCore": 23,
+      "efficiencyClass": 0,
+      "logicalIds": [
+        31
+      ]
+    }
+  ]
+}

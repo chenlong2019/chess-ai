@@ -1,0 +1,79 @@
+{
+  "version": 3,
+  "search": {
+    "timeMs": 1000,
+    "depth": 32,
+    "threads": 1
+  },
+  "players": {
+    "a": {
+      "name": "baseline",
+      "weights": null,
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\control.exe"
+    },
+    "b": {
+      "name": "candidate",
+      "weights": null,
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\candidate.exe"
+    }
+  },
+  "maxPlies": 320,
+  "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\control.exe",
+  "output": "D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-27\\games",
+  "pairs": [
+    {
+      "id": "48239985e920de9c0feb0ef62411e4ea3b97a131c3a833ca80ac6677e583f97c-p40",
+      "opening": {
+        "id": "48239985e920de9c0feb0ef62411e4ea3b97a131c3a833ca80ac6677e583f97c-p40",
+        "group": "48239985e920de9c0feb0ef62411e4ea3b97a131c3a833ca80ac6677e583f97c",
+        "board": "89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321",
+        "phase": "middlegame",
+        "turn": "red",
+        "moves": [
+          "7747",
+          "7062",
+          "7967",
+          "8070",
+          "2625",
+          "7282",
+          "1927",
+          "7075",
+          "2907",
+          "6364",
+          "1715",
+          "7576",
+          "8979",
+          "7679",
+          "6779",
+          "1022",
+          "6665",
+          "6465",
+          "1565",
+          "6274",
+          "6568",
+          "0010",
+          "0919",
+          "7455",
+          "1913",
+          "2042",
+          "2735",
+          "8262",
+          "7967",
+          "5534",
+          "2524",
+          "4224",
+          "6838",
+          "3453",
+          "6755",
+          "5365",
+          "3543",
+          "6269",
+          "4948",
+          "2243"
+        ]
+      }
+    }
+  ],
+  "resume": true,
+  "concurrency": 1
+}

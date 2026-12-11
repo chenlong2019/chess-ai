@@ -1,0 +1,547 @@
+{
+  "atUTC": "2026-12-11T08:48:34.958556+00:00",
+  "validatedPairs": 36,
+  "validatedGames": 72,
+  "pairs": [
+    {
+      "pair": "pair-01",
+      "sha256": {
+        ".arena-plan.json": "65ff47158aa60dd943a421a6d6ce8b5613b561837b13eb5d701836782028d051",
+        "pair-00001-red-a.json": "e955a72f3fe4a0adb7400dcda75a8287b1c596338eb254a2cba5bf4a0518edbc",
+        "pair-00001-red-a.pgn": "a3bb6c0915b7eb7f0dddcc66cf3e029a752808b7e23e90a525060cb4f8527eb7",
+        "pair-00001-red-b.json": "072f3e93f8437ee6a8c43e6f444aa9a37af513ffe084e4142a43419de0c05364",
+        "pair-00001-red-b.pgn": "e0b72a293c2ed1b0a8f543849f6d37fa5d68b5f7e4a81ce3b2ef065913c47707",
+        "summary.json": "0fb8644f9ed412dbe1da2b939baffed5af63a11787872fd3c38f5a9eb1418738"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-01\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-02",
+      "sha256": {
+        ".arena-plan.json": "96b9c99fe738f2a6337047bf1f9d3c91ec5fde2d27e96e013d7c7ecb73b3c4de",
+        "pair-00001-red-a.json": "5f8c2a244b111b449b7dfb1c0963bc9e9640036d1c2f942c15296ea1cc317424",
+        "pair-00001-red-a.pgn": "11fa2b41e20bfeb9080f017ad7006bb9f7cce5e4d0a2b00778963898cdd4ee5b",
+        "pair-00001-red-b.json": "e4105056d41c86d02b9e9b1c78708087654019964aa0ad21e1b58822cca4ee99",
+        "pair-00001-red-b.pgn": "fb4fec87d088eaa670e20a1cfa66f2e6427e3a4695ad67e02e5e650252fbfde3",
+        "summary.json": "3d98ceacb1ef8348a8c1750f06eafb2262b86317a0ba646005d661f13969b5ed"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-02\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-03",
+      "sha256": {
+        ".arena-plan.json": "1db7b61d2bdfd58e40293f0527f0bb019845679d02581861a0738b0c18e42e58",
+        "pair-00001-red-a.json": "b3870ae71337235f76171a783487cc36082c775cea806b2ec76885a136c39930",
+        "pair-00001-red-a.pgn": "ef02e316b2274af0aa5870662ebff9d3a3d1920e086cd61c89cb3d850a5d8775",
+        "pair-00001-red-b.json": "79b2c7db68f8a2945e4f0c280d3b5aedbdeacd36090b828ff0953d97642e5599",
+        "pair-00001-red-b.pgn": "3ff2be96f925080eaaa63e9dba4d8cf8c1359368faf2fd7dc2e37fb2b2c4ebba",
+        "summary.json": "a20c1b954043472ad578c47f3cc1f8b23bb8e456a86dd78b3aae7fc869a9c8e1"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-03\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-04",
+      "sha256": {
+        ".arena-plan.json": "d061ebff545d1119fd79f10782d77f1de1d76a534c58f988e7f8748142f65501",
+        "pair-00001-red-a.json": "884643547dee688967b8665b8893da056185777732506d6093d4a7f7ed71ae54",
+        "pair-00001-red-a.pgn": "f5202e745deba9d8d710446b073be4426142cb9a4d65de398c26e476eb3cbb72",
+        "pair-00001-red-b.json": "8773c24ec6a006027d3bf4f83b9978b82baaba309a859db9af67bbd5f53d782f",
+        "pair-00001-red-b.pgn": "b0951c0c5bba3e0a6cd15971e668be622c753fd5684912c6bf31d86731044127",
+        "summary.json": "66e02ffd506a2e9e150194aa079fde0d8b01e73d680bb7717a6f62c62c0aa859"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-04\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-05",
+      "sha256": {
+        ".arena-plan.json": "ed333fe9528811909312cd5e661065c977027a32622f31c97d320ddbdd65ec20",
+        "pair-00001-red-a.json": "4339c8c8376622b86b52f847bd07db478354319bd1911c46cd1649f7cf33d9fc",
+        "pair-00001-red-a.pgn": "538e2a6ebcc037cd13808789b5ed8f2a057480fdad3d608a93afab7e204bbf35",
+        "pair-00001-red-b.json": "f8448745ed0f926252032a761cff63d6dd152fe3e7a99992cc6027b43ff6d544",
+        "pair-00001-red-b.pgn": "8e8f17ba49d1558539296d593145232e7e18868c09c8bc7666f1c2819ef3a6c3",
+        "summary.json": "fed9b291015a1d295f9b9476d04dff4ea49a28b020926886ea565df4304fbbe8"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-05\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-06",
+      "sha256": {
+        ".arena-plan.json": "e1a66224c3cca872aee0a618da7b79f9b6f78a4adddd9bf75534d53911640184",
+        "pair-00001-red-a.json": "db10f35a782fc67b2119d1c09aa74964d11781ecd8428d3455133a1fccec5d6a",
+        "pair-00001-red-a.pgn": "b9e2d9b1aa0cce3b85eaf3b8fb4ac77d0313a7265deba3dbe8a04efd6fd4d6fe",
+        "pair-00001-red-b.json": "7f7ac465231fefe86c8607fc8d7f73b2d1ab618259232d27461cb1877238d830",
+        "pair-00001-red-b.pgn": "650d0e516b6a8971ea1591ce359c98e860a856939f48b28658d60961d7872161",
+        "summary.json": "8d3377ee237b0b2cde0f3d938b90b0d7f4ad9d4ef03b3c97551bc96f619e1585"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-06\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-07",
+      "sha256": {
+        ".arena-plan.json": "2e72d39f397fc9f9ebbc62d778d72455952da149c4856d7d6253ca4efbe57929",
+        "pair-00001-red-a.json": "8beb23e6de1901f430156dc22354b91be06a6b9c2b50381c53ba263f31e47dfb",
+        "pair-00001-red-a.pgn": "3b504ea51b42bb96d76bb88924e8a8988b79a90ea66c8e94e380867a284ff1a0",
+        "pair-00001-red-b.json": "12d2f4e615057ed50bbc26ba609629cda6a548b504150ed8aeb39c5f556ff8c7",
+        "pair-00001-red-b.pgn": "54f03f1c8ee6aff757c1f87624ea05230a67b5ebf689773a456b3a71958ffef8",
+        "summary.json": "c522ed4b1bd25bf6279a81960568035fa17d0a1a16c81602f28c4684e8041c05"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-07\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-08",
+      "sha256": {
+        ".arena-plan.json": "93f9e168788aef26bc58d9a4621ecc5958853b6e9ac9d1d91485abcdf2d481d1",
+        "pair-00001-red-a.json": "717374c8d021efdd57fbdb876fa5ec5c63e036111c6a352d364582fb88d471c9",
+        "pair-00001-red-a.pgn": "e979265f302da2a358b4055fa2ec3cccf016d50fdecf7362a7fda944b0736d80",
+        "pair-00001-red-b.json": "9233a0461b12443ac7cdba86bdbc7be5507dec95b7c2b3ddaf8e6571bf840fe8",
+        "pair-00001-red-b.pgn": "15064cab97055f27ca782bfb1eb3f5a565af2a6ce61c734a755438a862314343",
+        "summary.json": "6f0ad2db80ae02936fadc73f6339158447852c28874930ac493f146839ffef1f"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-08\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-09",
+      "sha256": {
+        ".arena-plan.json": "f86bcc16176916701661296bc1570aa6c100eb01f5326288d00b054864bd882a",
+        "pair-00001-red-a.json": "e1e59499e2cccb733b431c26cee8fbd2f1383388e8eb56b20319d51ef24c2c0e",
+        "pair-00001-red-a.pgn": "16992a211061340956082446b79a6c634e02812848fd4bbba9b95517566803e1",
+        "pair-00001-red-b.json": "0b35d18cd7c23c600318b877bb153d99912d3f88c98c57cf857b03b5a305b6fb",
+        "pair-00001-red-b.pgn": "062bb80a429a61b27f1bb5895bc369e4d88a449b22241d69ef23d93b4c755ebd",
+        "summary.json": "59757db60d67b46e8de3150715ff96bfed207ebc3843dda121949ca41f26c87a"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-09\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-10",
+      "sha256": {
+        ".arena-plan.json": "ed711adb518e422b25f19b348ed14827e31c5b90aa54aeeb90a2900c1ec69156",
+        "pair-00001-red-a.json": "a2adb52dd5ce2379f93030b2cf25ffc0d6c2acf12d0d8dbf4d6fdf302f5d9eb4",
+        "pair-00001-red-a.pgn": "d3e52fd57edd308e64e1fb21613fb4a03eff9d7c58e2ae240816f91b7c907f04",
+        "pair-00001-red-b.json": "4d0fb67180205e686ea360adaa610a0c08f0cceb7fd96e9d39e213bae2a08f2c",
+        "pair-00001-red-b.pgn": "c34d59d5c6f94ddf4aad960f64a5f8b395c95496b2c76df4668671bcf6b64a4b",
+        "summary.json": "072eebf23dd9579564b9de8c050ae895b2e9ce0906e72b219d9ec013e6c9589e"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-10\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-11",
+      "sha256": {
+        ".arena-plan.json": "01b7989b078565bcba8839544bb4259ce26321300b99bd993738110e10ecf103",
+        "pair-00001-red-a.json": "e2722c71c85e304aed821abae6ae86c6fda215479a578e8638455bb1bbed259f",
+        "pair-00001-red-a.pgn": "b5322f1be98f98a2bd1a1f3e1c48f857e9e5d0d727e6c0dfff4f641ea32fea8e",
+        "pair-00001-red-b.json": "483ee1f74a6609ddac72438b586f54efe5131653857c52c894d32bb25688cb98",
+        "pair-00001-red-b.pgn": "1bc30e50a7f5c0c3b4dc63531a409138cb947b2f999f26242195589de5ee5731",
+        "summary.json": "c946471b0c70bd849d38dcfa6936bbecc9f2ce61dd08fb33ee4d5ab11277f476"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-11\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-12",
+      "sha256": {
+        ".arena-plan.json": "1dabc8a2b99cca97f6fcc3dba68f714ff2a8263a036eabac44b6a2b6b0c76964",
+        "pair-00001-red-a.json": "3628b7f24c596fe4db8267c0186f117c46bb3af87e2282c66e98ef0d4b812a24",
+        "pair-00001-red-a.pgn": "4d8f923f4599e8e9c0e787266840f829486c38cf2391e70d53c8f483fde05f3d",
+        "pair-00001-red-b.json": "1a4fbefe7bd347d846fbb863268aaf8ce4ec368286de1e9f8a5d2e60e752833b",
+        "pair-00001-red-b.pgn": "9bd556c6771ad8bc5d96fdc06e65f89d33be1fc9c60364bc35658b21c8240b8b",
+        "summary.json": "c43da529f656e9616815b75d41ba63e1ff32b9becde129719600faa7b1e95b6c"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-12\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-13",
+      "sha256": {
+        ".arena-plan.json": "2864de57d6c93a5dc662632a7450e1ca88ea3827c8f4b92bc081c5d55eeb4260",
+        "pair-00001-red-a.json": "2cfaec74d7e8cd068b9009282c9430cc8c5395e49c888fef86a2c45f2a200c38",
+        "pair-00001-red-a.pgn": "aa94a12e8da3aa4cb5653848df8d75a0441297b4e4bf6d6d283c508f2ccdf45c",
+        "pair-00001-red-b.json": "8b672d575b3d7191b6d472cb39e50b3b67911ed77532b93f117d0a38d284bee9",
+        "pair-00001-red-b.pgn": "d257686193b219bd6d69aecd26e29d935c66e5cf5ee6ec6592065eedfc46b275",
+        "summary.json": "ccd1c0ca0a84af0ae42b0b40753e8064d59d32ec2f7c1cd8ab43507f47843611"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-13\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-14",
+      "sha256": {
+        ".arena-plan.json": "ad7dbbe74e4d49689a90afd40e6355e266096275e27a71f88aa45602cda6c4f7",
+        "pair-00001-red-a.json": "734eb05d025954752279a7c9e5d59a964f7521e23a9dd312ea2e884848e4e5f3",
+        "pair-00001-red-a.pgn": "f53f2659733d63e348e233a9d6b0c0fee76cd44184cb8fd604b600f4bf52929f",
+        "pair-00001-red-b.json": "1f874be721ff52349e06c0363f4e14cdf70514917dd0a7cdbce01fa6857819a1",
+        "pair-00001-red-b.pgn": "91eb02161f499f4b223ddecd5067b4db73c5e0b0920c3cdc1b7a00e8ce91433c",
+        "summary.json": "8f581190fcf4dc71065555a03833853cdace99954e63c9457aecbe6a0dde5d28"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-14\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-15",
+      "sha256": {
+        ".arena-plan.json": "a47d732bc96e87beed76820b1f59e6c9dea135fbc848fc23f44b8e848254f851",
+        "pair-00001-red-a.json": "cd3218dbf1a9ba6a8a1a51f1bf8adc3621c03aea4adf8605ea7411727fbb6c41",
+        "pair-00001-red-a.pgn": "b969b3f03a97903bfcb1b270cd7cba214f2cbf34817bbc0b939160a86ee07eb0",
+        "pair-00001-red-b.json": "413a37b42b5e05673f4efcda21f0eb94f780b75343ce94e192a6b5d6378b6279",
+        "pair-00001-red-b.pgn": "6e4c5864c1ad7b251d024a74d44501d5bfafb7f537f1ac6f3e1f08c91c4c1c41",
+        "summary.json": "9f49e6a390aca4d0166eb087a27109248126b4cee7e030da407b07578792b7bf"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-15\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-16",
+      "sha256": {
+        ".arena-plan.json": "cb8e30b8bba102e28f1295417b3d46bfe92dfcf966f64ae8b284b29f705c9697",
+        "pair-00001-red-a.json": "c5db33f966cde3cecdf0481269adf041cf37fd2c3bd2ed6c311fbb08c46de832",
+        "pair-00001-red-a.pgn": "e283277ece2c51a0cf3ef67fa5011bef9de7168e4c9bfb7e081a49706cdd4d9b",
+        "pair-00001-red-b.json": "eb6bd46a3124870209deaaa075c0877e6fbcd68a314b4d321e1e8b11668df249",
+        "pair-00001-red-b.pgn": "4c3b2c60fdc6e939c76e2c8d667b0e401fd5dd5fc399dfae9144c745ea1c5115",
+        "summary.json": "ce8bcf3385503a771f66ca9136e98c95cd7c17c36555678839779e067589e144"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-16\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-17",
+      "sha256": {
+        ".arena-plan.json": "ec7f5e016e4396f7ac7d40023039e8fe6a5e6d5556fb0d84654d708d38af2d2b",
+        "pair-00001-red-a.json": "59b3cdf01966da481e2c66fc963cc888896645ad2391bcd7b6f3c9f50646578c",
+        "pair-00001-red-a.pgn": "7bde235d105ff8651df590cfd4a57c9ed215aecb3e4d613c77e6e5650773c355",
+        "pair-00001-red-b.json": "9c0ee5d42c0529bfa39de9e71c52e19dafe7265cc2093fd370d078c433fce4c7",
+        "pair-00001-red-b.pgn": "d8d5cbd75a1df783580761a07aed22c3a808ff314b31c158a5acc489ebbb567f",
+        "summary.json": "07612bc174cb6aac73f2fa9823121c2d0eb5092d447a599aafa8b49dc572f091"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-17\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-18",
+      "sha256": {
+        ".arena-plan.json": "04bff6489e4e1a08acdca51a9d1d9822072c5ce60c295e3ea7668d2399cb717a",
+        "pair-00001-red-a.json": "d54512298c3dc16d450c1c790cecc01bf3cc540d6cba64419683b16e058fa507",
+        "pair-00001-red-a.pgn": "a42d6736cce2539b68539a0f8fcc8135c3cb5b0383a7ef96623da10dd5d18981",
+        "pair-00001-red-b.json": "355aa818a1f3d23fd445e5a429559e5ef29c88a7d21c9cac81213f4a95a8cf5d",
+        "pair-00001-red-b.pgn": "0847387e81b547e89e7bb66496e2617b29b0208156786be4254e8ec45d44acbd",
+        "summary.json": "11ddf41bd77e0f535beb468d3df2a92c15ec1bf90e3b96c8421210fe8f1079f4"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-18\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-19",
+      "sha256": {
+        ".arena-plan.json": "f454baca72bc8240819c15515a38fe284f729048733a39edbd47638b83984bf2",
+        "pair-00001-red-a.json": "c4a5a6d957a031be9f64cc927b155649a25784ed6122e22a306662cfa21c6bcd",
+        "pair-00001-red-a.pgn": "6abb01aca5ded09cd842fac6d6e998ae9f7575106d2a4d5d31062333d2f77f17",
+        "pair-00001-red-b.json": "2bcc8032b2c9f07aed880e2c4dc509eefd10939922fdd1651e7e3f64507141e4",
+        "pair-00001-red-b.pgn": "83805717c4f7ac1261d480746ca87a1655d843516b76004690c6244b5ad22b5a",
+        "summary.json": "f1dee80bc514a405c2a0c38f61fcd7d575634d153aef6a96b8b3a8c529628972"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-19\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-20",
+      "sha256": {
+        ".arena-plan.json": "64b3ef91f02253efa8292e0acb33c9fc72bfcc13b43391c1328f3b20e01010cc",
+        "pair-00001-red-a.json": "242a11c3b14ab3bb8968a7b51c1a1802ca6d00866dc12ee1c941abde5a2d166f",
+        "pair-00001-red-a.pgn": "95fb81c93f8562bae707a4ccdb18d1cc4fcdde8a7c09a3354f7e312beed81e88",
+        "pair-00001-red-b.json": "ce0b725f2b114c97dc5f5ef22003a2dc3b5dc2c65089f6d7aef4636bc97a3099",
+        "pair-00001-red-b.pgn": "8075abb3572f28ed1f0a5aab4ae94d5982972e7951c07d7b2f132c570bda0bc0",
+        "summary.json": "207dd1136bbb6265b5a310394cfb5686b1d3ba00ac96fd51665549def8313cec"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-20\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-21",
+      "sha256": {
+        ".arena-plan.json": "9e951d53c333887709c04718d48bc52c1fe81eb922c744f6cd110caac921971b",
+        "pair-00001-red-a.json": "2f0ce12e6d0a5226c326d39bdcde9e2928c133630148a10e96593b2c23f2ce0d",
+        "pair-00001-red-a.pgn": "da953eca35c4869ed2304f05cce16b7207c30731bc7ab27ab6da035d54aeb4a2",
+        "pair-00001-red-b.json": "a5968169cf30648aae68fa2140178759ad79401212fe1f48a6b2e2d13adcb527",
+        "pair-00001-red-b.pgn": "4921e95be670cc3abb49bc81cac4ad67a97e2d258ceab8c53c7ad1a762b76b3c",
+        "summary.json": "68fe68a5eba49f28d55f539e2e4085a430f60ef822c099aecaf5a68ee097b9c7"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-21\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-22",
+      "sha256": {
+        ".arena-plan.json": "af188a91adaeb76511b6377beaa981d66911fc931f294b85f26894823b635cf8",
+        "pair-00001-red-a.json": "89eb88ecc9d6efe330c998e00885d0954561fdf2de7afb534fb57eac0e198782",
+        "pair-00001-red-a.pgn": "c5705ae502679a0b07cd823a4a5b87d08a42df3ebc086310273bdc170394680e",
+        "pair-00001-red-b.json": "1d212534d2379d7ac24f17bae0e14d6ccc63de66ca943544040f66e85c9ab747",
+        "pair-00001-red-b.pgn": "db1705be5824fdc59a6e965188374c075de43af39292af63fa5ece8d909e9a28",
+        "summary.json": "e7c00404e4d851bc04336d3735624475487dbf5f9f9554229360ccb3743e68af"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-22\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-23",
+      "sha256": {
+        ".arena-plan.json": "5c7274f4d4ce49e79671231f271dea8004d8e57d28495861b8fb861eec700a28",
+        "pair-00001-red-a.json": "5e75e87201f00ec30b9e5a045b0e9ee6eb73eb6430e5b3add9c62691d1ce28cc",
+        "pair-00001-red-a.pgn": "033f6b4c64b735784d1963c1775d76b552fcb52eb571abaa51cf11886f121a2c",
+        "pair-00001-red-b.json": "9ace48347f17b0781ed03ace2c0acaa995177f29843b34f58f32aae0a2dac16c",
+        "pair-00001-red-b.pgn": "bd0f0395ad80ea6fb3ba06981f0d93f3f2a764f86018685883d512e80707cd26",
+        "summary.json": "02bfd67065b70f45e447a912b040d78aec828249005f16f81373cbfdde74822c"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-23\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-24",
+      "sha256": {
+        ".arena-plan.json": "efd5cd4f5d8b3d3d9cca4146b2e691aa4d6deb4d73fa8838e94b55effdd80516",
+        "pair-00001-red-a.json": "1d340b50b037508560e95c31682246c14b03e18d0bf5b487c3718dd052b0d896",
+        "pair-00001-red-a.pgn": "32208ad50aed9959d6ecfd689d0f8c50b436ddbefba8b4b93c8f50dd1ea2a365",
+        "pair-00001-red-b.json": "226f541fc8e5d7fd50542870fc672592139dc325ed21c8766e9c4cfaa76c6c0a",
+        "pair-00001-red-b.pgn": "ee02e80d1f1e5baaa7af8e4d7f92d040b4e12434ffec4633e71868bbaa88ae47",
+        "summary.json": "33b6fd4ee32447f28b2fba9e13796e38510e9a3c27486afd35f1089886f91ebd"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-24\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-25",
+      "sha256": {
+        ".arena-plan.json": "6e29b770d4b18a509a4112a7bb137f395c9a38dc183c3fb8ea100b3221fb5fd3",
+        "pair-00001-red-a.json": "47f8ae8888b71858b7af1b978eff94763c259942444860b46a8780dbaa16c88f",
+        "pair-00001-red-a.pgn": "4802bc6023d8279509640fc9a761023760da48f6e9ec8c074bb21fae9d32d551",
+        "pair-00001-red-b.json": "dcae0da643b2e8b1a46674334a00da91abb68e2dff0fab39ec0ae0e0431207ad",
+        "pair-00001-red-b.pgn": "74c7a95a77a6c1958cabef4ccc3aac4eea17f83d26132047ab0e25c6fbbf650b",
+        "summary.json": "2a7a1e977e4c77feaa5f1dde03b6c28acb69f709aa7d4448c3dfd4e7c0abb0e2"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-25\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-26",
+      "sha256": {
+        ".arena-plan.json": "b14dfdbc415f7c847b4e2a3707bef92d1a0c9984f906a4043e53fb98c2347af1",
+        "pair-00001-red-a.json": "c9eaf29e5b1c72cb76ffe8ecb6f4cd805551ab9872c356199dcf5011c9dbea88",
+        "pair-00001-red-a.pgn": "9edc3202d3e0bd5b268a70dc8aab00eecde210127e7525588feb82817c6a6cb2",
+        "pair-00001-red-b.json": "f9220c8a71d7c92a3853d56568033d97ae1f91d5469454d3aabf23cd5905abd5",
+        "pair-00001-red-b.pgn": "6e24069ae77e4c859ae1373e16fa43fff6651b009251f1f0b70aa9c0060cee20",
+        "summary.json": "7f32945ed9b18dfca655a33fc6f2be828eea1adc8f9e28fcd57da9b944ab7977"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-26\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-27",
+      "sha256": {
+        ".arena-plan.json": "b946335fd2f937fc7e575f7272b1e6204a161be13d461b79c91aac1d2116e504",
+        "pair-00001-red-a.json": "2810218cf9d851dcf6a62620b655a0442c8d51e8a4b13505384112df9d04235f",
+        "pair-00001-red-a.pgn": "1d0039e5776bb667a8b04894c5bbf92121babc193eef588cacc7777aaf3be422",
+        "pair-00001-red-b.json": "4bde64329d3033eb69f554356eb8d8cb52f6b7301f494dd453a9d495b9b34c60",
+        "pair-00001-red-b.pgn": "3d2ef9b1c179976d3d87510072852bb5cbbd35618085a3d22d2d27551aac73ac",
+        "summary.json": "cdf773229be6ee5a6b37209b6fb8e479bdcb40f58d799146850241b9d2dc4450"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-27\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-28",
+      "sha256": {
+        ".arena-plan.json": "91421831527db7a2b158c09bb5580efdd5e71101a9bda1ff0e1e7b112b4ae989",
+        "pair-00001-red-a.json": "8081f7cd62c40e24fd50ba77e0540877daa096ea40cca0e871b5c2ddf2d06635",
+        "pair-00001-red-a.pgn": "043e642497862801b55bab24a7e00f0d7a07ef28a8b0ce30fbf5ec33a8ad6e76",
+        "pair-00001-red-b.json": "d3089c7111ea840062ff18f85c3649bb3a2573b947d6b3a0b46ef4aec5da97a1",
+        "pair-00001-red-b.pgn": "ef1bb6fa377deb74d6f1e9ee46d7112fc50d7b78bc3fe31c66d9a48fd51b0ec8",
+        "summary.json": "8cc63d93d1a3023807f27a013494c84edbf90e8f08d90ebb65334addcdd30494"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-28\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-29",
+      "sha256": {
+        ".arena-plan.json": "2ab52e497d727adbccfef57cf431c807d65d7638519dfc0a2b085b9b742034d5",
+        "pair-00001-red-a.json": "ebe8fecf3cd89e226a94a006d0ee27124589acd0be8eb6464bc3b8590c3f5339",
+        "pair-00001-red-a.pgn": "f815c12ad51d26c63022d7d16fda566d53fca9abd03bfad12e815c34317cee99",
+        "pair-00001-red-b.json": "cfa48e8650aa1ba9b8bf072b9939b557192c50791f6e3639441b927ac4c4428f",
+        "pair-00001-red-b.pgn": "83482846d29e2fb968d54a6a540efe2264e7f51643dcc046d40d0e506dc69994",
+        "summary.json": "1e5a4e791224c5ea0c4bcb4590df4c785f0dde460587f7e90569bfdacedefa5c"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-29\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-30",
+      "sha256": {
+        ".arena-plan.json": "564c7800fa111dd274f12d1da7d0fb2c7f1a9d27daa1a5a7d6bf9514c670a69c",
+        "pair-00001-red-a.json": "5b864eb595bcd2802c8dcef986a1e1cbf8d1ef5251e3c33352b6b3cac68dbfc4",
+        "pair-00001-red-a.pgn": "2f2ac0de3ba0276ab8d95a55ec42c83dcd4f4521af08c1a4b2054fe2822f0f35",
+        "pair-00001-red-b.json": "b0dd51584ace18eb034250a5034de104b2988b56c670aa654344a5938ee26187",
+        "pair-00001-red-b.pgn": "bdc4bf88b617b050db0efde14f0f66c3ffe80707430be99b192151cfb6eb5627",
+        "summary.json": "2dce8c90696a978b6404f5f96165b1f074b07809ccbc9eec1592df866aa8b767"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-30\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-31",
+      "sha256": {
+        ".arena-plan.json": "6e5e3e362b338997e284735eb4300411692430e8cdf4f0e24d15837d55a57dfc",
+        "pair-00001-red-a.json": "2266bdc2fc8d10236e03e6efb7050bc4f9e1291f9c7266b3aa5c3e5ca96bfb6d",
+        "pair-00001-red-a.pgn": "23d853efb3d4b3d946c37ef650bda393630861c82b4132e8e67966fa473adef0",
+        "pair-00001-red-b.json": "95d79a14ed0a5c618aeff480cfc71dfe14bb94558992b0dd377ea21d3c5b8e4d",
+        "pair-00001-red-b.pgn": "1128bc781d09d5f9472658e97b1953ac690ecb1f04517853f32a5543d496099b",
+        "summary.json": "1828af120cc3d01812d7fb03782b856c5409c0de17c2a7c45b850212366d5de5"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-31\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-32",
+      "sha256": {
+        ".arena-plan.json": "5c2206f45688d7dd0eac5a17f9f49f71592d0189a5639916f9a018bb1ca5a463",
+        "pair-00001-red-a.json": "929c7296778fb7af10759222a0a749e4b5788b34218bd5380c09825fa2524164",
+        "pair-00001-red-a.pgn": "7140acc0f46b81315002ede3bb7e4105e3b28c44ba834f20e9a938239413e7bd",
+        "pair-00001-red-b.json": "82c3c512844c334a37bb3712009082e6e465e26cd20fb906347a4b99f165bb43",
+        "pair-00001-red-b.pgn": "2aaec306a447dc0a5ad6eaef166a9aa7baef8e87123a901f695c77dba6f43cd2",
+        "summary.json": "e42ac42395dbf1a85f11f05e32409b516ee05ee73483924bc51465521357fb8d"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-32\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-33",
+      "sha256": {
+        ".arena-plan.json": "c5acbfd9e8a2612efa232d23e8f55eb7a4c28d5a926894d16801faca9e896cc4",
+        "pair-00001-red-a.json": "71211cb2df1b6c5eb7e158a8ad74b06530bd407a7bb33403e3f4f7fc1a2a1ff8",
+        "pair-00001-red-a.pgn": "5a464e3c1dbdba079384345f3c20a1feb807e78e4df1357d993335fa0973dd5c",
+        "pair-00001-red-b.json": "ceeef3f4f0debef7887e3a0d081d1a779f973a1b39ee89a00c32521b34a6b681",
+        "pair-00001-red-b.pgn": "97d5298ad4f0cb42f61876011b016b0e7524710019e80515de9dc256f6ec9d08",
+        "summary.json": "66a4c9db86bdb2c7dad5cf49944575fdebbc9420944664ebc66fbb639df95f78"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-33\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-34",
+      "sha256": {
+        ".arena-plan.json": "54430c8ab91b63478e9d7660098da767898f475f43d3824ed2515cb651c5244b",
+        "pair-00001-red-a.json": "ccc5c78b044f77b2ddf5ce3b8f7ef695d3ffe04bf590c246f29abf0e616fc6f3",
+        "pair-00001-red-a.pgn": "90e9e6449ce57ab6d25fd7e6d039520c2806af8a460a0a9cba8d0270550eed8d",
+        "pair-00001-red-b.json": "15f4089dfa17dd511df5e3159e1b398ae3772fe4eb6f03b63fc54446a4103228",
+        "pair-00001-red-b.pgn": "823556568392ca0f4b998142e283217f27251ae2e62ce790b32c11b259987e63",
+        "summary.json": "fddb40968281fb13c573d5f1f016ef8b1bea36d10c5edb09fc08ccbdbc3ee198"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-34\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-35",
+      "sha256": {
+        ".arena-plan.json": "658cc0bc436e36ae33d2cacdb6a455baab8ae48044b0a23f834bac8846843d85",
+        "pair-00001-red-a.json": "f80031f834fe3bde0de2328d3e3099759271e5aec4de2bd116c568ebbe0304d1",
+        "pair-00001-red-a.pgn": "e25831af4ceb9eeaa96d0c928e3273601120bc98da690c7605e9447db5235d02",
+        "pair-00001-red-b.json": "4f0a60c7bed7009063e5d5f0f649c668b15f70b9e39bce8a962ad795df294535",
+        "pair-00001-red-b.pgn": "c7386d8e32ad9b529de5bec4a9f1652d48a964029a483e5f4c6c1ea01dc69af3",
+        "summary.json": "67e721aff2f7c37877cafee26fd917682661b725ec97e58fbd621b7d1609763c"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-35\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    },
+    {
+      "pair": "pair-36",
+      "sha256": {
+        ".arena-plan.json": "e3aae645f91e2ea7eb4855d6b5ff2066995cc66d49001ad1e9adb8d4037e763b",
+        "pair-00001-red-a.json": "13233cb202fd192aea6190d5b5011fb0b0dac581c91644793fc804c413650d11",
+        "pair-00001-red-a.pgn": "35871de97365f58639efc528654774dae73b0e02a4b94c8203bf8959d1fbf344",
+        "pair-00001-red-b.json": "c1017d37034e28d9bddaf68b0f2b7aacd2ecd675d4214118452b52e04c3be67c",
+        "pair-00001-red-b.pgn": "4e9bae9bb95cf31543c976fe6dcea3877712a6ea0e08904f0da1bd5be520b647",
+        "summary.json": "c4f3fca040e3151629b13be9039091e349c1f3a925b2b731460801084b0bd719"
+      },
+      "officialReplay": [
+        "2/2 arena games in D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-36\\games",
+        "Validated 2 ICCS PGNs against their full move lists and game outcomes."
+      ]
+    }
+  ]
+}

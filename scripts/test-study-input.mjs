@@ -5,6 +5,7 @@ import test from 'node:test';
 import { MATE_SCORE, positionHash } from '../src/xiangqi/engine/chess-ai.js';
 import { reversibleHistory } from '../src/xiangqi/engine/draw.js';
 import { repetitionBans } from '../src/xiangqi/engine/repetition.js';
+import { defaultAILevel, editMoveTime, effectiveMoveTimeMs, levelMoveTimesMs, moveTimePresets, newGameMoveTime, sampleSummary, selectedMoveTime } from '../src/xiangqi/moveTime.ts';
 
 // Only mount-free record helpers are exercised, so native device services
 // need not be loaded in the Node test process.
@@ -205,6 +206,56 @@ test('resuming a checkmated session preserves the original move owners across pl
   assert.deepEqual(restored.history.map(step => step.computer),[true,true]);
   assert.equal(reviewCheckNotice(restored,restored.history.length),'绝杀');
   assert.strictEqual(undoGameMove(restored,true),restored);
+});
+
+test('fresh and restored human games keep the chosen search budget for either color', () => {
+  assert.deepEqual(moveTimePresets,[1000,5000,60000]);
+  assert.equal(levelMoveTimesMs[defaultAILevel],1000);
+  assert.equal(newGameMoveTime({},defaultAILevel).moveTimeMs,1000);
+  assert.equal(newGameMoveTime({level:2,moveTimeMs:5000},0).moveTimeMs,levelMoveTimesMs[0]);
+  for (const human of ['red','black']) {
+    const {record,settings} = mateFixture(human);
+    for (const moveTimeMs of [...moveTimePresets,350,2750]) {
+      const session = {body:JSON.stringify(record),settings:{...settings,moveTimeMs,level:2},id:'saved'};
+      const saved = restoreGameSession(session,{moveTimeMs:1000}).settings;
+      assert.equal(effectiveMoveTimeMs(saved),moveTimeMs);
+      assert.equal(newGameMoveTime(saved,2).moveTimeMs,moveTimeMs);
+      assert.equal(effectiveMoveTimeMs({...saved,[human]:'ai'}),moveTimeMs);
+    }
+  }
+});
+
+test('preset and custom 5 seconds keep distinct choices through saved games and new games', () => {
+  const {record,settings} = mateFixture('red');
+  const five = editMoveTime({moveTimeMs:5000});
+  for (const choice of [5000, 'custom']) {
+    const selection = selectedMoveTime({...five, choice});
+    assert.equal(selection.moveTimeMs,5000);
+    const session = {body:JSON.stringify(record),settings:{...settings,...selection,level:2},id:'5s'};
+    const saved = restoreGameSession(session,{}).settings;
+    assert.equal(editMoveTime(saved).choice,choice);
+    assert.equal(editMoveTime(newGameMoveTime(saved,2)).choice,choice);
+  }
+  const legacy = {body:JSON.stringify(record),settings:{...settings, moveTimeMs:5000},id:'legacy'};
+  assert.equal(editMoveTime(restoreGameSession(legacy,{customMoveTime:true}).settings).choice,5000);
+  assert.equal(editMoveTime({moveTimeMs:2500}).choice,'custom');
+});
+
+test('only a valid custom draft can be applied, while a preset ignores unfinished input', () => {
+  for (const seconds of ['', '.', '0.04', '60.001', '1.2345', '1e1']) {
+    assert.equal(selectedMoveTime({choice:'custom',seconds}),null);
+    assert.equal(selectedMoveTime({choice:1000,seconds}).moveTimeMs,1000);
+  }
+  for (const [seconds, ms] of [['.05',50],['2,5',2500],['1.000',1000],['60',60000]]) {
+    assert.deepEqual(selectedMoveTime({choice:'custom',seconds}),{moveTimeMs:ms,customMoveTime:true});
+  }
+});
+
+test('search overrun counts exclude network, rendering and untimed fallback moves', () => {
+  const sample={depth:6,moveBudgetMs:1000,totalMs:1300};
+  const summary=sampleSummary([{...sample,timing:{searchMs:998}},{...sample,timing:{searchMs:1001}},sample]);
+  assert.match(summary,/搜索超预算 1 次/);
+  assert.match(summary,/整步 P50 1300 ms/);
 });
 
 test('review uses the displayed ply for check, checkmate and stalemate notices', () => {

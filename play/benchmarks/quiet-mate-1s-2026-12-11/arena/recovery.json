@@ -1,0 +1,23 @@
+[
+  {
+    "pair": 1,
+    "red": "b",
+    "committedPlies": 9,
+    "restoredPlies": 10,
+    "source": "fully written tmp checkpoint following Windows EPERM on atomic rename, preserved last move; official arena validates on resume"
+  },
+  {
+    "pair": 3,
+    "red": "a",
+    "committedPlies": 54,
+    "restoredPlies": 55,
+    "source": "fully written tmp checkpoint following Windows EPERM on atomic rename, preserved last move; official arena validates on resume"
+  },
+  {
+    "pair": 4,
+    "red": "a",
+    "committedPlies": 55,
+    "restoredPlies": 56,
+    "source": "fully written tmp checkpoint following Windows EPERM on atomic rename, preserved last move; official arena validates on resume"
+  }
+]

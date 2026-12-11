@@ -1,0 +1,789 @@
+{
+  "candidate": {
+    "W": 22,
+    "D": 33,
+    "L": 17,
+    "unresolved": 0,
+    "points": 38.5,
+    "ratedScore": 0.5347222222222222
+  },
+  "completePairs": 36,
+  "completePairScore": 0.5347222222222222,
+  "pairScoreHalfPointHistogram": {
+    "0": 1,
+    "1": 6,
+    "2": 19,
+    "3": 7,
+    "4": 3
+  },
+  "twoSidedExactPairedSignFlipP": 0.464019775390625,
+  "stratifiedPairedBootstrap": {
+    "twoSided95": [
+      0.4652777777777778,
+      0.6041666666666666
+    ],
+    "oneSidedLower95": 0.4722222222222222
+  },
+  "sensitivityUnresolvedAllLossWin": [
+    0.5347222222222222,
+    0.5347222222222222
+  ],
+  "pessimisticOneSidedLower95": 0.4722222222222222,
+  "passesNetGainGate": false,
+  "passesMinus50EloCheck": true,
+  "byCandidateColor": {
+    "black": {
+      "W": 12,
+      "D": 14,
+      "L": 10,
+      "unresolved": 0,
+      "points": 19.0,
+      "ratedScore": 0.5277777777777778
+    },
+    "red": {
+      "W": 10,
+      "D": 19,
+      "L": 7,
+      "unresolved": 0,
+      "points": 19.5,
+      "ratedScore": 0.5416666666666666
+    }
+  },
+  "byStartingPhase": {
+    "middlegame": {
+      "W": 8,
+      "D": 9,
+      "L": 7,
+      "unresolved": 0,
+      "points": 12.5,
+      "ratedScore": 0.5208333333333334
+    },
+    "endgame": {
+      "W": 6,
+      "D": 13,
+      "L": 5,
+      "unresolved": 0,
+      "points": 12.5,
+      "ratedScore": 0.5208333333333334
+    },
+    "opening": {
+      "W": 8,
+      "D": 11,
+      "L": 5,
+      "unresolved": 0,
+      "points": 13.5,
+      "ratedScore": 0.5625
+    }
+  },
+  "reasons": {
+    "stalemate": 8,
+    "no attacking material": 3,
+    "60 non-capture plies": 28,
+    "checkmate": 31,
+    "threefold": 2
+  },
+  "byEngine": {
+    "baseline": {
+      "search": 4865,
+      "forced": 223,
+      "searchMsMedian": 1004,
+      "searchMsP95": 1008,
+      "searchMsMax": 1074,
+      "depthMedian": 11
+    },
+    "candidate": {
+      "search": 4833,
+      "forced": 251,
+      "searchMsMedian": 1004,
+      "searchMsP95": 1008,
+      "searchMsMax": 1024,
+      "depthMedian": 11
+    }
+  },
+  "starts": [
+    {
+      "pair": 1,
+      "phase": "middlegame",
+      "positionId": "fe0a129422dc29255500357e6d72485180d75ecbd2201d0231db415c987568f2-p22",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "0-1",
+          "reason": "stalemate",
+          "continuationPlies": 150
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "no attacking material",
+          "continuationPlies": 200
+        }
+      ]
+    },
+    {
+      "pair": 2,
+      "phase": "middlegame",
+      "positionId": "2ea957df86d5f9169e8524808877dc5a9803ff1f468ed068dec6479151ce17de-p38",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 142
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 237
+        }
+      ]
+    },
+    {
+      "pair": 3,
+      "phase": "middlegame",
+      "positionId": "73ed03b9e3016dc2238cfd115c49f7aa72d8f70cd48a3a8b77d542aa844a91d4-p23",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 189
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 165
+        }
+      ]
+    },
+    {
+      "pair": 4,
+      "phase": "middlegame",
+      "positionId": "428b48cd3996409324e0c26234deae9ea6c4fd27a69e9f2cc95243b50e2ecf09-p51",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "no attacking material",
+          "continuationPlies": 136
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 170
+        }
+      ]
+    },
+    {
+      "pair": 5,
+      "phase": "endgame",
+      "positionId": "aa3e79885d4fd901af155a97ffa9c05b3e06c85d46f08b2d3b4e85e24ce0f05f-p94",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 105
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 97
+        }
+      ]
+    },
+    {
+      "pair": 6,
+      "phase": "middlegame",
+      "positionId": "61aae35a67cccfeef592697ebed78e40dd1010a512a871c86d5b99c13d65134b-p30",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 168
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 138
+        }
+      ]
+    },
+    {
+      "pair": 7,
+      "phase": "opening",
+      "positionId": "6165a299b4465e64cbece0eac804447dd53daf812defc94397b256dcd8791c5a-p14",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 233
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 310
+        }
+      ]
+    },
+    {
+      "pair": 8,
+      "phase": "endgame",
+      "positionId": "08df13b77c5514d8823e7b99f98ecf934f481835c7cdc9b993c4b14d10f24e54-p110",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 39
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 115
+        }
+      ]
+    },
+    {
+      "pair": 9,
+      "phase": "endgame",
+      "positionId": "44c7531486cb38402a6cd1035851edc3b17d8e4d9fe84cb76db59d1cb670f9a8-p57",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 97
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 74
+        }
+      ]
+    },
+    {
+      "pair": 10,
+      "phase": "middlegame",
+      "positionId": "d1ae2a6a0b57e363076d1df47ecdc95a852e6a4327d9d2552f752bfa800dc5a2-p17",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 132
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 163
+        }
+      ]
+    },
+    {
+      "pair": 11,
+      "phase": "middlegame",
+      "positionId": "8f3520068a78f6b37763e2bf563b83da56df8ffbdb00c87def091ca5cbbd9b43-p39",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "threefold",
+          "continuationPlies": 219
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 198
+        }
+      ]
+    },
+    {
+      "pair": 12,
+      "phase": "endgame",
+      "positionId": "f8539f88ae2de5bed6448f1f76b6ea7246a1729a32225b4696e574e9ed9f03ac-p171",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 137
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "1-0",
+          "reason": "stalemate",
+          "continuationPlies": 92
+        }
+      ]
+    },
+    {
+      "pair": 13,
+      "phase": "endgame",
+      "positionId": "074e8932379880221004a07b603824da104501f3d139b5f3f5d72a05440e96a7-p106",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 61
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 63
+        }
+      ]
+    },
+    {
+      "pair": 14,
+      "phase": "middlegame",
+      "positionId": "ce5ec273a5af356c17c63131468c50d1c5796a7de7e1629a81b6c41a49c6bc38-p37",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 169
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 164
+        }
+      ]
+    },
+    {
+      "pair": 15,
+      "phase": "opening",
+      "positionId": "0b5372c51847b5cbe8e3f81dfd9c8b4de8e3ae45fd356d643a4c9e87dbd921fd-p7",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 50
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 95
+        }
+      ]
+    },
+    {
+      "pair": 16,
+      "phase": "opening",
+      "positionId": "2cc10737c8e7b533e7af576cf878063cb5b0b591664e2c1169d992ac3a08b0cf-p10",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 158
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 132
+        }
+      ]
+    },
+    {
+      "pair": 17,
+      "phase": "opening",
+      "positionId": "cb40669e75ad4044c22c4380592d007f566b77636feb24df4995dc8b7a123361-p11",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 81
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 136
+        }
+      ]
+    },
+    {
+      "pair": 18,
+      "phase": "middlegame",
+      "positionId": "f59584cd15b79087e30106e370d4766a088f3cc62df7c53780ba078ec630feb2-p36",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 232
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 153
+        }
+      ]
+    },
+    {
+      "pair": 19,
+      "phase": "endgame",
+      "positionId": "4f2e1c78107c850e51f7b9ca95abc196136a04975545a0f602dd9eaa47569a6a-p52",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "no attacking material",
+          "continuationPlies": 98
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 88
+        }
+      ]
+    },
+    {
+      "pair": 20,
+      "phase": "endgame",
+      "positionId": "3785fc71bf8734ef4ec39d64238913776beddad7a6d06fd14fee88066c817c57-p103",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 187
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 187
+        }
+      ]
+    },
+    {
+      "pair": 21,
+      "phase": "endgame",
+      "positionId": "94614e8c40992a2adbd15d4d60885c7c1c756f48f4bb8b108f3ce60d6ec8fb21-p73",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "0-1",
+          "reason": "stalemate",
+          "continuationPlies": 93
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "0-1",
+          "reason": "stalemate",
+          "continuationPlies": 91
+        }
+      ]
+    },
+    {
+      "pair": 22,
+      "phase": "opening",
+      "positionId": "0ff68953ede820acef7a6af030c6d40940d9b7a38c24ff7ba39147763cead663-p8",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 194
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 194
+        }
+      ]
+    },
+    {
+      "pair": 23,
+      "phase": "opening",
+      "positionId": "fdadc979c28af0de198db3b20ef7cd0ade5002b43911870ff2eaa20f896bb3bc-p7",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 210
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "threefold",
+          "continuationPlies": 237
+        }
+      ]
+    },
+    {
+      "pair": 24,
+      "phase": "endgame",
+      "positionId": "103bfb04666696cea28f5af92dafc8115409e8505388a8e6674dcc301cb76071-p51",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 128
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 128
+        }
+      ]
+    },
+    {
+      "pair": 25,
+      "phase": "endgame",
+      "positionId": "6197c550a2f878f065bc8c5ce4936ec969ec0abc0187f8091848d4386e020ead-p92",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 134
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 106
+        }
+      ]
+    },
+    {
+      "pair": 26,
+      "phase": "opening",
+      "positionId": "e535cbe1d26a931fe534a4634bad369e92e55a266bdcd841f06620396fe38c5f-p8",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 216
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 123
+        }
+      ]
+    },
+    {
+      "pair": 27,
+      "phase": "middlegame",
+      "positionId": "48239985e920de9c0feb0ef62411e4ea3b97a131c3a833ca80ac6677e583f97c-p40",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "1-0",
+          "reason": "stalemate",
+          "continuationPlies": 125
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 131
+        }
+      ]
+    },
+    {
+      "pair": 28,
+      "phase": "opening",
+      "positionId": "8281994bd3b999db1be70fbd5201c83832fef09946732e7a7fce5fab6a0f9fa2-p11",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1-0",
+          "reason": "stalemate",
+          "continuationPlies": 126
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 155
+        }
+      ]
+    },
+    {
+      "pair": 29,
+      "phase": "middlegame",
+      "positionId": "67197af45dc59a1727c6b463927fd0fd070c6db8ef56f7f28a9859bead051d15-p74",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 64
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 64
+        }
+      ]
+    },
+    {
+      "pair": 30,
+      "phase": "endgame",
+      "positionId": "6e2a56d08106c02e1ba59ab8046c0da373aaf7f6931a41ea00ebb932221ba1e7-p81",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 40
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 40
+        }
+      ]
+    },
+    {
+      "pair": 31,
+      "phase": "endgame",
+      "positionId": "fa982eb43b6b5c167f726fc7c0a9b409d8521a5a90ec3f966f83f8f1146901f7-p110",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 161
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 186
+        }
+      ]
+    },
+    {
+      "pair": 32,
+      "phase": "opening",
+      "positionId": "23b17917c0870143737de89f1feecfbb41f9faa1b018cd6d9d531b705b1e08cb-p9",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 210
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 162
+        }
+      ]
+    },
+    {
+      "pair": 33,
+      "phase": "middlegame",
+      "positionId": "e53a8df76ee938af30ba292e87685ae266714259b90bb36c70391ed5d5957035-p71",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 136
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "1-0",
+          "reason": "checkmate",
+          "continuationPlies": 136
+        }
+      ]
+    },
+    {
+      "pair": 34,
+      "phase": "opening",
+      "positionId": "9190b454a116f32aa7df806b9975ad3bf5bf614f9ed641d1b4e00b7172974e29-p6",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "1/2-1/2",
+          "reason": "60 non-capture plies",
+          "continuationPlies": 164
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 176
+        }
+      ]
+    },
+    {
+      "pair": 35,
+      "phase": "opening",
+      "positionId": "9f8da000b7fca0ca96397d182c2d13285294ea2e9dcf4bd6ba614f0ecfacccf9-p11",
+      "games": [
+        {
+          "candidateColor": "black",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 111
+        },
+        {
+          "candidateColor": "red",
+          "resultRed": "0-1",
+          "reason": "stalemate",
+          "continuationPlies": 129
+        }
+      ]
+    },
+    {
+      "pair": 36,
+      "phase": "opening",
+      "positionId": "6c652f76f3921482c3f6e1b7bedde0aa99a8fe61f706acc0b417087e04e49f09-p12",
+      "games": [
+        {
+          "candidateColor": "red",
+          "resultRed": "0-1",
+          "reason": "checkmate",
+          "continuationPlies": 108
+        },
+        {
+          "candidateColor": "black",
+          "resultRed": "0-1",
+          "reason": "stalemate",
+          "continuationPlies": 134
+        }
+      ]
+    }
+  ]
+}

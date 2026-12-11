@@ -91,11 +91,15 @@ def split_labels(path, seed):
     return train, valid, split
 
 
-def engine_scores(exe, rows, network=None):
-    """Get the same material/PST skip term used in production, plus the old evaluator."""
+def engine_scores(exe, rows, network=None, *, search_score=False):
+    """Get material/PST, classical, and optionally raw or search-adjusted NNUE scores."""
     args = [str(exe.resolve()), "nnue-features"]
     if network is not None:
         args.extend(["--nnue", str(network.resolve())])
+    if search_score:
+        if network is None:
+            raise ValueError("A search-adjusted NNUE score requires a network")
+        args.append("--search-score")
     result = []
     for i in range(0, len(rows), 4096):
         batch = rows[i:i+4096]

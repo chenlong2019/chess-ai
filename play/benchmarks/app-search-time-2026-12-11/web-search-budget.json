@@ -1,0 +1,80 @@
+{
+  "date": "2026-12-11",
+  "engineSha256": "23d4c9ba37bed6c7716de2bb8cfde1df6a0d6062458c3784e0df090cfde97b1f",
+  "host": "Intel Core i9-13900HX, Windows x64",
+  "method": "Local Expo production Web export in headless Chromium at 390 x 844 with the real C++ HTTP service, classic evaluation and automatic threads. All trials begin with a new human-red game. The search setting is selected in the game UI. Input-to-board measures pointerup at the human move destination until the displayed move counter reaches two. Engine elapsed time and move come from the response. In the delayed trial the browser intercepts the real response and releases it 700 ms later. Each committed AI move was independently checked via the C++ legal command.",
+  "cases": [
+    {
+      "selectedMs": 1000,
+      "requestMs": 1000,
+      "heldResponseMs": 0,
+      "engineMs": 1004,
+      "inputToBoardMs": 1134.9,
+      "depth": 9,
+      "threads": 8,
+      "human": "7747",
+      "reply": "7062",
+      "legal": true,
+      "sampleSource": "search",
+      "persistedMs": 1000,
+      "appElapsedMs": 1124,
+      "searchPaths": [
+        "/api/search"
+      ]
+    },
+    {
+      "selectedMs": 5000,
+      "requestMs": 5000,
+      "heldResponseMs": 0,
+      "engineMs": 5002,
+      "inputToBoardMs": 5132.3,
+      "depth": 10,
+      "threads": 8,
+      "human": "1927",
+      "reply": "7062",
+      "legal": true,
+      "sampleSource": "search",
+      "persistedMs": 5000,
+      "appElapsedMs": 5120,
+      "searchPaths": [
+        "/api/search"
+      ]
+    },
+    {
+      "selectedMs": 60000,
+      "requestMs": 60000,
+      "heldResponseMs": 0,
+      "engineMs": 60001,
+      "inputToBoardMs": 60135.3,
+      "depth": 14,
+      "threads": 8,
+      "human": "6665",
+      "reply": "1242",
+      "legal": true,
+      "sampleSource": "search",
+      "persistedMs": 60000,
+      "appElapsedMs": 60125,
+      "searchPaths": [
+        "/api/search"
+      ]
+    },
+    {
+      "selectedMs": 1000,
+      "requestMs": 1000,
+      "heldResponseMs": 700,
+      "engineMs": 1001,
+      "inputToBoardMs": 1736.3,
+      "depth": 9,
+      "threads": 8,
+      "human": "7967",
+      "reply": "7062",
+      "legal": true,
+      "sampleSource": "search",
+      "persistedMs": 1000,
+      "appElapsedMs": 1727,
+      "searchPaths": [
+        "/api/search"
+      ]
+    }
+  ]
+}

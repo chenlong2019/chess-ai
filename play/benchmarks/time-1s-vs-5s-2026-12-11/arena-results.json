@@ -1,0 +1,418 @@
+{
+  "all": {
+    "W": 24,
+    "D": 12,
+    "L": 4,
+    "*": 0,
+    "points": 30.0,
+    "score": 0.75
+  },
+  "sensitivityAllUnresolvedLossWin": [
+    0.75,
+    0.75
+  ],
+  "completePairs": 20,
+  "pairHalfPointsHistogram": {
+    "0": 0,
+    "1": 1,
+    "2": 5,
+    "3": 7,
+    "4": 7
+  },
+  "completePairScore": 0.75,
+  "twoSidedExactSignP": 0.0009765625,
+  "pairBootstrap95": [
+    0.65,
+    0.85
+  ],
+  "byLongColor": {
+    "black": {
+      "W": 12,
+      "D": 6,
+      "L": 2,
+      "*": 0,
+      "points": 15.0,
+      "score": 0.75
+    },
+    "red": {
+      "W": 12,
+      "D": 6,
+      "L": 2,
+      "*": 0,
+      "points": 15.0,
+      "score": 0.75
+    }
+  },
+  "byStartPhase": {
+    "middlegame": {
+      "W": 10,
+      "D": 3,
+      "L": 1,
+      "*": 0,
+      "points": 11.5,
+      "score": 0.8214285714285714
+    },
+    "opening": {
+      "W": 10,
+      "D": 3,
+      "L": 1,
+      "*": 0,
+      "points": 11.5,
+      "score": 0.8214285714285714
+    },
+    "endgame": {
+      "W": 4,
+      "D": 6,
+      "L": 2,
+      "*": 0,
+      "points": 7.0,
+      "score": 0.5833333333333334
+    }
+  },
+  "perMove": {
+    "1000": {
+      "ordinary": 2158,
+      "other": {
+        "forced": 115
+      },
+      "depthMedian": 10.0,
+      "nodesMedian": 1031956.5,
+      "msMedian": 1006.0,
+      "msP95": 1009,
+      "msMax": 1096
+    },
+    "5000": {
+      "ordinary": 2170,
+      "other": {
+        "forced": 112
+      },
+      "depthMedian": 12.0,
+      "nodesMedian": 5168878.0,
+      "msMedian": 5006.0,
+      "msP95": 5009,
+      "msMax": 5048
+    }
+  },
+  "starts": [
+    {
+      "openingId": "0f069009df72e48586949760247744c2b7fda5a4961e656924f7afc0facfee19-p74",
+      "phase": "middlegame",
+      "games": [
+        {
+          "longColor": "black",
+          "outcome": "L",
+          "reason": "stalemate"
+        },
+        {
+          "longColor": "red",
+          "outcome": "W",
+          "reason": "checkmate"
+        }
+      ]
+    },
+    {
+      "openingId": "18c408ebada339aa5e6e215dac88ac7763ac6b187fb1d15abaead4335bd358cc-p13",
+      "phase": "opening",
+      "games": [
+        {
+          "longColor": "red",
+          "outcome": "D",
+          "reason": "60 non-capture plies"
+        },
+        {
+          "longColor": "black",
+          "outcome": "W",
+          "reason": "checkmate"
+        }
+      ]
+    },
+    {
+      "openingId": "58deed27921bf9c008c48efa15e284fd7c8b365cf872651b4b04c95ad0a8ad02-p23",
+      "phase": "middlegame",
+      "games": [
+        {
+          "longColor": "red",
+          "outcome": "W",
+          "reason": "stalemate"
+        },
+        {
+          "longColor": "black",
+          "outcome": "D",
+          "reason": "60 non-capture plies"
+        }
+      ]
+    },
+    {
+      "openingId": "5a3b9bba168c0f25868a46b0056cabaeb36de60b346fcd676fb5486c62433c22-p84",
+      "phase": "endgame",
+      "games": [
+        {
+          "longColor": "black",
+          "outcome": "D",
+          "reason": "60 non-capture plies"
+        },
+        {
+          "longColor": "red",
+          "outcome": "W",
+          "reason": "checkmate"
+        }
+      ]
+    },
+    {
+      "openingId": "607760f6b8ae00c9ba536c48475a514b96c31797a0b8de954d626dfcf5b21ee2-p14",
+      "phase": "opening",
+      "games": [
+        {
+          "longColor": "black",
+          "outcome": "W",
+          "reason": "checkmate"
+        },
+        {
+          "longColor": "red",
+          "outcome": "W",
+          "reason": "checkmate"
+        }
+      ]
+    },
+    {
+      "openingId": "77ce918e2af32ef3e93ad7b7bf6a3d93bf08334f0c4ed7c48090162439254a77-p10",
+      "phase": "opening",
+      "games": [
+        {
+          "longColor": "red",
+          "outcome": "W",
+          "reason": "checkmate"
+        },
+        {
+          "longColor": "black",
+          "outcome": "L",
+          "reason": "checkmate"
+        }
+      ]
+    },
+    {
+      "openingId": "832164b2f873db05308206f513436b5d3a0e9ee52ae9559d5279dd62d2cbec23-p11",
+      "phase": "opening",
+      "games": [
+        {
+          "longColor": "red",
+          "outcome": "W",
+          "reason": "checkmate"
+        },
+        {
+          "longColor": "black",
+          "outcome": "W",
+          "reason": "checkmate"
+        }
+      ]
+    },
+    {
+      "openingId": "8b083e055580249c356320e982ee59456582dce210ac665beb30a958106b7886-p14",
+      "phase": "opening",
+      "games": [
+        {
+          "longColor": "red",
+          "outcome": "W",
+          "reason": "checkmate"
+        },
+        {
+          "longColor": "black",
+          "outcome": "D",
+          "reason": "60 non-capture plies"
+        }
+      ]
+    },
+    {
+      "openingId": "8b48a5ced9e99f52f36905ee113a5742a280fd7464c1b0c062d367cba4259752-p45",
+      "phase": "middlegame",
+      "games": [
+        {
+          "longColor": "red",
+          "outcome": "D",
+          "reason": "60 non-capture plies"
+        },
+        {
+          "longColor": "black",
+          "outcome": "W",
+          "reason": "checkmate"
+        }
+      ]
+    },
+    {
+      "openingId": "8ea9228e52ab3dca407554daf78b62190f47dfffefa9acba4295e65778a83bd4-p44",
+      "phase": "middlegame",
+      "games": [
+        {
+          "longColor": "black",
+          "outcome": "W",
+          "reason": "stalemate"
+        },
+        {
+          "longColor": "red",
+          "outcome": "W",
+          "reason": "stalemate"
+        }
+      ]
+    },
+    {
+      "openingId": "8f21f03086b59a342a4d78cd531bf0377036beac6e1c32595a21f097040eeef4-p13",
+      "phase": "opening",
+      "games": [
+        {
+          "longColor": "red",
+          "outcome": "W",
+          "reason": "checkmate"
+        },
+        {
+          "longColor": "black",
+          "outcome": "W",
+          "reason": "checkmate"
+        }
+      ]
+    },
+    {
+      "openingId": "9496bd7f564f00f30180f3077b316ed89e0f1688cb3b9e823b84f873791d733d-p8",
+      "phase": "opening",
+      "games": [
+        {
+          "longColor": "black",
+          "outcome": "W",
+          "reason": "stalemate"
+        },
+        {
+          "longColor": "red",
+          "outcome": "D",
+          "reason": "60 non-capture plies"
+        }
+      ]
+    },
+    {
+      "openingId": "94fe16a70c08dda767e22484f5bfcf15ca23987bf2f2da63b161594811b8057f-p49",
+      "phase": "middlegame",
+      "games": [
+        {
+          "longColor": "red",
+          "outcome": "D",
+          "reason": "60 non-capture plies"
+        },
+        {
+          "longColor": "black",
+          "outcome": "W",
+          "reason": "checkmate"
+        }
+      ]
+    },
+    {
+      "openingId": "9e05b09334978bec6db0691882cdb6eb86df1690e80771994ffae1ba06de9489-p84",
+      "phase": "endgame",
+      "games": [
+        {
+          "longColor": "black",
+          "outcome": "D",
+          "reason": "60 non-capture plies"
+        },
+        {
+          "longColor": "red",
+          "outcome": "D",
+          "reason": "60 non-capture plies"
+        }
+      ]
+    },
+    {
+      "openingId": "9efd1cb6d5244eee90fcaac5949b79cd5b95aeb4e241449d99d89477665a5e2e-p21",
+      "phase": "middlegame",
+      "games": [
+        {
+          "longColor": "black",
+          "outcome": "W",
+          "reason": "checkmate"
+        },
+        {
+          "longColor": "red",
+          "outcome": "W",
+          "reason": "checkmate"
+        }
+      ]
+    },
+    {
+      "openingId": "a6aa3918915f0143daca580ef0ccf07f386e80467bfa66901098d9eaefb2ae9f-p76",
+      "phase": "endgame",
+      "games": [
+        {
+          "longColor": "black",
+          "outcome": "W",
+          "reason": "checkmate"
+        },
+        {
+          "longColor": "red",
+          "outcome": "L",
+          "reason": "stalemate"
+        }
+      ]
+    },
+    {
+      "openingId": "c13a29eaca89e0e91d80618abc71d478b26656d80b4969d040891155d6f6e44e-p67",
+      "phase": "endgame",
+      "games": [
+        {
+          "longColor": "red",
+          "outcome": "W",
+          "reason": "stalemate"
+        },
+        {
+          "longColor": "black",
+          "outcome": "W",
+          "reason": "stalemate"
+        }
+      ]
+    },
+    {
+      "openingId": "c76e4085a30de0793890a5d388c6a6f41550b8155db427e3f8224b2ac25379a6-p117",
+      "phase": "endgame",
+      "games": [
+        {
+          "longColor": "red",
+          "outcome": "L",
+          "reason": "checkmate"
+        },
+        {
+          "longColor": "black",
+          "outcome": "D",
+          "reason": "60 non-capture plies"
+        }
+      ]
+    },
+    {
+      "openingId": "cda2a373d31f092d798b54590e85e3334ecc1e44cf1dec48676b3b131b8f0d23-p125",
+      "phase": "endgame",
+      "games": [
+        {
+          "longColor": "black",
+          "outcome": "D",
+          "reason": "60 non-capture plies"
+        },
+        {
+          "longColor": "red",
+          "outcome": "D",
+          "reason": "60 non-capture plies"
+        }
+      ]
+    },
+    {
+      "openingId": "e4df8fb60f47c41dee557cbbd9e95e612595a1e42c6dcc1445aea0e01081eac8-p16",
+      "phase": "middlegame",
+      "games": [
+        {
+          "longColor": "black",
+          "outcome": "W",
+          "reason": "checkmate"
+        },
+        {
+          "longColor": "red",
+          "outcome": "W",
+          "reason": "checkmate"
+        }
+      ]
+    }
+  ]
+}

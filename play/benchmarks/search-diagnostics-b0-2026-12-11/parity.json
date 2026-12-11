@@ -1,0 +1,2058 @@
+{
+  "experimentId": "b0-ccd062481b1143abb9703c251a82ba74",
+  "engine": "23d4c9ba37bed6c7716de2bb8cfde1df6a0d6062458c3784e0df090cfde97b1f",
+  "baseline": "da3b1d809cb1a72061418183b00e99f7254e227d102a20e23b09755f31c19242",
+  "suite": "d790127816e8aba989d5d2d52effedf48b62fec4fe6d295e6e674a618b08361f",
+  "matrix": "a19d2ecf46d6469ad141e08a31fb08b0de3249ad7d71b038f78282a18820bf86",
+  "affinity": 134217728,
+  "nodeDefinition": "inclusive visit count, single thread, fixed depth 6, gameplay preset, graph/exchange disabled",
+  "comparison": [
+    "bestMove",
+    "score",
+    "nodes",
+    "completedDepth",
+    "proven"
+  ],
+  "pvComparison": "candidate lite vs deep (the previous executable does not expose PV)",
+  "classical": {
+    "positions": 48,
+    "nodesPerMode": 2937550,
+    "matrixRepeat": 0,
+    "arm": "both",
+    "records": [
+      {
+        "id": "18c408ebada339aa5e6e215dac88ac7763ac6b187fb1d15abaead4335bd358cc-p13",
+        "baseline": {
+          "bestMove": "1022",
+          "score": -61,
+          "nodes": 53319,
+          "completedDepth": 6,
+          "elapsedMs": 46,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1022",
+          "score": -61,
+          "nodes": 53319,
+          "completedDepth": 6,
+          "elapsedMs": 32,
+          "proven": false
+        },
+        "pvLite": [
+          "1022",
+          "3948",
+          "0304",
+          "3523",
+          "0003",
+          "2335"
+        ],
+        "pvDeep": [
+          "1022",
+          "3948",
+          "0304",
+          "3523",
+          "0003",
+          "2335"
+        ]
+      },
+      {
+        "id": "2ffbc65915b55f08857c62b8fd83f25b21ceeacf5fc862342376fdc2645d5cea-p8",
+        "baseline": {
+          "bestMove": "1927",
+          "score": 71,
+          "nodes": 65615,
+          "completedDepth": 6,
+          "elapsedMs": 53,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1927",
+          "score": 71,
+          "nodes": 65615,
+          "completedDepth": 6,
+          "elapsedMs": 35,
+          "proven": false
+        },
+        "pvLite": [
+          "1927",
+          "1022",
+          "2735",
+          "3041",
+          "5948",
+          "7273"
+        ],
+        "pvDeep": [
+          "1927",
+          "1022",
+          "2735",
+          "3041",
+          "5948",
+          "7273"
+        ]
+      },
+      {
+        "id": "6c2bcfed4811a9dae25cca6b4c451f575f393b562d8835c67bacd833005364fc-p7",
+        "baseline": {
+          "bestMove": "8131",
+          "score": -104,
+          "nodes": 61945,
+          "completedDepth": 6,
+          "elapsedMs": 60,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "8131",
+          "score": -104,
+          "nodes": 61945,
+          "completedDepth": 6,
+          "elapsedMs": 41,
+          "proven": false
+        },
+        "pvLite": [
+          "8131",
+          "1927",
+          "3041",
+          "3948",
+          "7242"
+        ],
+        "pvDeep": [
+          "8131",
+          "1927",
+          "3041",
+          "3948",
+          "7242"
+        ]
+      },
+      {
+        "id": "7928a76b83864406c0ddf4cfe831c7e95f79d4271c5b04987aa5095ed994b515-p14",
+        "baseline": {
+          "bestMove": "0858",
+          "score": 48,
+          "nodes": 128358,
+          "completedDepth": 6,
+          "elapsedMs": 116,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "0858",
+          "score": 48,
+          "nodes": 128358,
+          "completedDepth": 6,
+          "elapsedMs": 69,
+          "proven": false
+        },
+        "pvLite": [
+          "0858",
+          "7276",
+          "2735",
+          "3041",
+          "4737",
+          "3101"
+        ],
+        "pvDeep": [
+          "0858",
+          "7276",
+          "2735",
+          "3041",
+          "4737",
+          "3101"
+        ]
+      },
+      {
+        "id": "85d7cef4e6963037c5dcf042995ad81a28ecd3906eab6cf0ad902fda731574dc-p13",
+        "baseline": {
+          "bestMove": "1666",
+          "score": 14,
+          "nodes": 21978,
+          "completedDepth": 6,
+          "elapsedMs": 22,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1666",
+          "score": 14,
+          "nodes": 21978,
+          "completedDepth": 6,
+          "elapsedMs": 14,
+          "proven": false
+        },
+        "pvLite": [
+          "1666",
+          "2748",
+          "3041",
+          "1727",
+          "2042",
+          "2723"
+        ],
+        "pvDeep": [
+          "1666",
+          "2748",
+          "3041",
+          "1727",
+          "2042",
+          "2723"
+        ]
+      },
+      {
+        "id": "9496bd7f564f00f30180f3077b316ed89e0f1688cb3b9e823b84f873791d733d-p8",
+        "baseline": {
+          "bestMove": "1927",
+          "score": -11,
+          "nodes": 26625,
+          "completedDepth": 6,
+          "elapsedMs": 24,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1927",
+          "score": -11,
+          "nodes": 26625,
+          "completedDepth": 6,
+          "elapsedMs": 16,
+          "proven": false
+        },
+        "pvLite": [
+          "1927",
+          "6254",
+          "7975",
+          "3041",
+          "7555",
+          "5433"
+        ],
+        "pvDeep": [
+          "1927",
+          "6254",
+          "7975",
+          "3041",
+          "7555",
+          "5433"
+        ]
+      },
+      {
+        "id": "9ab61ae0fc2424a92ccd0fbeb591da4c2493ef3a5540b749447f13a788376e89-p11",
+        "baseline": {
+          "bestMove": "6465",
+          "score": 32,
+          "nodes": 65117,
+          "completedDepth": 6,
+          "elapsedMs": 56,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "6465",
+          "score": 32,
+          "nodes": 65117,
+          "completedDepth": 6,
+          "elapsedMs": 42,
+          "proven": false
+        },
+        "pvLite": [
+          "6465",
+          "6965",
+          "7252",
+          "7772",
+          "6042",
+          "0838"
+        ],
+        "pvDeep": [
+          "6465",
+          "6965",
+          "7252",
+          "7772",
+          "6042",
+          "0838"
+        ]
+      },
+      {
+        "id": "a6323bd730991237bf8f395dc0a6a2f135540f443368ee3941b1818414b8c238-p10",
+        "baseline": {
+          "bestMove": "7773",
+          "score": 60,
+          "nodes": 107711,
+          "completedDepth": 6,
+          "elapsedMs": 99,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "7773",
+          "score": 60,
+          "nodes": 107711,
+          "completedDepth": 6,
+          "elapsedMs": 63,
+          "proven": false
+        },
+        "pvLite": [
+          "7773",
+          "7062",
+          "7323",
+          "2042",
+          "8979",
+          "7274"
+        ],
+        "pvDeep": [
+          "7773",
+          "7062",
+          "7323",
+          "2042",
+          "8979",
+          "7274"
+        ]
+      },
+      {
+        "id": "e29d1c4e7fef3920c101225c6ac17257cd886350f95fbe761872be222d6d2768-p11",
+        "baseline": {
+          "bestMove": "1022",
+          "score": -26,
+          "nodes": 60450,
+          "completedDepth": 6,
+          "elapsedMs": 59,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1022",
+          "score": -26,
+          "nodes": 60450,
+          "completedDepth": 6,
+          "elapsedMs": 39,
+          "proven": false
+        },
+        "pvLite": [
+          "1022",
+          "1927",
+          "4344"
+        ],
+        "pvDeep": [
+          "1022",
+          "1927",
+          "4344"
+        ]
+      },
+      {
+        "id": "f79ae9d381217aa2d869b102191a9f8508ecac2db61a995f0a4735dc994836dc-p12",
+        "baseline": {
+          "bestMove": "3948",
+          "score": -3,
+          "nodes": 106374,
+          "completedDepth": 6,
+          "elapsedMs": 94,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "3948",
+          "score": -3,
+          "nodes": 106374,
+          "completedDepth": 6,
+          "elapsedMs": 60,
+          "proven": false
+        },
+        "pvLite": [
+          "3948",
+          "2425",
+          "4725",
+          "3041",
+          "2547",
+          "1002"
+        ],
+        "pvDeep": [
+          "3948",
+          "2425",
+          "4725",
+          "3041",
+          "2547",
+          "1002"
+        ]
+      },
+      {
+        "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+        "baseline": {
+          "bestMove": "4445",
+          "score": 203,
+          "nodes": 72648,
+          "completedDepth": 6,
+          "elapsedMs": 56,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "4445",
+          "score": 203,
+          "nodes": 72648,
+          "completedDepth": 6,
+          "elapsedMs": 38,
+          "proven": false
+        },
+        "pvLite": [
+          "4445",
+          "7657",
+          "4555",
+          "0504"
+        ],
+        "pvDeep": [
+          "4445",
+          "7657",
+          "4555",
+          "0504"
+        ]
+      },
+      {
+        "id": "0f069009df72e48586949760247744c2b7fda5a4961e656924f7afc0facfee19-p74",
+        "baseline": {
+          "bestMove": "4742",
+          "score": 657,
+          "nodes": 16255,
+          "completedDepth": 6,
+          "elapsedMs": 10,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "4742",
+          "score": 657,
+          "nodes": 16255,
+          "completedDepth": 6,
+          "elapsedMs": 9,
+          "proven": false
+        },
+        "pvLite": [
+          "4742",
+          "4030",
+          "3211",
+          "3121",
+          "4243",
+          "0304"
+        ],
+        "pvDeep": [
+          "4742",
+          "4030",
+          "3211",
+          "3121",
+          "4243",
+          "0304"
+        ]
+      },
+      {
+        "id": "2244a4a350bbeeea372ba8b6e02eb761c009b588405fb4d047ddf9a717f12338-p20",
+        "baseline": {
+          "bestMove": "2625",
+          "score": 32,
+          "nodes": 90667,
+          "completedDepth": 6,
+          "elapsedMs": 77,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "2625",
+          "score": 32,
+          "nodes": 90667,
+          "completedDepth": 6,
+          "elapsedMs": 52,
+          "proven": false
+        },
+        "pvLite": [
+          "2625",
+          "3041",
+          "5878"
+        ],
+        "pvDeep": [
+          "2625",
+          "3041",
+          "5878"
+        ]
+      },
+      {
+        "id": "26cbf730f68f82d0582dab3e1fcba666b420fd1fda1d620f1c16f8f4d1a6e8c2-p29",
+        "baseline": {
+          "bestMove": "2425",
+          "score": 65,
+          "nodes": 33961,
+          "completedDepth": 6,
+          "elapsedMs": 32,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "2425",
+          "score": 65,
+          "nodes": 33961,
+          "completedDepth": 6,
+          "elapsedMs": 20,
+          "proven": false
+        },
+        "pvLite": [
+          "2425",
+          "4525",
+          "6254",
+          "4645",
+          "3446",
+          "6746"
+        ],
+        "pvDeep": [
+          "2425",
+          "4525",
+          "6254",
+          "4645",
+          "3446",
+          "6746"
+        ]
+      },
+      {
+        "id": "3e12f56b5f96c8fce36781977646fae10f13f07c38109773b0428dcd4af14c6c-p60",
+        "baseline": {
+          "bestMove": "7675",
+          "score": 58,
+          "nodes": 78860,
+          "completedDepth": 6,
+          "elapsedMs": 73,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "7675",
+          "score": 58,
+          "nodes": 78860,
+          "completedDepth": 6,
+          "elapsedMs": 48,
+          "proven": false
+        },
+        "pvLite": [
+          "7675",
+          "0122",
+          "7535",
+          "1311",
+          "7444",
+          "2324"
+        ],
+        "pvDeep": [
+          "7675",
+          "0122",
+          "7535",
+          "1311",
+          "7444",
+          "2324"
+        ]
+      },
+      {
+        "id": "58deed27921bf9c008c48efa15e284fd7c8b365cf872651b4b04c95ad0a8ad02-p23",
+        "baseline": {
+          "bestMove": "3237",
+          "score": -25,
+          "nodes": 162441,
+          "completedDepth": 6,
+          "elapsedMs": 158,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "3237",
+          "score": -25,
+          "nodes": 162441,
+          "completedDepth": 6,
+          "elapsedMs": 95,
+          "proven": false
+        },
+        "pvLite": [
+          "3237",
+          "4748",
+          "3732",
+          "6947",
+          "6535",
+          "1527"
+        ],
+        "pvDeep": [
+          "3237",
+          "4748",
+          "3732",
+          "6947",
+          "6535",
+          "1527"
+        ]
+      },
+      {
+        "id": "8a2885c15fac0e6b501faf2db404835b8401ec97011d647629f70804db3ff4fc-p21",
+        "baseline": {
+          "bestMove": "1222",
+          "score": -130,
+          "nodes": 57618,
+          "completedDepth": 6,
+          "elapsedMs": 48,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1222",
+          "score": -130,
+          "nodes": 57618,
+          "completedDepth": 6,
+          "elapsedMs": 30,
+          "proven": false
+        },
+        "pvLite": [
+          "1222",
+          "1737",
+          "3444",
+          "4645",
+          "4474",
+          "7757"
+        ],
+        "pvDeep": [
+          "1222",
+          "1737",
+          "3444",
+          "4645",
+          "4474",
+          "7757"
+        ]
+      },
+      {
+        "id": "8ea9228e52ab3dca407554daf78b62190f47dfffefa9acba4295e65778a83bd4-p44",
+        "baseline": {
+          "bestMove": "6669",
+          "score": 151,
+          "nodes": 58633,
+          "completedDepth": 6,
+          "elapsedMs": 45,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "6669",
+          "score": 151,
+          "nodes": 58633,
+          "completedDepth": 6,
+          "elapsedMs": 30,
+          "proven": false
+        },
+        "pvLite": [
+          "6669",
+          "1031",
+          "7967",
+          "7666",
+          "2322",
+          "0304"
+        ],
+        "pvDeep": [
+          "6669",
+          "1031",
+          "7967",
+          "7666",
+          "2322",
+          "0304"
+        ]
+      },
+      {
+        "id": "94fe16a70c08dda767e22484f5bfcf15ca23987bf2f2da63b161594811b8057f-p49",
+        "baseline": {
+          "bestMove": "6265",
+          "score": 380,
+          "nodes": 35577,
+          "completedDepth": 6,
+          "elapsedMs": 30,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "6265",
+          "score": 380,
+          "nodes": 35577,
+          "completedDepth": 6,
+          "elapsedMs": 20,
+          "proven": false
+        },
+        "pvLite": [
+          "6265",
+          "3666",
+          "7075",
+          "2947",
+          "6505",
+          "5505"
+        ],
+        "pvDeep": [
+          "6265",
+          "3666",
+          "7075",
+          "2947",
+          "6505",
+          "5505"
+        ]
+      },
+      {
+        "id": "ae6f2f9cabf55cc6d1dc6903eab447a852d6ebc695f889c442506cd900602972-p90",
+        "baseline": {
+          "bestMove": "4355",
+          "score": -20,
+          "nodes": 23273,
+          "completedDepth": 6,
+          "elapsedMs": 22,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "4355",
+          "score": -20,
+          "nodes": 23273,
+          "completedDepth": 6,
+          "elapsedMs": 15,
+          "proven": false
+        },
+        "pvLite": [
+          "4355",
+          "3041",
+          "4544",
+          "1624"
+        ],
+        "pvDeep": [
+          "4355",
+          "3041",
+          "4544",
+          "1624"
+        ]
+      },
+      {
+        "id": "c30b22cdb499e459b05887e66b1d38972c2b5b716455d681774b0c680a68615d-p47",
+        "baseline": {
+          "bestMove": "1656",
+          "score": 402,
+          "nodes": 61200,
+          "completedDepth": 6,
+          "elapsedMs": 54,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1656",
+          "score": 402,
+          "nodes": 61200,
+          "completedDepth": 6,
+          "elapsedMs": 34,
+          "proven": false
+        },
+        "pvLite": [
+          "1656",
+          "5156",
+          "6042",
+          "5626",
+          "7414",
+          "1727"
+        ],
+        "pvDeep": [
+          "1656",
+          "5156",
+          "6042",
+          "5626",
+          "7414",
+          "1727"
+        ]
+      },
+      {
+        "id": "e4df8fb60f47c41dee557cbbd9e95e612595a1e42c6dcc1445aea0e01081eac8-p16",
+        "baseline": {
+          "bestMove": "6353",
+          "score": -115,
+          "nodes": 44884,
+          "completedDepth": 6,
+          "elapsedMs": 40,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "6353",
+          "score": -115,
+          "nodes": 44884,
+          "completedDepth": 6,
+          "elapsedMs": 27,
+          "proven": false
+        },
+        "pvLite": [
+          "6353",
+          "7075",
+          "6665",
+          "7565",
+          "1927",
+          "4344"
+        ],
+        "pvDeep": [
+          "6353",
+          "7075",
+          "6665",
+          "7565",
+          "1927",
+          "4344"
+        ]
+      },
+      {
+        "id": "0af3d82b636b07c386e328183fcfe5604aec9fedb245ac29c53f8a76326f535c-p38",
+        "baseline": {
+          "bestMove": "1555",
+          "score": -7,
+          "nodes": 31323,
+          "completedDepth": 6,
+          "elapsedMs": 28,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1555",
+          "score": -7,
+          "nodes": 31323,
+          "completedDepth": 6,
+          "elapsedMs": 21,
+          "proven": false
+        },
+        "pvLite": [
+          "1555",
+          "8162",
+          "2625",
+          "2425",
+          "5525",
+          "6254"
+        ],
+        "pvDeep": [
+          "1555",
+          "8162",
+          "2625",
+          "2425",
+          "5525",
+          "6254"
+        ]
+      },
+      {
+        "id": "1f33acaccc930140e5014c491a1a5bb994a0a0cde51267339c60f9c05663e6d1-p47",
+        "baseline": {
+          "bestMove": "1415",
+          "score": 761,
+          "nodes": 456708,
+          "completedDepth": 6,
+          "elapsedMs": 373,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1415",
+          "score": 761,
+          "nodes": 456708,
+          "completedDepth": 6,
+          "elapsedMs": 237,
+          "proven": false
+        },
+        "pvLite": [
+          "1415",
+          "7775",
+          "8646",
+          "5948",
+          "1545",
+          "5747"
+        ],
+        "pvDeep": [
+          "1415",
+          "7775",
+          "8646",
+          "5948",
+          "1545",
+          "5747"
+        ]
+      },
+      {
+        "id": "4b763f9f774431de96d7feb736ab179d35b7fa678d0a62debc7f52d463c3ee13-p82",
+        "baseline": {
+          "bestMove": "4465",
+          "score": -296,
+          "nodes": 51598,
+          "completedDepth": 6,
+          "elapsedMs": 38,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "4465",
+          "score": -296,
+          "nodes": 51598,
+          "completedDepth": 6,
+          "elapsedMs": 27,
+          "proven": false
+        },
+        "pvLite": [
+          "4465",
+          "1617",
+          "4335",
+          "6169",
+          "3343",
+          "7666"
+        ],
+        "pvDeep": [
+          "4465",
+          "1617",
+          "4335",
+          "6169",
+          "3343",
+          "7666"
+        ]
+      },
+      {
+        "id": "8b48a5ced9e99f52f36905ee113a5742a280fd7464c1b0c062d367cba4259752-p45",
+        "baseline": {
+          "bestMove": "3834",
+          "score": -47,
+          "nodes": 103434,
+          "completedDepth": 6,
+          "elapsedMs": 72,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "3834",
+          "score": -47,
+          "nodes": 103434,
+          "completedDepth": 6,
+          "elapsedMs": 49,
+          "proven": false
+        },
+        "pvLite": [
+          "3834",
+          "5948",
+          "6364",
+          "6564",
+          "2425",
+          "5654"
+        ],
+        "pvDeep": [
+          "3834",
+          "5948",
+          "6364",
+          "6564",
+          "2425",
+          "5654"
+        ]
+      },
+      {
+        "id": "9efd1cb6d5244eee90fcaac5949b79cd5b95aeb4e241449d99d89477665a5e2e-p21",
+        "baseline": {
+          "bestMove": "4122",
+          "score": -25,
+          "nodes": 79054,
+          "completedDepth": 6,
+          "elapsedMs": 65,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "4122",
+          "score": -25,
+          "nodes": 79054,
+          "completedDepth": 6,
+          "elapsedMs": 45,
+          "proven": false
+        },
+        "pvLite": [
+          "4122",
+          "3948",
+          "5041",
+          "8685",
+          "2234",
+          "1333"
+        ],
+        "pvDeep": [
+          "4122",
+          "3948",
+          "5041",
+          "8685",
+          "2234",
+          "1333"
+        ]
+      },
+      {
+        "id": "a1966195578d7921a939bdf19a0fc126a303f0b06ad773c1e93c036bc89d454f-p12",
+        "baseline": {
+          "bestMove": "5948",
+          "score": 79,
+          "nodes": 80056,
+          "completedDepth": 6,
+          "elapsedMs": 63,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "5948",
+          "score": 79,
+          "nodes": 80056,
+          "completedDepth": 6,
+          "elapsedMs": 42,
+          "proven": false
+        },
+        "pvLite": [
+          "5948",
+          "3041",
+          "1915"
+        ],
+        "pvDeep": [
+          "5948",
+          "3041",
+          "1915"
+        ]
+      },
+      {
+        "id": "f08a07e30411956eac42f50f3ec1de5690192c0ed869462a6193a923d21a1877-p35",
+        "baseline": {
+          "bestMove": "3474",
+          "score": -179,
+          "nodes": 51027,
+          "completedDepth": 6,
+          "elapsedMs": 46,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "3474",
+          "score": -179,
+          "nodes": 51027,
+          "completedDepth": 6,
+          "elapsedMs": 29,
+          "proven": false
+        },
+        "pvLite": [
+          "3474",
+          "5948",
+          "5041",
+          "3747",
+          "1013",
+          "4645"
+        ],
+        "pvDeep": [
+          "3474",
+          "5948",
+          "5041",
+          "3747",
+          "1013",
+          "4645"
+        ]
+      },
+      {
+        "id": "f26c89c8d0dd2d9cd34376ccf035faef91976d1f7bb222a64df5d3246ac2862d-p40",
+        "baseline": {
+          "bestMove": "1712",
+          "score": 149,
+          "nodes": 54208,
+          "completedDepth": 6,
+          "elapsedMs": 39,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1712",
+          "score": 149,
+          "nodes": 54208,
+          "completedDepth": 6,
+          "elapsedMs": 25,
+          "proven": false
+        },
+        "pvLite": [
+          "1712",
+          "1012",
+          "1523",
+          "1219",
+          "7973",
+          "8252"
+        ],
+        "pvDeep": [
+          "1712",
+          "1012",
+          "1523",
+          "1219",
+          "7973",
+          "8252"
+        ]
+      },
+      {
+        "id": "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44",
+        "baseline": {
+          "bestMove": "6242",
+          "score": 79,
+          "nodes": 118595,
+          "completedDepth": 6,
+          "elapsedMs": 99,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "6242",
+          "score": 79,
+          "nodes": 118595,
+          "completedDepth": 6,
+          "elapsedMs": 63,
+          "proven": false
+        },
+        "pvLite": [
+          "6242",
+          "8525",
+          "6564",
+          "1014",
+          "0504",
+          "0304"
+        ],
+        "pvDeep": [
+          "6242",
+          "8525",
+          "6564",
+          "1014",
+          "0504",
+          "0304"
+        ]
+      },
+      {
+        "id": "0af40216c98b104b399c2eb73c67f273d73e84d18c67576af5ea474262e32e5b-p9",
+        "baseline": {
+          "bestMove": "1014",
+          "score": 13,
+          "nodes": 133194,
+          "completedDepth": 6,
+          "elapsedMs": 122,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1014",
+          "score": 13,
+          "nodes": 133194,
+          "completedDepth": 6,
+          "elapsedMs": 71,
+          "proven": false
+        },
+        "pvLite": [
+          "1014",
+          "7775",
+          "3041",
+          "3948",
+          "8384"
+        ],
+        "pvDeep": [
+          "1014",
+          "7775",
+          "3041",
+          "3948",
+          "8384"
+        ]
+      },
+      {
+        "id": "f1cc23a677b9f8cca6127e5dc3bbd7693bbc6859e21b22f8f8ec68654d28164f-p7",
+        "baseline": {
+          "bestMove": "1022",
+          "score": 27,
+          "nodes": 41253,
+          "completedDepth": 6,
+          "elapsedMs": 41,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1022",
+          "score": 27,
+          "nodes": 41253,
+          "completedDepth": 6,
+          "elapsedMs": 24,
+          "proven": false
+        },
+        "pvLite": [
+          "1022",
+          "3948",
+          "6254",
+          "7363",
+          "3041",
+          "1927"
+        ],
+        "pvDeep": [
+          "1022",
+          "3948",
+          "6254",
+          "7363",
+          "3041",
+          "1927"
+        ]
+      },
+      {
+        "id": "fa8307e1b33020679b5a317bf2ec9623394a2db2bbcd651748cab45a8f0a55cb-p14",
+        "baseline": {
+          "bestMove": "4757",
+          "score": 15,
+          "nodes": 86230,
+          "completedDepth": 6,
+          "elapsedMs": 100,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "4757",
+          "score": 15,
+          "nodes": 86230,
+          "completedDepth": 6,
+          "elapsedMs": 50,
+          "proven": false
+        },
+        "pvLite": [
+          "4757",
+          "3626",
+          "2947",
+          "3041",
+          "0939",
+          "4246"
+        ],
+        "pvDeep": [
+          "4757",
+          "3626",
+          "2947",
+          "3041",
+          "0939",
+          "4246"
+        ]
+      },
+      {
+        "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+        "baseline": {
+          "bestMove": "4839",
+          "score": -555,
+          "nodes": 2081,
+          "completedDepth": 6,
+          "elapsedMs": 8,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "4839",
+          "score": -555,
+          "nodes": 2081,
+          "completedDepth": 6,
+          "elapsedMs": 5,
+          "proven": false
+        },
+        "pvLite": [
+          "4839",
+          "5818",
+          "7870",
+          "4150",
+          "7073",
+          "0627"
+        ],
+        "pvDeep": [
+          "4839",
+          "5818",
+          "7870",
+          "4150",
+          "7073",
+          "0627"
+        ]
+      },
+      {
+        "id": "2a13f6dfc6c494d674300c2e3fb7ed5675ac2915316cb46aeb1378def6e287b0-p75",
+        "baseline": {
+          "bestMove": "6626",
+          "score": -95,
+          "nodes": 28741,
+          "completedDepth": 6,
+          "elapsedMs": 28,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "6626",
+          "score": -95,
+          "nodes": 28741,
+          "completedDepth": 6,
+          "elapsedMs": 14,
+          "proven": false
+        },
+        "pvLite": [
+          "6626",
+          "1312",
+          "0209",
+          "2303",
+          "0959",
+          "4544"
+        ],
+        "pvDeep": [
+          "6626",
+          "1312",
+          "0209",
+          "2303",
+          "0959",
+          "4544"
+        ]
+      },
+      {
+        "id": "756f9aa4e752a071989303d0ea755076abd4779ea7642883ac6b11eb8d42ee56-p57",
+        "baseline": {
+          "bestMove": "8667",
+          "score": -53,
+          "nodes": 14960,
+          "completedDepth": 6,
+          "elapsedMs": 16,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "8667",
+          "score": -53,
+          "nodes": 14960,
+          "completedDepth": 6,
+          "elapsedMs": 9,
+          "proven": false
+        },
+        "pvLite": [
+          "8667",
+          "8343",
+          "6755"
+        ],
+        "pvDeep": [
+          "8667",
+          "8343",
+          "6755"
+        ]
+      },
+      {
+        "id": "a64ae2487fabfc1724be285391b08eb2eae570c0577b8b9413b5140c7629694b-p70",
+        "baseline": {
+          "bestMove": "6959",
+          "score": -58,
+          "nodes": 5344,
+          "completedDepth": 6,
+          "elapsedMs": 8,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "6959",
+          "score": -58,
+          "nodes": 5344,
+          "completedDepth": 6,
+          "elapsedMs": 6,
+          "proven": false
+        },
+        "pvLite": [
+          "6959",
+          "6856",
+          "4849",
+          "3040",
+          "5748",
+          "5644"
+        ],
+        "pvDeep": [
+          "6959",
+          "6856",
+          "4849",
+          "3040",
+          "5748",
+          "5644"
+        ]
+      },
+      {
+        "id": "cda2a373d31f092d798b54590e85e3334ecc1e44cf1dec48676b3b131b8f0d23-p125",
+        "baseline": {
+          "bestMove": "4634",
+          "score": -36,
+          "nodes": 48172,
+          "completedDepth": 6,
+          "elapsedMs": 46,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "4634",
+          "score": -36,
+          "nodes": 48172,
+          "completedDepth": 6,
+          "elapsedMs": 28,
+          "proven": false
+        },
+        "pvLite": [
+          "4634",
+          "5557",
+          "8616",
+          "5967",
+          "1619",
+          "4839"
+        ],
+        "pvDeep": [
+          "4634",
+          "5557",
+          "8616",
+          "5967",
+          "1619",
+          "4839"
+        ]
+      },
+      {
+        "id": "e7941b8aa3b99522620c0f460757af46a2ce32d9ab789207baad2290f57ce26b-p108",
+        "baseline": {
+          "bestMove": "4658",
+          "score": -362,
+          "nodes": 34823,
+          "completedDepth": 6,
+          "elapsedMs": 34,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "4658",
+          "score": -362,
+          "nodes": 34823,
+          "completedDepth": 6,
+          "elapsedMs": 19,
+          "proven": false
+        },
+        "pvLite": [
+          "4658"
+        ],
+        "pvDeep": [
+          "4658"
+        ]
+      },
+      {
+        "id": "advanced-pawn-and-horse",
+        "baseline": {
+          "bestMove": "4353",
+          "score": 144,
+          "nodes": 6611,
+          "completedDepth": 6,
+          "elapsedMs": 12,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "4353",
+          "score": 144,
+          "nodes": 6611,
+          "completedDepth": 6,
+          "elapsedMs": 7,
+          "proven": false
+        },
+        "pvLite": [
+          "4353",
+          "3041",
+          "2544"
+        ],
+        "pvDeep": [
+          "4353",
+          "3041",
+          "2544"
+        ]
+      },
+      {
+        "id": "cannon-and-pawn",
+        "baseline": {
+          "bestMove": "2416",
+          "score": -269,
+          "nodes": 9403,
+          "completedDepth": 6,
+          "elapsedMs": 12,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "2416",
+          "score": -269,
+          "nodes": 9403,
+          "completedDepth": 6,
+          "elapsedMs": 7,
+          "proven": false
+        },
+        "pvLite": [
+          "2416",
+          "3748",
+          "1628",
+          "4959",
+          "2836",
+          "1545"
+        ],
+        "pvDeep": [
+          "2416",
+          "3748",
+          "1628",
+          "4959",
+          "2836",
+          "1545"
+        ]
+      },
+      {
+        "id": "horse-and-bishop",
+        "baseline": {
+          "bestMove": "5556",
+          "score": 206,
+          "nodes": 6222,
+          "completedDepth": 6,
+          "elapsedMs": 10,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "5556",
+          "score": 206,
+          "nodes": 6222,
+          "completedDepth": 6,
+          "elapsedMs": 6,
+          "proven": false
+        },
+        "pvLite": [
+          "5556",
+          "1523",
+          "5657",
+          "4939",
+          "2243",
+          "2344"
+        ],
+        "pvDeep": [
+          "5556",
+          "1523",
+          "5657",
+          "4939",
+          "2243",
+          "2344"
+        ]
+      },
+      {
+        "id": "rook-against-horse-pawns",
+        "baseline": {
+          "bestMove": "0616",
+          "score": -119,
+          "nodes": 13909,
+          "completedDepth": 6,
+          "elapsedMs": 17,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "0616",
+          "score": -119,
+          "nodes": 13909,
+          "completedDepth": 6,
+          "elapsedMs": 10,
+          "proven": false
+        },
+        "pvLite": [
+          "0616",
+          "4151",
+          "1614",
+          "3446",
+          "1416",
+          "4627"
+        ],
+        "pvDeep": [
+          "0616",
+          "4151",
+          "1614",
+          "3446",
+          "1416",
+          "4627"
+        ]
+      },
+      {
+        "id": "double-rook-mate",
+        "baseline": {
+          "bestMove": "0151",
+          "score": 998998,
+          "nodes": 6,
+          "completedDepth": 1,
+          "elapsedMs": 5,
+          "proven": true
+        },
+        "currentOff": {
+          "bestMove": "0151",
+          "score": 998998,
+          "nodes": 6,
+          "completedDepth": 1,
+          "elapsedMs": 4,
+          "proven": true
+        },
+        "pvLite": [
+          "0151"
+        ],
+        "pvDeep": [
+          "0151"
+        ]
+      },
+      {
+        "id": "horse-stalemate",
+        "baseline": {
+          "bestMove": "0120",
+          "score": 998998,
+          "nodes": 1,
+          "completedDepth": 1,
+          "elapsedMs": 5,
+          "proven": true
+        },
+        "currentOff": {
+          "bestMove": "0120",
+          "score": 998998,
+          "nodes": 1,
+          "completedDepth": 1,
+          "elapsedMs": 4,
+          "proven": true
+        },
+        "pvLite": [
+          "0120"
+        ],
+        "pvDeep": [
+          "0120"
+        ]
+      },
+      {
+        "id": "only-evasion",
+        "baseline": {
+          "bestMove": "4959",
+          "score": -998997,
+          "nodes": 26,
+          "completedDepth": 2,
+          "elapsedMs": 5,
+          "proven": true
+        },
+        "currentOff": {
+          "bestMove": "4959",
+          "score": -998997,
+          "nodes": 26,
+          "completedDepth": 2,
+          "elapsedMs": 3,
+          "proven": true
+        },
+        "pvLite": [
+          "4959",
+          "4548"
+        ],
+        "pvDeep": [
+          "4959",
+          "4548"
+        ]
+      },
+      {
+        "id": "quiet-horse-mate",
+        "baseline": {
+          "bestMove": "2311",
+          "score": 998994,
+          "nodes": 47062,
+          "completedDepth": 6,
+          "elapsedMs": 44,
+          "proven": true
+        },
+        "currentOff": {
+          "bestMove": "2311",
+          "score": 998994,
+          "nodes": 47062,
+          "completedDepth": 6,
+          "elapsedMs": 35,
+          "proven": true
+        },
+        "pvLite": [
+          "2311",
+          "5059",
+          "4959",
+          "2425",
+          "7570"
+        ],
+        "pvDeep": [
+          "2311",
+          "5059",
+          "4959",
+          "2425",
+          "7570"
+        ]
+      }
+    ]
+  },
+  "nnue": {
+    "positions": 7,
+    "nodesPerMode": 336185,
+    "weights": "xiangqi-v4.nnue",
+    "weightsSha256": "b98b389c4b7dc56c065aaed5473091f5b4e33242f0ed87e35c8041da7fa9167a",
+    "records": [
+      {
+        "id": "18c408ebada339aa5e6e215dac88ac7763ac6b187fb1d15abaead4335bd358cc-p13",
+        "category": "opening",
+        "baseline": {
+          "bestMove": "1031",
+          "score": 40,
+          "nodes": 90971,
+          "completedDepth": 6,
+          "elapsedMs": 66,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1031",
+          "score": 40,
+          "nodes": 90971,
+          "completedDepth": 6,
+          "elapsedMs": 65,
+          "proven": false
+        },
+        "currentLite": {
+          "bestMove": "1031",
+          "score": 40,
+          "completedDepth": 6,
+          "seldepth": 12,
+          "workers": 1,
+          "nodes": 90971,
+          "elapsedUs": 60235,
+          "elapsedMs": 60.235,
+          "nps": 1510270.0,
+          "proven": false,
+          "rootGraphSolved": false,
+          "pv": [
+            "1031",
+            "0908",
+            "0304"
+          ],
+          "pvSource": "legal TT prefix from published root move"
+        },
+        "currentDeep": {
+          "bestMove": "1031",
+          "score": 40,
+          "completedDepth": 6,
+          "seldepth": 12,
+          "workers": 1,
+          "nodes": 90971,
+          "elapsedUs": 97176,
+          "elapsedMs": 97.176,
+          "nps": 936147,
+          "proven": false,
+          "rootGraphSolved": false,
+          "pv": [
+            "1031",
+            "0908",
+            "0304"
+          ],
+          "pvSource": "legal TT prefix from published root move"
+        },
+        "modelFormatVersion": 3
+      },
+      {
+        "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+        "category": "middlegame",
+        "baseline": {
+          "bestMove": "4445",
+          "score": 216,
+          "nodes": 32948,
+          "completedDepth": 6,
+          "elapsedMs": 20,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "4445",
+          "score": 216,
+          "nodes": 32948,
+          "completedDepth": 6,
+          "elapsedMs": 21,
+          "proven": false
+        },
+        "currentLite": {
+          "bestMove": "4445",
+          "score": 216,
+          "completedDepth": 6,
+          "seldepth": 12,
+          "workers": 1,
+          "nodes": 32948,
+          "elapsedUs": 21778,
+          "elapsedMs": 21.778,
+          "nps": 1512900.0,
+          "proven": false,
+          "rootGraphSolved": false,
+          "pv": [
+            "4445",
+            "7789",
+            "3415"
+          ],
+          "pvSource": "legal TT prefix from published root move"
+        },
+        "currentDeep": {
+          "bestMove": "4445",
+          "score": 216,
+          "completedDepth": 6,
+          "seldepth": 12,
+          "workers": 1,
+          "nodes": 32948,
+          "elapsedUs": 36074,
+          "elapsedMs": 36.074,
+          "nps": 913345,
+          "proven": false,
+          "rootGraphSolved": false,
+          "pv": [
+            "4445",
+            "7789",
+            "3415"
+          ],
+          "pvSource": "legal TT prefix from published root move"
+        },
+        "modelFormatVersion": 3
+      },
+      {
+        "id": "0af3d82b636b07c386e328183fcfe5604aec9fedb245ac29c53f8a76326f535c-p38",
+        "category": "tactical",
+        "baseline": {
+          "bestMove": "1555",
+          "score": 144,
+          "nodes": 24349,
+          "completedDepth": 6,
+          "elapsedMs": 15,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "1555",
+          "score": 144,
+          "nodes": 24349,
+          "completedDepth": 6,
+          "elapsedMs": 15,
+          "proven": false
+        },
+        "currentLite": {
+          "bestMove": "1555",
+          "score": 144,
+          "completedDepth": 6,
+          "seldepth": 13,
+          "workers": 1,
+          "nodes": 24349,
+          "elapsedUs": 15436,
+          "elapsedMs": 15.436,
+          "nps": 1577420.0,
+          "proven": false,
+          "rootGraphSolved": false,
+          "pv": [
+            "1555",
+            "6050",
+            "5556",
+            "5052",
+            "7571",
+            "1413"
+          ],
+          "pvSource": "legal TT prefix from published root move"
+        },
+        "currentDeep": {
+          "bestMove": "1555",
+          "score": 144,
+          "completedDepth": 6,
+          "seldepth": 13,
+          "workers": 1,
+          "nodes": 24349,
+          "elapsedUs": 25040,
+          "elapsedMs": 25.04,
+          "nps": 972404,
+          "proven": false,
+          "rootGraphSolved": false,
+          "pv": [
+            "1555",
+            "6050",
+            "5556",
+            "5052",
+            "7571",
+            "1413"
+          ],
+          "pvSource": "legal TT prefix from published root move"
+        },
+        "modelFormatVersion": 3
+      },
+      {
+        "id": "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44",
+        "category": "cannon",
+        "baseline": {
+          "bestMove": "0504",
+          "score": 92,
+          "nodes": 179578,
+          "completedDepth": 6,
+          "elapsedMs": 115,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "0504",
+          "score": 92,
+          "nodes": 179578,
+          "completedDepth": 6,
+          "elapsedMs": 115,
+          "proven": false
+        },
+        "currentLite": {
+          "bestMove": "0504",
+          "score": 92,
+          "completedDepth": 6,
+          "seldepth": 14,
+          "workers": 1,
+          "nodes": 179578,
+          "elapsedUs": 111451,
+          "elapsedMs": 111.451,
+          "nps": 1611270.0,
+          "proven": false,
+          "rootGraphSolved": false,
+          "pv": [
+            "0504",
+            "8525",
+            "6947",
+            "2526",
+            "5155",
+            "6465"
+          ],
+          "pvSource": "legal TT prefix from published root move"
+        },
+        "currentDeep": {
+          "bestMove": "0504",
+          "score": 92,
+          "completedDepth": 6,
+          "seldepth": 14,
+          "workers": 1,
+          "nodes": 179578,
+          "elapsedUs": 174935,
+          "elapsedMs": 174.935,
+          "nps": 1026540.0,
+          "proven": false,
+          "rootGraphSolved": false,
+          "pv": [
+            "0504",
+            "8525",
+            "6947",
+            "2526",
+            "5155",
+            "6465"
+          ],
+          "pvSource": "legal TT prefix from published root move"
+        },
+        "modelFormatVersion": 3
+      },
+      {
+        "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+        "category": "rook-horse",
+        "baseline": {
+          "bestMove": "4939",
+          "score": -333,
+          "nodes": 2279,
+          "completedDepth": 6,
+          "elapsedMs": 6,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "4939",
+          "score": -333,
+          "nodes": 2279,
+          "completedDepth": 6,
+          "elapsedMs": 5,
+          "proven": false
+        },
+        "currentLite": {
+          "bestMove": "4939",
+          "score": -333,
+          "completedDepth": 6,
+          "seldepth": 10,
+          "workers": 1,
+          "nodes": 2279,
+          "elapsedUs": 6000,
+          "elapsedMs": 6,
+          "nps": 379833,
+          "proven": false,
+          "rootGraphSolved": false,
+          "pv": [
+            "4939",
+            "0627",
+            "3949",
+            "2746",
+            "7870",
+            "4150"
+          ],
+          "pvSource": "legal TT prefix from published root move"
+        },
+        "currentDeep": {
+          "bestMove": "4939",
+          "score": -333,
+          "completedDepth": 6,
+          "seldepth": 10,
+          "workers": 1,
+          "nodes": 2279,
+          "elapsedUs": 7173,
+          "elapsedMs": 7.173,
+          "nps": 317719,
+          "proven": false,
+          "rootGraphSolved": false,
+          "pv": [
+            "4939",
+            "0627",
+            "3949",
+            "2746",
+            "7870",
+            "4150"
+          ],
+          "pvSource": "legal TT prefix from published root move"
+        },
+        "modelFormatVersion": 3
+      },
+      {
+        "id": "advanced-pawn-and-horse",
+        "category": "sparse",
+        "baseline": {
+          "bestMove": "2513",
+          "score": 239,
+          "nodes": 6054,
+          "completedDepth": 6,
+          "elapsedMs": 9,
+          "proven": false
+        },
+        "currentOff": {
+          "bestMove": "2513",
+          "score": 239,
+          "nodes": 6054,
+          "completedDepth": 6,
+          "elapsedMs": 8,
+          "proven": false
+        },
+        "currentLite": {
+          "bestMove": "2513",
+          "score": 239,
+          "completedDepth": 6,
+          "seldepth": 8,
+          "workers": 1,
+          "nodes": 6054,
+          "elapsedUs": 9770,
+          "elapsedMs": 9.77,
+          "nps": 619652,
+          "proven": false,
+          "rootGraphSolved": false,
+          "pv": [
+            "2513",
+            "3041",
+            "1305"
+          ],
+          "pvSource": "legal TT prefix from published root move"
+        },
+        "currentDeep": {
+          "bestMove": "2513",
+          "score": 239,
+          "completedDepth": 6,
+          "seldepth": 8,
+          "workers": 1,
+          "nodes": 6054,
+          "elapsedUs": 12957,
+          "elapsedMs": 12.957,
+          "nps": 467238,
+          "proven": false,
+          "rootGraphSolved": false,
+          "pv": [
+            "2513",
+            "3041",
+            "1305"
+          ],
+          "pvSource": "legal TT prefix from published root move"
+        },
+        "modelFormatVersion": 3
+      },
+      {
+        "id": "double-rook-mate",
+        "category": "mate",
+        "baseline": {
+          "bestMove": "0151",
+          "score": 998998,
+          "nodes": 6,
+          "completedDepth": 1,
+          "elapsedMs": 4,
+          "proven": true
+        },
+        "currentOff": {
+          "bestMove": "0151",
+          "score": 998998,
+          "nodes": 6,
+          "completedDepth": 1,
+          "elapsedMs": 4,
+          "proven": true
+        },
+        "currentLite": {
+          "bestMove": "0151",
+          "score": 998998,
+          "completedDepth": 1,
+          "seldepth": 2,
+          "workers": 1,
+          "nodes": 6,
+          "elapsedUs": 4777,
+          "elapsedMs": 4.777,
+          "nps": 1256.02,
+          "proven": true,
+          "rootGraphSolved": false,
+          "pv": [
+            "0151"
+          ],
+          "pvSource": "published root move"
+        },
+        "currentDeep": {
+          "bestMove": "0151",
+          "score": 998998,
+          "completedDepth": 1,
+          "seldepth": 2,
+          "workers": 1,
+          "nodes": 6,
+          "elapsedUs": 4881,
+          "elapsedMs": 4.881,
+          "nps": 1229.26,
+          "proven": true,
+          "rootGraphSolved": false,
+          "pv": [
+            "0151"
+          ],
+          "pvSource": "published root move"
+        },
+        "modelFormatVersion": 3
+      }
+    ]
+  }
+}

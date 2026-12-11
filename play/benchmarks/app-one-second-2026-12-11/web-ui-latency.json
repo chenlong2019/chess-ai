@@ -1,0 +1,360 @@
+{
+  "measurement": "Mobile-sized (390x844) headless Chromium, local Expo production web export and loopback C++ service. Each trial starts from Home in an empty browser context. The human clicks a red piece and its legal destination. Input-to-board starts at the browser pointerup event on that destination and ends when the UI's move counter changes to two. Opponent-turn-to-reply measures the DOM update from one half-move to two. Search geometry was computed from the rendered board. The C++ legal command independently checked every black reply from its parent position.",
+  "engineSha256": "23d4c9ba37bed6c7716de2bb8cfde1df6a0d6062458c3784e0df090cfde97b1f",
+  "mode": "Underlying C++ defaults, classic evaluation, auto (8 threads), no cloud opening or endgame books.",
+  "networkCases": "In hung cases, Playwright stalls POST /api/search. Confirmed cancellation and exactly one AI reply, also after an extra 150 ms. The transport never delivered a move.",
+  "legacy": "The first context restored its actual game after replacing the persisted per-move setting with 60000. The 1-second radio remained selected, and the custom field rejected 5 seconds.",
+  "normalMedianMs": 914.35,
+  "normalMaxMs": 935.7,
+  "trials": [
+    {
+      "i": 1,
+      "kind": "normal",
+      "human": "7747",
+      "ai": "1242",
+      "legal": true,
+      "selectedMs": 1000,
+      "inputToBoardMs": 935.7,
+      "opponentTurnToReplyMs": 928.5,
+      "requests": [
+        {
+          "path": "/api/search",
+          "at": 100.7,
+          "timeMs": 806,
+          "returned": 930.9,
+          "aborted": null
+        }
+      ],
+      "sample": {
+        "source": "search",
+        "depth": 10,
+        "totalMs": 925,
+        "moveBudgetMs": 1000,
+        "engineMs": 810
+      },
+      "pageErrors": [],
+      "legacy60sDisplays1s": true
+    },
+    {
+      "i": 2,
+      "kind": "normal",
+      "human": "1927",
+      "ai": "1022",
+      "legal": true,
+      "selectedMs": 1000,
+      "inputToBoardMs": 914.5,
+      "opponentTurnToReplyMs": 910.6,
+      "requests": [
+        {
+          "path": "/api/search",
+          "at": 6.8,
+          "timeMs": 897,
+          "returned": 909.3,
+          "aborted": null
+        }
+      ],
+      "sample": {
+        "source": "search",
+        "depth": 9,
+        "totalMs": 906,
+        "moveBudgetMs": 1000,
+        "engineMs": 898
+      },
+      "pageErrors": []
+    },
+    {
+      "i": 3,
+      "kind": "normal",
+      "human": "6665",
+      "ai": "5041",
+      "legal": true,
+      "selectedMs": 1000,
+      "inputToBoardMs": 913.8,
+      "opponentTurnToReplyMs": 909.6,
+      "requests": [
+        {
+          "path": "/api/search",
+          "at": 7.3,
+          "timeMs": 896,
+          "returned": 908.3,
+          "aborted": null
+        }
+      ],
+      "sample": {
+        "source": "search",
+        "depth": 9,
+        "totalMs": 905,
+        "moveBudgetMs": 1000,
+        "engineMs": 896
+      },
+      "pageErrors": []
+    },
+    {
+      "i": 4,
+      "kind": "normal",
+      "human": "7967",
+      "ai": "3041",
+      "legal": true,
+      "selectedMs": 1000,
+      "inputToBoardMs": 914.2,
+      "opponentTurnToReplyMs": 909.2,
+      "requests": [
+        {
+          "path": "/api/search",
+          "at": 8.2,
+          "timeMs": 896,
+          "returned": 909.4,
+          "aborted": null
+        }
+      ],
+      "sample": {
+        "source": "search",
+        "depth": 9,
+        "totalMs": 905,
+        "moveBudgetMs": 1000,
+        "engineMs": 896
+      },
+      "pageErrors": []
+    },
+    {
+      "i": 5,
+      "kind": "normal",
+      "human": "0605",
+      "ai": "1022",
+      "legal": true,
+      "selectedMs": 1000,
+      "inputToBoardMs": 914.5,
+      "opponentTurnToReplyMs": 910,
+      "requests": [
+        {
+          "path": "/api/search",
+          "at": 7.5,
+          "timeMs": 897,
+          "returned": 909.4,
+          "aborted": null
+        }
+      ],
+      "sample": {
+        "source": "search",
+        "depth": 9,
+        "totalMs": 906,
+        "moveBudgetMs": 1000,
+        "engineMs": 897
+      },
+      "pageErrors": []
+    },
+    {
+      "i": 6,
+      "kind": "normal",
+      "human": "1747",
+      "ai": "7242",
+      "legal": true,
+      "selectedMs": 1000,
+      "inputToBoardMs": 921.5,
+      "opponentTurnToReplyMs": 917.5,
+      "requests": [
+        {
+          "path": "/api/search",
+          "at": 6.9,
+          "timeMs": 897,
+          "returned": 916.1,
+          "aborted": null
+        }
+      ],
+      "sample": {
+        "source": "search",
+        "depth": 10,
+        "totalMs": 913,
+        "moveBudgetMs": 1000,
+        "engineMs": 897
+      },
+      "pageErrors": []
+    },
+    {
+      "i": 7,
+      "kind": "normal",
+      "human": "4645",
+      "ai": "1242",
+      "legal": true,
+      "selectedMs": 1000,
+      "inputToBoardMs": 914.1,
+      "opponentTurnToReplyMs": 909.3,
+      "requests": [
+        {
+          "path": "/api/search",
+          "at": 8.1,
+          "timeMs": 896,
+          "returned": 908.9,
+          "aborted": null
+        }
+      ],
+      "sample": {
+        "source": "search",
+        "depth": 10,
+        "totalMs": 905,
+        "moveBudgetMs": 1000,
+        "engineMs": 896
+      },
+      "pageErrors": []
+    },
+    {
+      "i": 8,
+      "kind": "normal",
+      "human": "2625",
+      "ai": "7242",
+      "legal": true,
+      "selectedMs": 1000,
+      "inputToBoardMs": 914.2,
+      "opponentTurnToReplyMs": 909.9,
+      "requests": [
+        {
+          "path": "/api/search",
+          "at": 7.3,
+          "timeMs": 896,
+          "returned": 908.8,
+          "aborted": null
+        }
+      ],
+      "sample": {
+        "source": "search",
+        "depth": 8,
+        "totalMs": 905,
+        "moveBudgetMs": 1000,
+        "engineMs": 897
+      },
+      "pageErrors": []
+    },
+    {
+      "i": 9,
+      "kind": "hung",
+      "human": "7747",
+      "ai": "0001",
+      "legal": true,
+      "selectedMs": 1000,
+      "inputToBoardMs": 955.2,
+      "opponentTurnToReplyMs": 950.5,
+      "requests": [
+        {
+          "path": "/api/search",
+          "at": 8.1,
+          "timeMs": 896,
+          "aborted": 950.3,
+          "returned": null
+        }
+      ],
+      "sample": {
+        "source": "backup",
+        "depth": 0,
+        "totalMs": 946,
+        "moveBudgetMs": 1000
+      },
+      "pageErrors": []
+    },
+    {
+      "i": 10,
+      "kind": "hung",
+      "human": "1927",
+      "ai": "0001",
+      "legal": true,
+      "selectedMs": 1000,
+      "inputToBoardMs": 955.6,
+      "opponentTurnToReplyMs": 950.7,
+      "requests": [
+        {
+          "path": "/api/search",
+          "at": 8.4,
+          "timeMs": 896,
+          "aborted": 951.1,
+          "returned": null
+        }
+      ],
+      "sample": {
+        "source": "backup",
+        "depth": 0,
+        "totalMs": 947,
+        "moveBudgetMs": 1000
+      },
+      "pageErrors": []
+    },
+    {
+      "i": 11,
+      "kind": "hung",
+      "human": "6665",
+      "ai": "0001",
+      "legal": true,
+      "selectedMs": 1000,
+      "inputToBoardMs": 955.6,
+      "opponentTurnToReplyMs": 950.9,
+      "requests": [
+        {
+          "path": "/api/search",
+          "at": 7.9,
+          "timeMs": 896,
+          "aborted": 951,
+          "returned": null
+        }
+      ],
+      "sample": {
+        "source": "backup",
+        "depth": 0,
+        "totalMs": 947,
+        "moveBudgetMs": 1000
+      },
+      "pageErrors": []
+    },
+    {
+      "i": 12,
+      "kind": "beginner",
+      "human": "7967",
+      "ai": "1022",
+      "legal": true,
+      "selectedMs": 200,
+      "inputToBoardMs": 163.7,
+      "opponentTurnToReplyMs": 159.5,
+      "requests": [
+        {
+          "path": "/api/search",
+          "at": 7.2,
+          "timeMs": 146,
+          "returned": 158.5,
+          "aborted": null
+        }
+      ],
+      "sample": {
+        "source": "search",
+        "depth": 8,
+        "totalMs": 155,
+        "moveBudgetMs": 200,
+        "engineMs": 147
+      },
+      "pageErrors": []
+    },
+    {
+      "i": 13,
+      "kind": "panel",
+      "human": "7747",
+      "ai": "1022",
+      "legal": true,
+      "selectedMs": 1000,
+      "inputToBoardMs": 933.5,
+      "opponentTurnToReplyMs": 926.9,
+      "requests": [
+        {
+          "path": "/api/search",
+          "at": 88.2,
+          "timeMs": 818,
+          "returned": 928.1,
+          "aborted": null
+        }
+      ],
+      "sample": {
+        "source": "search",
+        "depth": 9,
+        "totalMs": 923,
+        "moveBudgetMs": 1000,
+        "engineMs": 818
+      },
+      "pageErrors": []
+    }
+  ]
+}

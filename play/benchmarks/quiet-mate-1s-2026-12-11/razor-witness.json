@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "candidateSha256": "6344452966aab535761c09456a0cef62264cab5e3d82948d687cba5a7df5261b",
+  "candidateSearchSourceSha256": "49b25c925145a9bf5622aefb5afd758fcdcad3761c17601ef536a8027db8d509",
+  "positionHash": "14861560207105272064",
+  "mode": "Only confirmed mate guards at the target hash are logged. The published root result and node count match the regular depth-eight candidate.",
+  "sameRoot": {
+    "bestMove": "1015",
+    "score": 83,
+    "nodes": 352965,
+    "completedDepth": 8,
+    "elapsedMs": 171,
+    "proven": false
+  },
+  "events": [
+    {
+      "move": "2529",
+      "path": [
+        "1015",
+        "2715",
+        "3339",
+        "4948",
+        "3938",
+        "4849",
+        "1719",
+        "2907"
+      ],
+      "ply": 8,
+      "alpha": -81,
+      "beta": -80,
+      "static": -513,
+      "qScore": -377,
+      "mateScore": 998990
+    }
+  ]
+}

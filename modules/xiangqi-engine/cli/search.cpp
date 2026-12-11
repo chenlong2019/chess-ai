@@ -1,6 +1,7 @@
 #include "xiangqi.hpp"
 #include "endgame.hpp"
 #include "nnue.hpp"
+#include "diagnostics_report.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -11,7 +12,8 @@
 #include <stdexcept>
 using namespace xiangqi;
 namespace {
-Result searchWithRootGraph(const Position& position,Options& options,bool useGraph) {
+Result searchWithRootGraph(const Position& position,Options& options,bool useGraph,
+                           cli::GraphObservation* graph) {
     using Clock=std::chrono::steady_clock;
     using Ms=std::chrono::milliseconds;
     if(useGraph && !options.fixedDepth && !options.stats && (position.own[0]|position.own[1]).count()<=4) {
@@ -21,15 +23,22 @@ Result searchWithRootGraph(const Position& position,Options& options,bool useGra
         const auto start=Clock::now();
         const auto budget=options.milliseconds;
         const int slice=std::max(1,int(std::int64_t(budget)*7/10));
+        if(graph) graph->attempted=true;
         {
             EndgameSolver solver;
             if(auto solved=solver.solve(position,options.reversibleHistory,options.banned,slice)) {
                 const int sign=(solved->score>0)-(solved->score<0);
+                if(graph) {
+                    graph->solved=true;
+                    graph->positions=solved->positions;
+                    graph->elapsedUs=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
+                }
                 std::cerr<<"endgame-proof distance "<<(sign?std::to_string(solved->distance):"none")<<'\n';
                 return {solved->move,sign*(998999-std::min(95,solved->distance)),0,solved->positions,1};
             }
         }
         const auto used=std::chrono::duration_cast<Ms>(Clock::now()-start).count();
+        if(graph) graph->elapsedUs=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
         options.milliseconds=std::max(1,budget-int(used));
     }
     return search(position,options);
@@ -62,7 +71,7 @@ EvalWeights readWeights(const std::string& file) {
     return weights;
 }
 
-void printFeatures(bool forNnue,const NnueModel* nnue) {
+void printFeatures(bool forNnue,const NnueModel* nnue,bool searchScore) {
     if(!forNnue) {
         std::cout<<"base";
         for(const char* name:evalFeatureNames) std::cout<<'\t'<<name;
@@ -79,7 +88,10 @@ void printFeatures(bool forNnue,const NnueModel* nnue) {
         const auto pos=Position::parse(board=="start"?initial:board,turn=="black");
         if(forNnue) {
             std::cout<<pos.base<<'\t'<<pos.evaluate();
-            if(nnue) std::cout<<'\t'<<NnueAccumulator(*nnue,pos).evaluate(pos);
+            if(nnue) {
+                const NnueAccumulator accumulator(*nnue,pos);
+                std::cout<<'\t'<<(searchScore ? accumulator.searchScore(pos) : accumulator.evaluate(pos));
+            }
         } else {
             const auto sample=pos.evalSample();
             std::cout<<sample.base;
@@ -104,12 +116,15 @@ bool bookMoveAllowed(Position p,Move move,const std::vector<StepRecord>& history
     return p.attackingPieces && !seen(p);
 }
 
-int searchCommand(int argc,char**argv) {
+int searchCommand(int argc,char**argv,bool persistent=false) {
     std::string board=argc>2?argv[2]:"start",sideName=argc>3?argv[3]:"red";
     if(sideName!="red" && sideName!="black") throw std::invalid_argument("invalid side");
     Position p=Position::parse(board=="start"?initial:board,sideName=="black");
     QStats stats;
     Options o;
+    std::unique_ptr<SearchDiagnostics> diagnostic;
+    cli::ReportRequest report;
+    report.persistent=persistent;
     if(const char* stable=std::getenv("CHESS_CPP_STABLE_ROOT"))
         o.setGameplayPreset(std::string(stable)!="0");
     const char* skipGraph=std::getenv("CHESS_CPP_SKIP_ROOT_GRAPH");
@@ -127,14 +142,37 @@ int searchCommand(int argc,char**argv) {
         if(std::string(argv[i])=="--no-root-graph") { rootGraph=false; --i; continue; }
         if(i+1>=argc) throw std::invalid_argument("missing option value");
         std::string flag=argv[i],arg=argv[i+1];
-        if(flag=="--root-verification" || flag=="--forward-pruning" ||
-           flag=="--singular-extension" || flag=="--root-heuristics") {
+        if(flag=="--diagnostics" || flag=="--diagnostics-table") {
+            if(diagnostic || (arg!="lite" && arg!="deep"))
+                throw std::invalid_argument("select one diagnostics mode: lite or deep");
+            diagnostic=std::make_unique<SearchDiagnostics>();
+            diagnostic->deep=arg=="deep";
+            o.diagnostics=diagnostic.get();
+            report.table=flag=="--diagnostics-table";
+        }
+        else if(flag=="--experiment-id") report.experimentId=arg;
+        else if(flag=="--run-id") report.runId=arg;
+        else if(flag=="--position-id") report.positionId=arg;
+        else if(flag=="--nodes") {
+            if(arg.empty() || arg.find_first_not_of("0123456789")!=arg.npos)
+                throw std::invalid_argument("--nodes expects a positive integer");
+            o.nodeLimit=std::stoull(arg);
+            if(!o.nodeLimit) throw std::invalid_argument("--nodes expects a positive integer");
+            o.fixedDepth=true;
+        }
+        else if(flag=="--root-verification" || flag=="--forward-pruning" ||
+           flag=="--singular-extension" || flag=="--root-heuristics" ||
+           flag=="--pvs" || flag=="--lmr" || flag=="--nmp" || flag=="--tt") {
             if(arg!="0" && arg!="1") throw std::invalid_argument(flag+" expects 0 or 1");
             const bool enabled=arg=="1";
             if(flag=="--root-verification") o.rootVerification=enabled;
             else if(flag=="--forward-pruning") o.forwardPruning=enabled;
             else if(flag=="--singular-extension") o.singularExtension=enabled;
-            else o.rootHeuristics=enabled;
+            else if(flag=="--root-heuristics") o.rootHeuristics=enabled;
+            else if(flag=="--pvs") o.pvs=enabled;
+            else if(flag=="--lmr") o.lmr=enabled;
+            else if(flag=="--nmp") o.nmp=enabled;
+            else o.tt=enabled;
         }
         else if(flag=="--history") o.history.push_back(std::stoull(arg,nullptr,16));
         else if(flag=="--reversible" && suffix.empty() && !arg.empty()) suffix=arg;
@@ -145,13 +183,15 @@ int searchCommand(int argc,char**argv) {
             if(o.quietPlies>nonCaptureLimit) throw std::invalid_argument("quiet plies must be 0..60");
             clockSet=true;
         }
-        else if(flag=="--weights" && !modelSet) { o.weights=readWeights(arg); modelSet=true; }
-        else if(flag=="--nnue" && !modelSet) { o.nnue=NnueModel::load(arg); modelSet=true; }
+        else if(flag=="--weights" && !modelSet) { o.weights=readWeights(arg); modelSet=true; report.modelPath=arg; }
+        else if(flag=="--nnue" && !modelSet) { o.nnue=NnueModel::load(arg); modelSet=true; report.modelPath=arg; }
         else if(flag=="--ban" || flag=="--play") {
             if(arg.size()!=4 || arg.find_first_not_of("0123456789")!=arg.npos || arg[0]>'8' || arg[2]>'8') throw std::invalid_argument("invalid move");
             (flag=="--play"?continuation:o.banned).push_back({arg[0]-'0'+9*(arg[1]-'0'),arg[2]-'0'+9*(arg[3]-'0')});
         } else throw std::invalid_argument("unknown option");
     }
+    if(o.stats && diagnostic) throw std::invalid_argument("choose --profile or --diagnostics");
+    if(o.nodeLimit && o.threads!=1) throw std::invalid_argument("--nodes requires one thread");
     bool completeHistory=!suffix.empty() || (o.history.empty() && o.quietPlies==0);
     if(!suffix.empty()) {
         if(!continuation.empty()) throw std::invalid_argument("--reversible and --play cannot be combined");
@@ -170,9 +210,18 @@ int searchCommand(int argc,char**argv) {
         // also removes uncertainty from a legacy clock or hash prefix.
         completeHistory|=o.reversibleHistory.size()<continuation.size();
     }
+    report.milliseconds=o.milliseconds;
+    report.rootGraph=rootGraph;
+    report.completeHistory=completeHistory;
     auto start=std::chrono::steady_clock::now();
-    auto r=searchWithRootGraph(p,o,rootGraph && completeHistory);
-    auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count();
+    auto r=searchWithRootGraph(p,o,rootGraph && completeHistory,diagnostic ? &report.graph : nullptr);
+    const auto elapsed=std::chrono::steady_clock::now()-start;
+    if(diagnostic) {
+        cli::writeReport(std::cout,report,p,o,r,*diagnostic,
+                         std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count());
+        return 0;
+    }
+    const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
     std::cout<<"bestmove "<<r.best.code()<<" score "<<r.score<<" depth "<<r.depth<<" nodes "<<r.nodes<<" ms "<<ms<<" threads "<<r.workers;
     if(o.fixedDepth) std::cout<<" proven "<<r.proven;
     double ebf=0;
@@ -229,7 +278,7 @@ int serveCommand() {
         args.reserve(words.size());
         for(auto& value:words) args.push_back(value.data());
         try {
-            searchCommand(int(args.size()),args.data());
+            searchCommand(int(args.size()),args.data(),true);
             std::cout<<std::flush;
         } catch(const std::exception& error) {
             std::cout<<"error\t"<<request<<'\t'<<error.what()<<'\n'<<std::flush;
@@ -247,17 +296,26 @@ int main(int argc,char** argv) {
                      <<"search accepts --reversible BOARD,SIDE,MOVES (concatenated XYXY moves; - for none), --no-exchange-probe, --no-root-graph, --no-aspiration\n"
                      <<"search options --root-verification, --forward-pruning, --singular-extension and --root-heuristics take 0 or 1 and override the CHESS_CPP_STABLE_ROOT preset\n"
                      <<"search accepts --fixed-depth (1..64); ignore MS and search to depth or a proven outcome\n"
+                     <<"--nodes N uses a fixed visit budget, ignores MS and requires one thread\n"
+                     <<"--diagnostics lite|deep prints JSON; --diagnostics-table lite|deep prints a summary\n"
+                     <<"--run-id ID --experiment-id ID --position-id ID label a diagnostic report\n"
+                     <<"--pvs, --lmr, --nmp, --tt each accept 0 or 1 for controlled comparisons\n"
                      <<"bookcheck BOARD SIDE MOVE ORIGIN FIRST MOVES prints ok or skip (XYXY moves; - for none)\n"
                      <<"eval and search accept --weights FILE or --nnue FILE\n"
-                     <<"features and nnue-features [--nnue FILE] read BOARD red|black lines from stdin\n"
+                     <<"features and nnue-features [--nnue FILE [--search-score]] read BOARD red|black lines from stdin\n"
                      <<"serve reads tab-separated REQUEST search BOARD SIDE DEPTH MS THREADS OPTIONS from stdin\n";
             return 0;
         }
         if(command=="features" || command=="nnue-features") {
             std::shared_ptr<const NnueModel> nnue;
-            if(command=="nnue-features" && argc==4 && std::string(argv[2])=="--nnue") nnue=NnueModel::load(argv[3]);
-            else if(argc!=2) throw std::invalid_argument("expected features or nnue-features [--nnue FILE]");
-            printFeatures(command=="nnue-features",nnue.get());
+            bool searchScore=false;
+            if(argc!=2) {
+                searchScore=argc==5 && std::string(argv[4])=="--search-score";
+                if(command!="nnue-features" || (argc!=4 && !searchScore) || std::string(argv[2])!="--nnue")
+                    throw std::invalid_argument("expected features or nnue-features [--nnue FILE [--search-score]]");
+                nnue=NnueModel::load(argv[3]);
+            }
+            printFeatures(command=="nnue-features",nnue.get(),searchScore);
             return 0;
         }
         if(command=="serve") return serveCommand();

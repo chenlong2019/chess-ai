@@ -10,6 +10,7 @@ import type { Input, Jobs, SearchTiming, SearchEvaluation } from './analysisJobs
 import { iosCloudBook, requestAnalysis, requestCpp, requestPonder, searchHintToDepth, usesCpp } from './analysisClient';
 import { choosePonderReply, runPonder, type PonderMove } from './ponder';
 import { cloudBookPhase } from './cloudBook';
+import { effectiveMoveTimeMs, defaultMoveTimeMs } from './moveTime';
 import { deepenHint } from './hintSearch';
 import { INITIAL_PIECES } from './initialPosition';
 import type { GridPoint, Piece, PieceColor } from './types';
@@ -27,6 +28,7 @@ export interface Settings {
   cloudOpening?: boolean;
   cloudEndgame?: boolean;
   moveTimeMs: number;
+  customMoveTime?: boolean;
   cppThreads: 'auto' | 1 | 2 | 4;
   red: 'human' | 'ai';
   black: 'human' | 'ai';
@@ -50,7 +52,7 @@ interface RankedMove {
 
 interface Sample {
   ply: number; board: string; turn: PieceColor; name: string; depth?: number;
-  totalMs: number; timing?: SearchTiming; source: 'book' | 'search' | 'static' | 'backup' | 'forced' | 'graph';
+  totalMs: number; moveBudgetMs: number; timing?: SearchTiming; source: 'book' | 'search' | 'static' | 'backup' | 'forced' | 'graph';
 }
 type TimedSample = Sample & { depth: number };
 
@@ -183,7 +185,10 @@ export function readGameRecord(text: string, settings: Settings) {
 
 export function restoreGameSession(session: SavedSession, preferences: Settings): Game {
   const {body, settings, computerMoves, id, started, updated, created, archived, resigned} = session;
-  const {restored} = readGameRecord(body, {...preferences, ...settings});
+  const merged = {...preferences, ...settings};
+  // Older sessions saved the duration alone. Infer their mode from that duration.
+  if (settings?.moveTimeMs !== undefined) merged.customMoveTime = settings.customMoveTime;
+  const {restored} = readGameRecord(body, merged);
   // Legacy sessions reconstruct move ownership from their last saved player settings.
   if (Array.isArray(computerMoves) && computerMoves.length === restored.history.length &&
       computerMoves.every(flag => typeof flag === 'boolean')) {
@@ -266,7 +271,7 @@ function gameAtPly(line: Game, ply: number | null) {
 }
 
 export function useGame(externallyPaused: boolean) {
-  const [line, setGame] = useState(() => initialGame({ red: 'human', black: 'ai', hints: false, candidatePanel: false, predictionArrow: false, music: false, soundEffects: true, cloudOpening: false, cloudEndgame: false, moveTimeMs: 5000, cppThreads: 'auto' }, 'red'));
+  const [line, setGame] = useState(() => initialGame({ red: 'human', black: 'ai', hints: false, candidatePanel: false, predictionArrow: false, music: false, soundEffects: true, cloudOpening: false, cloudEndgame: false, moveTimeMs: defaultMoveTimeMs, cppThreads: 'auto' }, 'red'));
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState('');
   useEffect(() => {
@@ -278,7 +283,7 @@ export function useGame(externallyPaused: boolean) {
       const preferences = prefs ? JSON.parse(prefs) : {};
       const base = { red:'human', black:'ai', hints:false, candidatePanel:panel==='on', predictionArrow:arrow==='on',
         music:music==='on', soundEffects:sounds!=='off', cloudOpening:false, cloudEndgame:false,
-        moveTimeMs:5000, cppThreads:'auto', ...preferences };
+        moveTimeMs:defaultMoveTimeMs, cppThreads:'auto', ...preferences };
       const restored = session ? restoreGameSession(session,base) : initialGame(base,'red');
       if (active) setGame(restored);
     }
@@ -318,12 +323,13 @@ export function useGame(externallyPaused: boolean) {
   const firstMove = game.resigned || draw ? null : legalMove;
   const computer = game.settings[turn] === 'ai';
   const selfplay = game.settings.red === 'ai' && game.settings.black === 'ai';
+  const moveBudget = effectiveMoveTimeMs(game.settings);
   const searchPosition = useMemo(() => ({
     id: game.id, board, turn, history: game.history, computer, selfplay, opening: game.selfplayOpening,
-    budget: game.settings.moveTimeMs, threads: game.settings.cppThreads,
+    budget: moveBudget, threads: game.settings.cppThreads,
     ponder: game.settings.ponder === true,
     cloudOpening: game.settings.cloudOpening === true, cloudEndgame: game.settings.cloudEndgame === true,
-  }), [game.id, board, turn, game.history, computer, selfplay, game.selfplayOpening, game.settings.moveTimeMs, game.settings.cppThreads,
+  }), [game.id, board, turn, game.history, computer, selfplay, game.selfplayOpening, moveBudget, game.settings.cppThreads,
     game.settings.cloudOpening, game.settings.cloudEndgame, game.settings.ponder]);
   const [hintRequest,setHintRequest] = useState<{position:typeof searchPosition; retry:number} | null>(null);
   const manualHint = hintRequest?.position === searchPosition;
@@ -337,11 +343,13 @@ export function useGame(externallyPaused: boolean) {
     if (paused || !firstMove || !quickCandidates) return;
     let active = true;
     const timer = setTimeout(async () => {
-      const moves = await requestAnalysis('hints', { board, banned, red: turn === 'red', timeMs: 800 });
+      // Native candidate ranking shares the UI thread with delivery of the AI move.
+      const timeMs = computer && !selfplay ? Math.min(80, Math.floor(moveBudget / 5)) : 800;
+      const moves = await requestAnalysis('hints', { board, banned, red: turn === 'red', timeMs });
       if (active) setAnalysis({ position:searchPosition, moves });
-    }, 245);
+    }, computer && !selfplay ? 0 : 245);
     return () => { active = false; clearTimeout(timer); };
-  }, [board, banned, paused, firstMove, turn, quickCandidates, searchPosition]);
+  }, [board, banned, paused, firstMove, turn, quickCandidates, searchPosition, computer, selfplay, moveBudget]);
 
   const [hint, setHint] = useState<{
     position:typeof searchPosition; move?:RankedMove; target?:number; proven?:boolean; error?:string;
@@ -372,7 +380,7 @@ export function useGame(externallyPaused: boolean) {
   const [attempt, setAttempt] = useState(0);
   const [failure, setFailure] = useState<{position: typeof searchPosition; message:string} | null>(null);
   const [forecast, setForecast] = useState<{
-    position: typeof searchPosition; started: number; source: Sample['source']; timing?: SearchTiming; evaluation?: SearchEvaluation; name: string; from: GridPoint; to: GridPoint;
+    position: typeof searchPosition; name: string; from: GridPoint; to: GridPoint;
   } | null>(null);
   const [pondered,setPondered] = useState<{
     position: typeof searchPosition; lines: {move:RankedMove; reply:Jobs['move']}[];
@@ -411,32 +419,60 @@ export function useGame(externallyPaused: boolean) {
     if (paused || !firstMove || (!computer && (!game.settings.predictionArrow || deepHints))) return;
     let active = true;
     const started = performance.now();
-    const budget = computer ? game.settings.moveTimeMs : 5000;
+    const budget = computer ? searchPosition.budget : 5000;
+    const humanMatch = computer && !selfplay;
     const deepSearch = budget >= 30000;
-    const deadline = Date.now() + budget + 250;
+    const selfplayDeadline = selfplay ? Date.now() + 250 + budget : undefined;
     const controller = new AbortController();
     function publish(reply: { from: GridPoint; to: GridPoint }, evaluation?: SearchEvaluation, timing?: SearchTiming, source: Sample['source'] = 'backup') {
       if (!active) return;
       active = false;
       const { from, to } = reply;
       const name = moveToString({ fx: from.col, fy: from.row, tx: to.col, ty: to.row, piece: board[from.row][from.col] });
-      setForecast({ position: searchPosition, name, from, to, evaluation, started, timing, source });
+      if (!computer) {
+        setForecast({ position: searchPosition, name, from, to });
+        return;
+      }
+      const encoded = board.map(row => row.map(piece => piece.toString(16)).join('')).join('/');
+      setGame(current => {
+        if (current.resigned || current.id !== searchPosition.id || current.history !== searchPosition.history ||
+            current.pieces !== pieces || current.turn !== turn || current.settings[turn] !== 'ai') return current;
+        const sample: Sample = { ply: current.history.length + 1, turn, name, board: encoded,
+          totalMs: Math.round(performance.now() - started), moveBudgetMs: budget, source, timing,
+          depth: timing?.book ? undefined : evaluation?.depth ?? 0 };
+        return move(current, from, to, { name, turn, evaluation, sample });
+      });
     }
     if (computer && firstMove.only) {
       publish(firstMove, undefined, undefined, 'forced');
       return;
     }
     const cpp = computer && usesCpp;
-    const watchdog = computer ? setTimeout(() => {
+    const cached = prepared.current;
+    const reply = cpp && searchPosition.ponder && cached?.history === game.history &&
+      effectiveMoveTimeMs(cached.settings) === budget && cached.settings.cppThreads === searchPosition.threads &&
+      !!cached.settings.cloudOpening === searchPosition.cloudOpening && !!cached.settings.cloudEndgame === searchPosition.cloudEndgame
+      ? cached.reply : undefined;
+    const pre = reply?.best;
+    const legalPrepared = pre && pieces.some(p=>p.color===turn && p.at.col===pre.fx && p.at.row===pre.fy) &&
+      targets(rules,{col:pre.fx,row:pre.fy},bans).some(at=>at.col===pre.tx && at.row===pre.ty);
+    function backup() {
+      if (legalPrepared && pre && reply) {
+        publish({from:{col:pre.fx,row:pre.fy},to:{col:pre.tx,row:pre.ty}}, {score:pre.score,depth:pre.depth},
+          {...reply.timing, ponderMs:reply.timing.searchMs}, reply.timing.graph ? 'graph' : 'search');
+      } else if (firstMove) publish(firstMove);
+    }
+    let watchdog = selfplay ? setTimeout(() => {
       if (cpp) controller.abort();
       else publish(firstMove);
     }, budget + (cpp ? 6000 : 350)) : undefined;
     const timer = setTimeout(async () => {
+      if (!active) return;
       setProgress(null);
       setFailure(null);
       try {
         const lookup = computer && (searchPosition.cloudOpening || searchPosition.cloudEndgame) && !banned.length ? iosCloudBook : null;
-        const reversible = cpp || lookup ? reversibleHistory(board, turn, game.history) : undefined;
+        const reversible = cpp || lookup || humanMatch ? reversibleHistory(board, turn, game.history) : undefined;
         let searchBudget = budget;
         if (lookup && reversible) {
           const lookupStarted = performance.now();
@@ -453,7 +489,7 @@ export function useGame(externallyPaused: boolean) {
               {path:'cloud', budget, book:hit.book}, 'book');
             return;
           }
-          searchBudget = Math.max(1, budget - Math.ceil(performance.now() - lookupStarted));
+          if (!humanMatch) searchBudget = Math.max(1, budget - Math.ceil(performance.now() - lookupStarted));
         }
         const webCloudBook = Platform.OS === 'web' && computer && (searchPosition.cloudOpening || searchPosition.cloudEndgame)
           ? cloudBookPhase({board, ply:game.history.length, opening:searchPosition.cloudOpening, endgame:searchPosition.cloudEndgame})
@@ -465,19 +501,13 @@ export function useGame(externallyPaused: boolean) {
         }
         const input: Input = { board, reversible, banned, red: turn === 'red', ply: game.history.length, history: game.history.map(step => step.hash),
           book: !selfplay, cloudBook: webCloudBook ?? undefined, deepSearch, timeMs: searchBudget,
-          cppThreads: game.settings.cppThreads, moveDeadline: computer ? deadline : undefined };
+          cppThreads: game.settings.cppThreads, moveDeadline: selfplayDeadline, gameplaySearch: humanMatch };
+        // The engine owns its search clock. Allow a stalled request extra time for delivery.
+        if (humanMatch) watchdog = setTimeout(() => { controller.abort(); backup(); }, budget + 6000);
         const result = cpp ? await requestCpp(input, controller.signal) : await requestAnalysis('move', input, computer ? evaluation => {
             if (active) setProgress({ position: searchPosition, evaluation });
           } : undefined, controller.signal);
         if (!active) return;
-        const cached = prepared.current;
-        const reply = cpp && searchPosition.ponder && cached?.history === game.history &&
-          cached.settings.moveTimeMs === budget && cached.settings.cppThreads === searchPosition.threads &&
-          !!cached.settings.cloudOpening === searchPosition.cloudOpening && !!cached.settings.cloudEndgame === searchPosition.cloudEndgame
-          ? cached.reply : undefined;
-        const pre = reply?.best;
-        const legalPrepared = pre && pieces.some(p=>p.color===turn && p.at.col===pre.fx && p.at.row===pre.fy) &&
-          targets(rules,{col:pre.fx,row:pre.fy},bans).some(at=>at.col===pre.tx && at.row===pre.ty);
         const {best,timing} = choosePonderReply(result,legalPrepared ? reply : undefined);
         if (best) {
           const from = { col: best.fx, row: best.fy };
@@ -490,28 +520,17 @@ export function useGame(externallyPaused: boolean) {
           }
         }
         if (timing.path === 'cpp') throw Error('C++ 返回的着法未通过棋规校验');
-        publish(firstMove, undefined, timing, 'backup');
+        if (humanMatch) backup();
+        else publish(firstMove, undefined, timing, 'backup');
       } catch (error) {
-        if (active && !cpp && computer) publish(firstMove);
+        if (active && humanMatch) backup();
+        else if (active && !cpp && computer) publish(firstMove);
         if (active && cpp) setFailure({position: searchPosition,message:controller.signal.aborted ? 'C++ 搜索超时' :
           error instanceof TypeError ? '无法连接 C++ 引擎服务' : error instanceof Error ? error.message : 'C++ 服务异常'});
       } finally { clearTimeout(watchdog); }
-    }, 250);
+    }, humanMatch ? 0 : 250);
     return () => { active = false; clearTimeout(timer); clearTimeout(watchdog); controller.abort(); };
-  }, [board, banned, bans, computer, firstMove, game.history, game.settings.moveTimeMs, game.settings.cppThreads, game.settings.predictionArrow, paused, pieces, rules, turn, attempt, selfplay, searchPosition, deepHints]);
-
-  useEffect(() => {
-    if (!firstMove || !computer || paused || forecast?.position !== searchPosition) return;
-    const timer = setTimeout(() => {
-      const sample: Sample = { ply: game.history.length + 1, turn, name: forecast.name,
-        board: board.map(row => row.map(piece => piece.toString(16)).join('')).join('/'),
-        totalMs: Math.round(performance.now() - forecast.started), source: forecast.source,
-        depth: forecast.timing?.book ? undefined : forecast.evaluation?.depth ?? 0, timing: forecast.timing };
-      setGame(current => current === game ? move(current, forecast.from, forecast.to,
-        { name: forecast.name, turn, evaluation: forecast.evaluation, sample }) : current);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [board, computer, firstMove, forecast, game, paused, turn, searchPosition]);
+  }, [board, banned, bans, computer, firstMove, game.history, game.settings.cppThreads, game.settings.predictionArrow, paused, pieces, rules, turn, attempt, selfplay, searchPosition, deepHints]);
 
   const [invalidMove,setInvalidMove]=useState<{board:number[][]}|null>(null);
   useEffect(()=>{

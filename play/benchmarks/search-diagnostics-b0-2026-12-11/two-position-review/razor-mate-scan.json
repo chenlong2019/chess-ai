@@ -1,0 +1,1683 @@
+{
+  "engineSha256": "23d4c9ba37bed6c7716de2bb8cfde1df6a0d6062458c3784e0df090cfde97b1f",
+  "suiteSha256": "d790127816e8aba989d5d2d52effedf48b62fec4fe6d295e6e674a618b08361f",
+  "totals": {
+    "roots": 48,
+    "nodes": 2937550,
+    "razorCuts": 18831,
+    "hitEvents": 56,
+    "hitRoots": 4,
+    "uniqueBoardHashes": 38,
+    "uniqueBoardMovePairs": 42,
+    "replayedHitEvents": 56
+  },
+  "roots": [
+    {
+      "id": "18c408ebada339aa5e6e215dac88ac7763ac6b187fb1d15abaead4335bd358cc-p13",
+      "depth": 6,
+      "razorCuts": 136,
+      "razorAttempts": 145,
+      "nodes": 53319,
+      "hits": []
+    },
+    {
+      "id": "2ffbc65915b55f08857c62b8fd83f25b21ceeacf5fc862342376fdc2645d5cea-p8",
+      "depth": 6,
+      "razorCuts": 179,
+      "razorAttempts": 198,
+      "nodes": 65615,
+      "hits": []
+    },
+    {
+      "id": "6c2bcfed4811a9dae25cca6b4c451f575f393b562d8835c67bacd833005364fc-p7",
+      "depth": 6,
+      "razorCuts": 437,
+      "razorAttempts": 455,
+      "nodes": 61945,
+      "hits": []
+    },
+    {
+      "id": "7928a76b83864406c0ddf4cfe831c7e95f79d4271c5b04987aa5095ed994b515-p14",
+      "depth": 6,
+      "razorCuts": 428,
+      "razorAttempts": 486,
+      "nodes": 128358,
+      "hits": []
+    },
+    {
+      "id": "85d7cef4e6963037c5dcf042995ad81a28ecd3906eab6cf0ad902fda731574dc-p13",
+      "depth": 6,
+      "razorCuts": 66,
+      "razorAttempts": 66,
+      "nodes": 21978,
+      "hits": []
+    },
+    {
+      "id": "9496bd7f564f00f30180f3077b316ed89e0f1688cb3b9e823b84f873791d733d-p8",
+      "depth": 6,
+      "razorCuts": 60,
+      "razorAttempts": 62,
+      "nodes": 26625,
+      "hits": []
+    },
+    {
+      "id": "9ab61ae0fc2424a92ccd0fbeb591da4c2493ef3a5540b749447f13a788376e89-p11",
+      "depth": 6,
+      "razorCuts": 1407,
+      "razorAttempts": 1414,
+      "nodes": 65117,
+      "hits": []
+    },
+    {
+      "id": "a6323bd730991237bf8f395dc0a6a2f135540f443368ee3941b1818414b8c238-p10",
+      "depth": 6,
+      "razorCuts": 382,
+      "razorAttempts": 436,
+      "nodes": 107711,
+      "hits": []
+    },
+    {
+      "id": "e29d1c4e7fef3920c101225c6ac17257cd886350f95fbe761872be222d6d2768-p11",
+      "depth": 6,
+      "razorCuts": 306,
+      "razorAttempts": 319,
+      "nodes": 60450,
+      "hits": []
+    },
+    {
+      "id": "f79ae9d381217aa2d869b102191a9f8508ecac2db61a995f0a4735dc994836dc-p12",
+      "depth": 6,
+      "razorCuts": 930,
+      "razorAttempts": 930,
+      "nodes": 106374,
+      "hits": []
+    },
+    {
+      "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+      "depth": 6,
+      "razorCuts": 211,
+      "razorAttempts": 213,
+      "nodes": 72648,
+      "hits": []
+    },
+    {
+      "id": "0f069009df72e48586949760247744c2b7fda5a4961e656924f7afc0facfee19-p74",
+      "depth": 6,
+      "razorCuts": 147,
+      "razorAttempts": 151,
+      "nodes": 16255,
+      "hits": [
+        {
+          "boardHash": "12721272874569101334",
+          "turn": "red",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": 647,
+          "beta": 648,
+          "static": 169,
+          "qScore": 373,
+          "qNodes": 5,
+          "path": [
+            "4742",
+            "4030",
+            "4262",
+            "8489",
+            "6947",
+            "6645"
+          ],
+          "mates": [
+            "6260"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "9984698309686899694",
+          "turn": "red",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": 647,
+          "beta": 648,
+          "static": 50,
+          "qScore": 555,
+          "qNodes": 3,
+          "path": [
+            "4742",
+            "4030",
+            "4262",
+            "8489",
+            "4859",
+            "6645"
+          ],
+          "mates": [
+            "6260"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "2061967472005981262",
+          "turn": "red",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": 647,
+          "beta": 648,
+          "static": 107,
+          "qScore": 612,
+          "qNodes": 3,
+          "path": [
+            "4742",
+            "4030",
+            "4262",
+            "8489",
+            "6987",
+            "6645"
+          ],
+          "mates": [
+            "6260"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "2532282712301153306",
+          "turn": "red",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": 657,
+          "beta": 658,
+          "static": 104,
+          "qScore": 614,
+          "qNodes": 3,
+          "path": [
+            "4742",
+            "4030",
+            "4272",
+            "6645"
+          ],
+          "mates": [
+            "7270"
+          ],
+          "replayedFromRealRoot": true
+        }
+      ]
+    },
+    {
+      "id": "2244a4a350bbeeea372ba8b6e02eb761c009b588405fb4d047ddf9a717f12338-p20",
+      "depth": 6,
+      "razorCuts": 1169,
+      "razorAttempts": 1214,
+      "nodes": 90667,
+      "hits": []
+    },
+    {
+      "id": "26cbf730f68f82d0582dab3e1fcba666b420fd1fda1d620f1c16f8f4d1a6e8c2-p29",
+      "depth": 6,
+      "razorCuts": 364,
+      "razorAttempts": 372,
+      "nodes": 33961,
+      "hits": []
+    },
+    {
+      "id": "3e12f56b5f96c8fce36781977646fae10f13f07c38109773b0428dcd4af14c6c-p60",
+      "depth": 6,
+      "razorCuts": 441,
+      "razorAttempts": 451,
+      "nodes": 78860,
+      "hits": []
+    },
+    {
+      "id": "58deed27921bf9c008c48efa15e284fd7c8b365cf872651b4b04c95ad0a8ad02-p23",
+      "depth": 6,
+      "razorCuts": 982,
+      "razorAttempts": 1050,
+      "nodes": 162441,
+      "hits": []
+    },
+    {
+      "id": "8a2885c15fac0e6b501faf2db404835b8401ec97011d647629f70804db3ff4fc-p21",
+      "depth": 6,
+      "razorCuts": 879,
+      "razorAttempts": 941,
+      "nodes": 57618,
+      "hits": []
+    },
+    {
+      "id": "8ea9228e52ab3dca407554daf78b62190f47dfffefa9acba4295e65778a83bd4-p44",
+      "depth": 6,
+      "razorCuts": 363,
+      "razorAttempts": 399,
+      "nodes": 58633,
+      "hits": []
+    },
+    {
+      "id": "94fe16a70c08dda767e22484f5bfcf15ca23987bf2f2da63b161594811b8057f-p49",
+      "depth": 6,
+      "razorCuts": 244,
+      "razorAttempts": 257,
+      "nodes": 35577,
+      "hits": []
+    },
+    {
+      "id": "ae6f2f9cabf55cc6d1dc6903eab447a852d6ebc695f889c442506cd900602972-p90",
+      "depth": 6,
+      "razorCuts": 276,
+      "razorAttempts": 290,
+      "nodes": 23273,
+      "hits": []
+    },
+    {
+      "id": "c30b22cdb499e459b05887e66b1d38972c2b5b716455d681774b0c680a68615d-p47",
+      "depth": 6,
+      "razorCuts": 301,
+      "razorAttempts": 369,
+      "nodes": 61200,
+      "hits": [
+        {
+          "boardHash": "15897606053703499400",
+          "turn": "red",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": -328,
+          "beta": -327,
+          "static": -989,
+          "qScore": -989,
+          "qNodes": 5,
+          "path": [
+            "6667",
+            "4261",
+            "6717"
+          ],
+          "mates": [
+            "5152",
+            "5153",
+            "5154",
+            "5155"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "17182109396939029610",
+          "turn": "red",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": -328,
+          "beta": -327,
+          "static": -1129,
+          "qScore": -1080,
+          "qNodes": 5,
+          "path": [
+            "6667",
+            "5171",
+            "6717"
+          ],
+          "mates": [
+            "4261"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "12299327390053275712",
+          "turn": "red",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": -328,
+          "beta": -327,
+          "static": -1069,
+          "qScore": -977,
+          "qNodes": 4,
+          "path": [
+            "6667",
+            "5181",
+            "6717"
+          ],
+          "mates": [
+            "4261"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "11478079709354944104",
+          "turn": "red",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": -471,
+          "beta": -470,
+          "static": -1597,
+          "qScore": -1597,
+          "qNodes": 1,
+          "path": [
+            "1656",
+            "5155",
+            "6555"
+          ],
+          "mates": [
+            "4261"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "11478079709354944104",
+          "turn": "red",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": -402,
+          "beta": -401,
+          "static": -1597,
+          "qScore": -1597,
+          "qNodes": 1,
+          "path": [
+            "1656",
+            "5155",
+            "6555"
+          ],
+          "mates": [
+            "4261"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "6192436548153621905",
+          "turn": "black",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": 467,
+          "beta": 468,
+          "static": 39,
+          "qScore": 351,
+          "qNodes": 11,
+          "path": [
+            "8667",
+            "4223",
+            "6669",
+            "5948",
+            "6939",
+            "4839"
+          ],
+          "mates": [
+            "7479"
+          ],
+          "replayedFromRealRoot": true
+        }
+      ]
+    },
+    {
+      "id": "e4df8fb60f47c41dee557cbbd9e95e612595a1e42c6dcc1445aea0e01081eac8-p16",
+      "depth": 6,
+      "razorCuts": 83,
+      "razorAttempts": 105,
+      "nodes": 44884,
+      "hits": []
+    },
+    {
+      "id": "0af3d82b636b07c386e328183fcfe5604aec9fedb245ac29c53f8a76326f535c-p38",
+      "depth": 6,
+      "razorCuts": 152,
+      "razorAttempts": 208,
+      "nodes": 31323,
+      "hits": []
+    },
+    {
+      "id": "1f33acaccc930140e5014c491a1a5bb994a0a0cde51267339c60f9c05663e6d1-p47",
+      "depth": 6,
+      "razorCuts": 2162,
+      "razorAttempts": 2326,
+      "nodes": 456708,
+      "hits": []
+    },
+    {
+      "id": "4b763f9f774431de96d7feb736ab179d35b7fa678d0a62debc7f52d463c3ee13-p82",
+      "depth": 6,
+      "razorCuts": 514,
+      "razorAttempts": 537,
+      "nodes": 51598,
+      "hits": [
+        {
+          "boardHash": "10770948244307043695",
+          "turn": "black",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": 296,
+          "beta": 297,
+          "static": -823,
+          "qScore": -738,
+          "qNodes": 3,
+          "path": [
+            "4465",
+            "2647",
+            "6947",
+            "7677",
+            "6577"
+          ],
+          "mates": [
+            "1636"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "2593684254789804529",
+          "turn": "black",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": 296,
+          "beta": 297,
+          "static": -453,
+          "qScore": 115,
+          "qNodes": 7,
+          "path": [
+            "4465",
+            "2647",
+            "6584",
+            "7677",
+            "3747"
+          ],
+          "mates": [
+            "6167"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "4156559761910016654",
+          "turn": "black",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": 296,
+          "beta": 297,
+          "static": -523,
+          "qScore": 68,
+          "qNodes": 7,
+          "path": [
+            "4465",
+            "2647",
+            "6584",
+            "6167",
+            "3747"
+          ],
+          "mates": [
+            "7677"
+          ],
+          "replayedFromRealRoot": true
+        }
+      ]
+    },
+    {
+      "id": "8b48a5ced9e99f52f36905ee113a5742a280fd7464c1b0c062d367cba4259752-p45",
+      "depth": 6,
+      "razorCuts": 451,
+      "razorAttempts": 457,
+      "nodes": 103434,
+      "hits": []
+    },
+    {
+      "id": "9efd1cb6d5244eee90fcaac5949b79cd5b95aeb4e241449d99d89477665a5e2e-p21",
+      "depth": 6,
+      "razorCuts": 199,
+      "razorAttempts": 327,
+      "nodes": 79054,
+      "hits": []
+    },
+    {
+      "id": "a1966195578d7921a939bdf19a0fc126a303f0b06ad773c1e93c036bc89d454f-p12",
+      "depth": 6,
+      "razorCuts": 149,
+      "razorAttempts": 167,
+      "nodes": 80056,
+      "hits": []
+    },
+    {
+      "id": "f08a07e30411956eac42f50f3ec1de5690192c0ed869462a6193a923d21a1877-p35",
+      "depth": 6,
+      "razorCuts": 175,
+      "razorAttempts": 211,
+      "nodes": 51027,
+      "hits": []
+    },
+    {
+      "id": "f26c89c8d0dd2d9cd34376ccf035faef91976d1f7bb222a64df5d3246ac2862d-p40",
+      "depth": 6,
+      "razorCuts": 1743,
+      "razorAttempts": 1804,
+      "nodes": 54208,
+      "hits": []
+    },
+    {
+      "id": "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44",
+      "depth": 6,
+      "razorCuts": 448,
+      "razorAttempts": 465,
+      "nodes": 118595,
+      "hits": []
+    },
+    {
+      "id": "0af40216c98b104b399c2eb73c67f273d73e84d18c67576af5ea474262e32e5b-p9",
+      "depth": 6,
+      "razorCuts": 276,
+      "razorAttempts": 362,
+      "nodes": 133194,
+      "hits": []
+    },
+    {
+      "id": "f1cc23a677b9f8cca6127e5dc3bbd7693bbc6859e21b22f8f8ec68654d28164f-p7",
+      "depth": 6,
+      "razorCuts": 117,
+      "razorAttempts": 122,
+      "nodes": 41253,
+      "hits": []
+    },
+    {
+      "id": "fa8307e1b33020679b5a317bf2ec9623394a2db2bbcd651748cab45a8f0a55cb-p14",
+      "depth": 6,
+      "razorCuts": 652,
+      "razorAttempts": 655,
+      "nodes": 86230,
+      "hits": []
+    },
+    {
+      "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+      "depth": 6,
+      "razorCuts": 10,
+      "razorAttempts": 10,
+      "nodes": 2081,
+      "hits": []
+    },
+    {
+      "id": "2a13f6dfc6c494d674300c2e3fb7ed5675ac2915316cb46aeb1378def6e287b0-p75",
+      "depth": 6,
+      "razorCuts": 483,
+      "razorAttempts": 483,
+      "nodes": 28741,
+      "hits": []
+    },
+    {
+      "id": "756f9aa4e752a071989303d0ea755076abd4779ea7642883ac6b11eb8d42ee56-p57",
+      "depth": 6,
+      "razorCuts": 176,
+      "razorAttempts": 193,
+      "nodes": 14960,
+      "hits": []
+    },
+    {
+      "id": "a64ae2487fabfc1724be285391b08eb2eae570c0577b8b9413b5140c7629694b-p70",
+      "depth": 6,
+      "razorCuts": 11,
+      "razorAttempts": 11,
+      "nodes": 5344,
+      "hits": []
+    },
+    {
+      "id": "cda2a373d31f092d798b54590e85e3334ecc1e44cf1dec48676b3b131b8f0d23-p125",
+      "depth": 6,
+      "razorCuts": 386,
+      "razorAttempts": 407,
+      "nodes": 48172,
+      "hits": []
+    },
+    {
+      "id": "e7941b8aa3b99522620c0f460757af46a2ce32d9ab789207baad2290f57ce26b-p108",
+      "depth": 6,
+      "razorCuts": 502,
+      "razorAttempts": 543,
+      "nodes": 34823,
+      "hits": []
+    },
+    {
+      "id": "advanced-pawn-and-horse",
+      "depth": 6,
+      "razorCuts": 5,
+      "razorAttempts": 5,
+      "nodes": 6611,
+      "hits": []
+    },
+    {
+      "id": "cannon-and-pawn",
+      "depth": 6,
+      "razorCuts": 28,
+      "razorAttempts": 28,
+      "nodes": 9403,
+      "hits": []
+    },
+    {
+      "id": "horse-and-bishop",
+      "depth": 6,
+      "razorCuts": 31,
+      "razorAttempts": 31,
+      "nodes": 6222,
+      "hits": []
+    },
+    {
+      "id": "rook-against-horse-pawns",
+      "depth": 6,
+      "razorCuts": 52,
+      "razorAttempts": 52,
+      "nodes": 13909,
+      "hits": []
+    },
+    {
+      "id": "double-rook-mate",
+      "depth": 6,
+      "razorCuts": 0,
+      "razorAttempts": 0,
+      "nodes": 6,
+      "hits": []
+    },
+    {
+      "id": "horse-stalemate",
+      "depth": 6,
+      "razorCuts": 0,
+      "razorAttempts": 0,
+      "nodes": 1,
+      "hits": []
+    },
+    {
+      "id": "only-evasion",
+      "depth": 6,
+      "razorCuts": 0,
+      "razorAttempts": 0,
+      "nodes": 26,
+      "hits": []
+    },
+    {
+      "id": "quiet-horse-mate",
+      "depth": 6,
+      "razorCuts": 318,
+      "razorAttempts": 338,
+      "nodes": 47062,
+      "hits": [
+        {
+          "boardHash": "1750450742772470693",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -153,
+          "qScore": 998992,
+          "qNodes": 5,
+          "path": [
+            "2344",
+            "5054",
+            "7570",
+            "5450"
+          ],
+          "mates": [
+            "4432",
+            "4452"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "17076151635329735666",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -204,
+          "qScore": 998992,
+          "qNodes": 4,
+          "path": [
+            "2311",
+            "5053",
+            "7570",
+            "5350"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "10127500769578824938",
+          "turn": "red",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": 151,
+          "beta": 152,
+          "static": -556,
+          "qScore": -180,
+          "qNodes": 3,
+          "path": [
+            "7572",
+            "5053",
+            "4544",
+            "5323"
+          ],
+          "mates": [
+            "7270"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "5631594065147039408",
+          "turn": "red",
+          "quietPlies": 0,
+          "depth": 1,
+          "alpha": 111,
+          "beta": 112,
+          "static": -611,
+          "qScore": -611,
+          "qNodes": 1,
+          "path": [
+            "4839",
+            "5053",
+            "4544",
+            "5323"
+          ],
+          "mates": [
+            "7570"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "7700612882432701772",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -126,
+          "qScore": 9,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "4243"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "2213810563504020694",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -154,
+          "qScore": 61,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "0304"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "3424876160970579004",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -165,
+          "qScore": 50,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6063"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "10656798502896450552",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -99,
+          "qScore": 63,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "4636"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "590374845864451348",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -136,
+          "qScore": 26,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6062"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "11356984267633141545",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -150,
+          "qScore": 12,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6064"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "960587071598641517",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -165,
+          "qScore": -3,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6067"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "17225454253046735730",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -105,
+          "qScore": 57,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6070"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "5629958856062997337",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -57,
+          "qScore": 105,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6080"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "8735298285359336888",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -161,
+          "qScore": 37,
+          "qNodes": 6,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6050"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "10152756450923895276",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -143,
+          "qScore": 19,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6061"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "11297513056262499301",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -141,
+          "qScore": 21,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6066"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "6161418053195477707",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -154,
+          "qScore": 8,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6068"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "5187419041733979194",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -145,
+          "qScore": -99,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "8485"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "2928867976239484855",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -156,
+          "qScore": 6,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "4647"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "18425369468600426719",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 622,
+          "beta": 623,
+          "static": -106,
+          "qScore": 86,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "4656"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "12868120264923856420",
+          "turn": "red",
+          "quietPlies": 1,
+          "depth": 1,
+          "alpha": 998991,
+          "beta": 998992,
+          "static": 618,
+          "qScore": 906,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5059",
+            "4959",
+            "2425",
+            "1103",
+            "0224"
+          ],
+          "mates": [
+            "7570"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "3485788601789423109",
+          "turn": "red",
+          "quietPlies": 1,
+          "depth": 1,
+          "alpha": 998991,
+          "beta": 998992,
+          "static": 600,
+          "qScore": 809,
+          "qNodes": 2,
+          "path": [
+            "2311",
+            "5059",
+            "4959",
+            "2425",
+            "1103",
+            "4244"
+          ],
+          "mates": [
+            "7570"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "11149491878938882889",
+          "turn": "red",
+          "quietPlies": 1,
+          "depth": 1,
+          "alpha": 998991,
+          "beta": 998992,
+          "static": 605,
+          "qScore": 814,
+          "qNodes": 2,
+          "path": [
+            "2311",
+            "5059",
+            "4959",
+            "2425",
+            "1103",
+            "4243"
+          ],
+          "mates": [
+            "7570"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "5875402097196199640",
+          "turn": "red",
+          "quietPlies": 1,
+          "depth": 1,
+          "alpha": 998991,
+          "beta": 998992,
+          "static": 589,
+          "qScore": 798,
+          "qNodes": 2,
+          "path": [
+            "2311",
+            "5059",
+            "4959",
+            "2425",
+            "1103",
+            "2526"
+          ],
+          "mates": [
+            "7570"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "7169849980499082749",
+          "turn": "red",
+          "quietPlies": 1,
+          "depth": 1,
+          "alpha": 998991,
+          "beta": 998992,
+          "static": 626,
+          "qScore": 828,
+          "qNodes": 2,
+          "path": [
+            "2311",
+            "5059",
+            "4959",
+            "2425",
+            "1103",
+            "4636"
+          ],
+          "mates": [
+            "7570"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "13229758715136387647",
+          "turn": "red",
+          "quietPlies": 1,
+          "depth": 1,
+          "alpha": 998991,
+          "beta": 998992,
+          "static": 445,
+          "qScore": 688,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5059",
+            "4959",
+            "2425",
+            "1103",
+            "8485"
+          ],
+          "mates": [
+            "7570"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "7700612882432701772",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -126,
+          "qScore": 9,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "4243"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "2213810563504020694",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -154,
+          "qScore": 61,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "0304"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "3424876160970579004",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -165,
+          "qScore": 50,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6063"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "10656798502896450552",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -99,
+          "qScore": 63,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "4636"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "590374845864451348",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -136,
+          "qScore": 26,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6062"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "11356984267633141545",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -150,
+          "qScore": 12,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6064"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "5187419041733979194",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -145,
+          "qScore": -99,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "8485"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "960587071598641517",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -165,
+          "qScore": -3,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6067"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "17225454253046735730",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -105,
+          "qScore": 57,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6070"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "5629958856062997337",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -57,
+          "qScore": 105,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6080"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "8735298285359336888",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -161,
+          "qScore": 998992,
+          "qNodes": 4,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6050"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "10152756450923895276",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -143,
+          "qScore": 19,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6061"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "11297513056262499301",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -141,
+          "qScore": 21,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6066"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "6161418053195477707",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -154,
+          "qScore": 8,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "6068"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "2928867976239484855",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -156,
+          "qScore": 6,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "4647"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "18425369468600426719",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -106,
+          "qScore": 86,
+          "qNodes": 3,
+          "path": [
+            "2311",
+            "5060",
+            "7555",
+            "4656"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        },
+        {
+          "boardHash": "17076151635329735666",
+          "turn": "red",
+          "quietPlies": 4,
+          "depth": 1,
+          "alpha": 998993,
+          "beta": 998994,
+          "static": -204,
+          "qScore": 998992,
+          "qNodes": 4,
+          "path": [
+            "2311",
+            "5057",
+            "7570",
+            "5750"
+          ],
+          "mates": [
+            "1132"
+          ],
+          "replayedFromRealRoot": true
+        }
+      ]
+    }
+  ],
+  "positiveControl": {
+    "id": "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44-6242-8525-6947",
+    "depth": 8,
+    "razorCuts": 1576,
+    "razorAttempts": 1635,
+    "nodes": 150609,
+    "hits": [
+      {
+        "boardHash": "3971661036050046968",
+        "turn": "black",
+        "quietPlies": 1,
+        "depth": 1,
+        "alpha": 54,
+        "beta": 55,
+        "static": -600,
+        "qScore": -99,
+        "qNodes": 7,
+        "path": [
+          "2526",
+          "2313",
+          "3338",
+          "1317",
+          "2629",
+          "3948"
+        ],
+        "mates": [
+          "3839"
+        ],
+        "replayedFromRealRoot": true
+      },
+      {
+        "boardHash": "3971661036050046968",
+        "turn": "black",
+        "quietPlies": 1,
+        "depth": 1,
+        "alpha": -33,
+        "beta": -32,
+        "static": -600,
+        "qScore": -99,
+        "qNodes": 7,
+        "path": [
+          "2526",
+          "2313",
+          "3338",
+          "1317",
+          "2629",
+          "3948"
+        ],
+        "mates": [
+          "3839"
+        ],
+        "replayedFromRealRoot": true
+      },
+      {
+        "boardHash": "14861560207105272064",
+        "turn": "black",
+        "quietPlies": 5,
+        "depth": 1,
+        "alpha": -81,
+        "beta": -80,
+        "static": -513,
+        "qScore": -377,
+        "qNodes": 3,
+        "path": [
+          "1015",
+          "2715",
+          "3339",
+          "4948",
+          "3938",
+          "4849",
+          "1719",
+          "2907"
+        ],
+        "mates": [
+          "2529"
+        ],
+        "replayedFromRealRoot": true
+      }
+    ]
+  },
+  "method": "On accepted razor cuts, including isolated root verifications, test each legal non-capture on a copy of the position. Require check, no geometric legal reply, and no self-responsible repetition after the move. The engine gives mate priority with no reply at the 60-ply clock. Excludes stalemate and any mating claim that would rely on repetition bans eliminating otherwise legal replies. An event can repeat at the same board. A hit inside a synthetic null-move line can fail real-root replay. Frozen root move, score, nodes, depth, proven status, PV and razorCuts checked."
+}

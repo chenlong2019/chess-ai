@@ -166,7 +166,13 @@ test('HTTP cloud hits are checked with local rules on every request and safely f
   assert.equal(lookups.length, 3);
   assert.equal(lookups.at(-1).get('ban'), 'move:c3c4');
 
-  checkSearch(await request({...opening, turn:'black'}, 500)); // lookup times out
+  const start = performance.now();
+  const afterLookup = await request({...opening, turn:'black', gameplaySearch:true}, 500);
+  const totalMs = performance.now() - start;
+  checkSearch(afterLookup);
+  // The timed-out book query takes ~100 ms outside the 500 ms search.
+  assert.ok(afterLookup.elapsedMs >= 480, 'The engine should receive its full search time');
+  assert.ok(totalMs - afterLookup.elapsedMs >= 75, 'Book lookup should be outside reported search time');
   assert.equal(lookups.length, 4);
   checkSearch(await request({...opening, turn:'black'}, 500)); // backoff skips network
   assert.equal(lookups.length, 4);
@@ -192,6 +198,7 @@ test('web cloud-book selection is opt-in per phase and respects a server-wide op
       assert.ok(Number.isFinite(result.score));
     }
     for (const cloudBook of [null, true, {}, 'both']) assert.equal((await search(100, {cloudBook})).status, 400);
+    assert.equal((await search(100, {gameplaySearch:'true'})).status, 400);
     assert.equal(lookups, 0);
     for (const [options, move] of [[opening, '2625'], [endgame, '0807']]) {
       const response = await search(transport === 'off' ? 100 : 5000, options);

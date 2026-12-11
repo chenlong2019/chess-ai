@@ -1,0 +1,48 @@
+{
+  "version": 3,
+  "search": {
+    "timeMs": 1000,
+    "depth": 32,
+    "threads": 1
+  },
+  "players": {
+    "a": {
+      "name": "candidate",
+      "weights": null,
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\candidate.exe"
+    },
+    "b": {
+      "name": "baseline",
+      "weights": null,
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\control.exe"
+    }
+  },
+  "maxPlies": 320,
+  "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\control.exe",
+  "output": "D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-32\\games",
+  "pairs": [
+    {
+      "id": "23b17917c0870143737de89f1feecfbb41f9faa1b018cd6d9d531b705b1e08cb-p9",
+      "opening": {
+        "id": "23b17917c0870143737de89f1feecfbb41f9faa1b018cd6d9d531b705b1e08cb-p9",
+        "group": "23b17917c0870143737de89f1feecfbb41f9faa1b018cd6d9d531b705b1e08cb",
+        "board": "89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321",
+        "phase": "opening",
+        "turn": "red",
+        "moves": [
+          "6947",
+          "7232",
+          "7967",
+          "7062",
+          "8979",
+          "8070",
+          "7773",
+          "6364",
+          "1927"
+        ]
+      }
+    }
+  ],
+  "resume": true,
+  "concurrency": 1
+}

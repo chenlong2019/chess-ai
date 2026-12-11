@@ -1,0 +1,92 @@
+{
+  "version": 3,
+  "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\release\\chess-cpp.exe",
+  "output": "D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-20\\games",
+  "maxPlies": 320,
+  "concurrency": 1,
+  "resume": true,
+  "search": {
+    "depth": 32,
+    "timeMs": 1000,
+    "threads": 1
+  },
+  "players": {
+    "a": {
+      "name": "5s",
+      "weights": null,
+      "search": {
+        "timeMs": 5000
+      }
+    },
+    "b": {
+      "name": "1s",
+      "weights": null,
+      "search": {
+        "timeMs": 1000
+      }
+    }
+  },
+  "pairs": [
+    {
+      "id": "94fe16a70c08dda767e22484f5bfcf15ca23987bf2f2da63b161594811b8057f-p49",
+      "opening": {
+        "id": "94fe16a70c08dda767e22484f5bfcf15ca23987bf2f2da63b161594811b8057f-p49",
+        "group": "94fe16a70c08dda767e22484f5bfcf15ca23987bf2f2da63b161594811b8057f",
+        "phase": "middlegame",
+        "board": "89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321",
+        "turn": "red",
+        "moves": [
+          "6947",
+          "1232",
+          "0908",
+          "1022",
+          "1907",
+          "7062",
+          "1727",
+          "0010",
+          "0838",
+          "5041",
+          "7967",
+          "6364",
+          "5948",
+          "6042",
+          "3835",
+          "1014",
+          "8959",
+          "7282",
+          "7773",
+          "2324",
+          "2737",
+          "3237",
+          "4837",
+          "8070",
+          "7375",
+          "6254",
+          "3545",
+          "5466",
+          "5956",
+          "8262",
+          "3948",
+          "4344",
+          "4555",
+          "1413",
+          "6779",
+          "2234",
+          "7958",
+          "6658",
+          "5658",
+          "3446",
+          "5856",
+          "4634",
+          "5636",
+          "3422",
+          "0605",
+          "1363",
+          "7576",
+          "6465",
+          "4765"
+        ]
+      }
+    }
+  ]
+}

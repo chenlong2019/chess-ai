@@ -1,0 +1,57 @@
+{
+  "version": 3,
+  "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\release\\chess-cpp.exe",
+  "output": "D:\\games\\chess-games\\play\\benchmarks\\time-1s-vs-5s-2026-12-11\\arena\\pair-12\\games",
+  "maxPlies": 320,
+  "concurrency": 1,
+  "resume": true,
+  "search": {
+    "depth": 32,
+    "timeMs": 1000,
+    "threads": 1
+  },
+  "players": {
+    "a": {
+      "name": "5s",
+      "weights": null,
+      "search": {
+        "timeMs": 5000
+      }
+    },
+    "b": {
+      "name": "1s",
+      "weights": null,
+      "search": {
+        "timeMs": 1000
+      }
+    }
+  },
+  "pairs": [
+    {
+      "id": "8b083e055580249c356320e982ee59456582dce210ac665beb30a958106b7886-p14",
+      "opening": {
+        "id": "8b083e055580249c356320e982ee59456582dce210ac665beb30a958106b7886-p14",
+        "group": "8b083e055580249c356320e982ee59456582dce210ac665beb30a958106b7886",
+        "phase": "opening",
+        "board": "89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321",
+        "turn": "red",
+        "moves": [
+          "7747",
+          "7062",
+          "7967",
+          "8070",
+          "8979",
+          "7276",
+          "6665",
+          "1242",
+          "2625",
+          "1022",
+          "1927",
+          "0010",
+          "0919",
+          "1016"
+        ]
+      }
+    }
+  ]
+}

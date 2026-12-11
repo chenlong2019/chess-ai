@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "search": {
+    "depth": 32,
+    "timeMs": 1000,
+    "threads": 1
+  },
+  "players": {
+    "a": {
+      "name": "5s",
+      "weights": null,
+      "search": {
+        "timeMs": 5000
+      }
+    },
+    "b": {
+      "name": "1s",
+      "weights": null,
+      "search": {
+        "timeMs": 1000
+      }
+    }
+  },
+  "games": [
+    {
+      "file": "pair-00001-red-a.json",
+      "pairId": "832164b2f873db05308206f513436b5d3a0e9ee52ae9559d5279dd62d2cbec23-p11",
+      "group": "832164b2f873db05308206f513436b5d3a0e9ee52ae9559d5279dd62d2cbec23",
+      "openingId": "832164b2f873db05308206f513436b5d3a0e9ee52ae9559d5279dd62d2cbec23-p11",
+      "red": "a",
+      "result": "1-0",
+      "reason": "checkmate"
+    },
+    {
+      "file": "pair-00001-red-b.json",
+      "pairId": "832164b2f873db05308206f513436b5d3a0e9ee52ae9559d5279dd62d2cbec23-p11",
+      "group": "832164b2f873db05308206f513436b5d3a0e9ee52ae9559d5279dd62d2cbec23",
+      "openingId": "832164b2f873db05308206f513436b5d3a0e9ee52ae9559d5279dd62d2cbec23-p11",
+      "red": "b",
+      "result": "0-1",
+      "reason": "checkmate"
+    }
+  ],
+  "totalGames": 2,
+  "complete": true
+}

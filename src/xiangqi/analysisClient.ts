@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { compute } from './analysisJobs';
 import type { Input, Jobs, OnIteration, SearchTiming } from './analysisJobs';
 import { createCloudBookLookup } from './cloudBook';
+import { searchTimedJsMove } from './timedJsMove';
 
 interface NativeReply {
   error?: string;
@@ -69,7 +70,7 @@ async function nativeSearch(native: NativeEngine, input: Input, signal: AbortSig
   try {
     const data = await native.search(request, {
       board: input.board.map(row => row.map(p => p.toString(16)).join('')).join('/'),
-      black: !input.red, ...(hintDepth === undefined ? {timeMs:budget, book:input.book !== false} : {hintDepth, book:false}), threads: input.cppThreads ?? 'auto',
+      black: !input.red, ...(hintDepth === undefined ? {timeMs:budget, book:input.book !== false, gameplaySearch:!!input.gameplaySearch} : {hintDepth, book:false}), threads: input.cppThreads ?? 'auto',
       banned: input.banned ?? [], history: input.history?.slice(-128).map(h => h.toString(16)) ?? [],
       ...(input.reversible ? { reversible: input.reversible, quietPlies: input.reversible.moves.length } : {}),
     });
@@ -89,6 +90,7 @@ async function nativeSearch(native: NativeEngine, input: Input, signal: AbortSig
   }
 }
 
-export async function requestAnalysis<K extends keyof Jobs>(kind: K, input: Input, onIteration?: OnIteration, _signal?: AbortSignal): Promise<Jobs[K]> {
+export async function requestAnalysis<K extends keyof Jobs>(kind: K, input: Input, onIteration?: OnIteration, signal?: AbortSignal): Promise<Jobs[K]> {
+  if (kind === 'move' && input.gameplaySearch) return await searchTimedJsMove(input, signal, onIteration) as Jobs[K];
   return compute(kind, input, false, onIteration);
 }

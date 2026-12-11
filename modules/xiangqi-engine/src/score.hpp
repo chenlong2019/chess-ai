@@ -1,7 +1,7 @@
 #pragma once
-#include "xiangqi.hpp"
+#include "attack_geometry.hpp"
 #include <algorithm>
-#include <cmath>
+#include <cstdlib>
 
 namespace xiangqi::detail {
 inline const Bitboard& fileMask(int file) {
@@ -19,37 +19,51 @@ inline int blockers(const Position& pos,int a,int b,int ignore=-1) {
     for(int i=a+step;i!=b;i+=step) if(i!=ignore && pos.cells[i]) ++count;
     return count;
 }
-inline int jsRound(double x) { return static_cast<int>(std::floor(x+0.5)); }
+// floor(quarters / 4 + 0.5), including negative half scores.
+inline int roundedQuarters(int quarters) {
+    const int n=quarters+2;
+    return n/4-(n%4<0);
+}
 
-inline int placementBonus(int p,int s) {
-    const int k=kind(p), x=s%9, advance=side(p)?s/9:9-s/9;
-    if(k==2) return (advance>=2?24:0)+(x>=2&&x<=6?18:0);
-    if(k==3) return x==4&&advance==2?42:(x==2||x==6)?(advance==2?30:12):0;
-    if(k==4) return x==4&&advance==1?48:18;
-    return 0;
+inline int signedPlacement(int piece,int square) {
+    static constexpr auto bonuses=[] {
+        std::array<std::array<std::int8_t,90>,15> table{};
+        for(int color=0;color<2;++color) for(int s=0;s<90;++s) {
+            const int file=s%9, advance=color?s/9:9-s/9, offset=7*color;
+            const int sign=color?-1:1;
+            table[2+offset][s]=sign*((advance>=2?24:0)+(file>=2 && file<=6?18:0));
+            table[3+offset][s]=sign*(file==4 && advance==2?42:(file==2 || file==6)?(advance==2?30:12):0);
+            table[4+offset][s]=sign*(file==4 && advance==1?48:18);
+        }
+        return table;
+    }();
+    return bonuses[piece][square];
 }
 inline int exposurePenalty(int k,bool defended,bool cheaper) {
-    const int percent=(defended?0:8)+(cheaper?6:0);
-    return (value[k]*percent+50)/100;
+    static constexpr auto penalties=[] {
+        std::array<std::array<std::array<int,2>,2>,8> table{};
+        for(int kind=1;kind<=7;++kind) {
+            for(int defended=0;defended<=1;++defended) for(int cheaper=0;cheaper<=1;++cheaper) {
+                const int percent=(defended?0:8)+(cheaper?6:0);
+                table[kind][defended][cheaper]=(value[kind]*percent+50)/100;
+            }
+        }
+        return table;
+    }();
+    return penalties[k][defended][cheaper];
 }
 inline int blockedPalaceExits(const Position& pos,int color) {
     const int center=(color?1:8)*9+4;
     const int occupier=pos.cells[center];
     if(!occupier || side(occupier)!=color || kind(occupier)==5) return 0;
-    int blocked=0;
-    pos.own[color].forEach([&](int square) {
-        const int piece=pos.cells[square];
-        const int k=kind(piece);
-        if(k==2) {
-            for(auto step:geometry().steps[piece][square])
-                if(step.to==center && (step.block<0 || !pos.cells[step.block])) { ++blocked; break; }
-        } else if((k==1 || k==6) &&
-                  (square/9==center/9 || square%9==center%9) && blockers(pos,square,center)==0) {
-            ++blocked;
-        } else if(k==5) {
-            for(auto step:geometry().steps[piece][square])
-                if(step.to==center) { ++blocked; break; }
-        }
+    const int offset=7*color;
+    // Both rooks and cannons need a clear (non-capturing) path to this exit.
+    const auto reach=attack::lineReach(center,pos.ranks[center/9],pos.files[4]);
+    int blocked=(reach.direct & (pos.pieces[1+offset]|pos.pieces[6+offset])).count();
+    blocked+=attack::stepAttacks(pos,pos.king[color]).has(center);
+    const auto horses=attack::horseSources(center) & pos.pieces[2+offset];
+    horses.forEach([&](int s) {
+        blocked+=attack::stepAttacks(pos,s).has(center);
     });
     return blocked;
 }
@@ -81,10 +95,9 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
         if(k==1) {
             const int mobile=data.mobility(pos,c,s);
             if constexpr(collect) sample->features[rookMobility]+=sign*mobile;
-            const auto pawns=pos.pieces[7]|pos.pieces[14];
-            const int linePawns=(pawns&fileMask(x)).count();
-            const int ownPawns=(pos.pieces[7+7*c]&fileMask(x)).count();
-            const int lineBonus=linePawns==0?14:(ownPawns==0?7:0);
+            const auto file=fileMask(x);
+            const int lineBonus=(pos.pieces[7+7*c]&file).any()?0:
+                                (pos.pieces[7+7*e]&file).any()?7:14;
             total+=sign*(4*mobile+lineBonus);
             return;
         }
@@ -92,52 +105,44 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
             const int mobile=data.mobility(pos,c,s);
             if constexpr(collect) sample->features[horseMobility]+=sign*mobile;
             int bonus=5*mobile;
-            if(phase<=5) for(auto st:g.steps[p][s]) {
-                if(cells[st.block]) continue;
-                int tx=st.to%9,ty=st.to/9;
-                if(std::abs(tx-kx)+std::abs(ty-ky)<=1 && tx>=3&&tx<=5 && (c?ty>=7:ty<=2)) bonus+=eg;
-                if(!cells[st.to] && !data.attacked(e,st.to)) bonus+=2;
-            }
+            if(phase<=5) bonus+=data.endgameHorse(pos,c,s,eg);
             total+=sign*bonus;
             return;
         }
         if(k==5) {
-            double bonus=-data.pressure(pos,e,s)*18;
+            int bonus=-data.pressure(pos,e,s)*18;
             int exit=ky*9+x;
             if(phase<=5 && std::abs(x-kx)==1 && !cells[exit] && blockers(pos,s,exit)==0) {
                 bonus+=3*eg;
                 if constexpr(collect) sample->features[kingSupport]+=sign;
             }
-            for(auto st:g.steps[p][s]) {
-                if(data.attacked(e,st.to) || data.screened(e,st.to)) bonus-=5;
-                else if(!cells[st.to]) bonus+=eg/8.0;
-            }
-            total+=sign*jsRound(bonus);
+            total+=sign*(bonus+data.kingExitBonus(pos,c,s,eg));
             return;
         }
         if(k==6) {
             int bonus=x==4?48:(x==3||x==5?22:0);
             if(x==kx) {
-                int n=blockers(pos,s,other);
-                bonus+=n==1?55:(n==0&&std::abs(y-ky)>1?24:0);
+                const auto file=attack::linePatterns(s,pos.ranks[y],pos.files[x]).file;
+                const unsigned general=1u<<ky;
+                if(file.beyond&general) bonus+=55;
+                else if((file.direct&general) && std::abs(y-ky)>1) bonus+=24;
             }
             if(phase<=2) for(auto st:g.steps[5+7*e][other])
                 if(!cells[st.to] && data.screened(c,st.to) && blockers(pos,s,st.to,other)==1) bonus+=14;
-            data.forCannonTarget(s,[&](int to) {
-                if(!cells[to] || side(cells[to])!=e) return;
-                int target=kind(cells[to]);
-                if(target==1||target==2||target==6) {
-                    const bool defended=data.attacked(e,to);
-                    bonus+=(target==1?18:10)/(defended?2:1);
-                    if constexpr(collect)
-                        sample->features[target==1?cannonRookTarget:cannonMinorTarget]+=sign*(defended?1:2);
-                }
+            data.forCannonThreat(pos,e,s,[&](int to,bool rook) {
+                const int weight=data.attacked(e,to)?1:2;
+                bonus+=(rook?9:5)*weight;
+                if constexpr(collect)
+                    sample->features[rook?cannonRookTarget:cannonMinorTarget]+=sign*weight;
             });
             if(data.attacked(e,s) && !data.attacked(c,s)) {
                 bool escape=false;
-                for(const auto& ray:g.rays[s]) for(int to:ray) {
-                    if(cells[to]) break;
-                    if(!data.attacked(e,to) && !data.screened(e,to)) { escape=true; break; }
+                for(const auto& ray:g.rays[s]) {
+                    for(int to:ray) {
+                        if(cells[to]) break;
+                        if(!data.attacked(e,to) && !data.screened(e,to)) { escape=true; break; }
+                    }
+                    if(escape) break;
                 }
                 if(!escape) bonus-=12+phase;
             }
@@ -145,24 +150,24 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
             return;
         }
         if(k==7) {
-            double bonus=0;
+            int quarters=0;
             if(advance>=5) {
                 const bool defended=data.attacked(c,s);
                 if constexpr(collect) {
                     sample->features[advance<8?highPawn:lowPawn]+=sign;
                     if(defended) sample->features[protectedPawn]+=sign;
                 }
-                bonus+=eg*(defended?1.5:.75);
+                quarters+=defended?6:3;
                 if(phase<=5) {
                     bool active=advance<9 && (c?y<=ky:y>=ky);
-                    bonus+=eg*(active?1.25:-.5);
-                    if(active && std::abs(x-kx)<=2) bonus+=eg*2;
+                    quarters+=active?5:-2;
+                    if(active && std::abs(x-kx)<=2) quarters+=8;
                 }
             }
             int ahead=s+(c?9:-9);
-            if(ahead>=0 && ahead<90 && cells[ahead]) bonus-=eg/2.0;
-            if((x && cells[s-1]==p)||(x<8 && cells[s+1]==p)) bonus+=eg/2.0;
-            total+=sign*jsRound(bonus);
+            if(ahead>=0 && ahead<90 && cells[ahead]) quarters-=2;
+            if((x && cells[s-1]==p)||(x<8 && cells[s+1]==p)) quarters+=2;
+            total+=sign*roundedQuarters(quarters*eg);
         }
     });
     if(phase<=2 && !counts[0][1] && !counts[1][1]) for(int c=0;c<2;++c) {
@@ -174,26 +179,13 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
     for(int c=0;c<2;++c) {
         int coordination=0;
         const int rook=1+7*c,horse=2+7*c;
-        if(counts[c][1]>=2) {
-            auto squares=pos.pieces[rook];
+        for(int piece:{rook,horse}) {
+            if(counts[c][kind(piece)]<2) continue;
+            auto squares=pos.pieces[piece];
             const int first=squares.pop(),second=squares.pop();
-            if(first>=0 && second>=0 && (first/9==second/9 || first%9==second%9) &&
-               blockers(pos,first,second)==0) coordination+=16;
+            if(data.linked(pos,first,second)) coordination+=piece==rook?16:12;
         }
-        if(counts[c][2]>=2) {
-            auto squares=pos.pieces[horse];
-            const int first=squares.pop(),second=squares.pop();
-            if(first>=0 && second>=0) {
-                bool linked=false;
-                for(auto step:geometry().steps[horse][first])
-                    if(step.to==second && (step.block<0 || !pos.cells[step.block])) { linked=true; break; }
-                if(linked) coordination+=12;
-            }
-        }
-        int palace=0;
-        for(int row=c?7:0;row<(c?10:3);++row) for(int x=3;x<=5;++x)
-            if(data.attacked(c,row*9+x)) ++palace;
-        coordination+=2*std::min(6,palace);
+        coordination+=2*std::min(6,data.enemyPalaceControl(c));
         total+=(c?-1:1)*coordination;
     }
     if(phase==1 && pos.attackingPieces<=2) {
@@ -208,7 +200,7 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
             if(bareCannon || sign*total<0) total/=4;
         }
     }
-    return total+(development<0?-1:1)*jsRound(std::abs(development)*std::max(0,phase-8)/8.0);
+    return total+(development<0?-1:1)*((std::abs(development)*std::max(0,phase-8)+4)/8);
 }
 template<class AttackMap>
 EvalSample samplePosition(const Position& pos,const AttackMap& data) {

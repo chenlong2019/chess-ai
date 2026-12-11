@@ -1,0 +1,4187 @@
+{
+  "settings": {
+    "engineSha256": "23d4c9ba37bed6c7716de2bb8cfde1df6a0d6062458c3784e0df090cfde97b1f",
+    "teacherSha256": "3e95f29fc5ce4d8f7fb3df433bc8323f4ff0386cfa1bd8195316e7db35d3d503",
+    "suiteSha256": "d790127816e8aba989d5d2d52effedf48b62fec4fe6d295e6e674a618b08361f",
+    "suite": "scripts/learning/b0-positions.json",
+    "network": "xiangqi-83f16c17fe26.nnue",
+    "budgetsMs": [
+      1000,
+      5000
+    ],
+    "depthCap": 32,
+    "searchThreads": 1,
+    "evaluation": "classical",
+    "stableRoot": true,
+    "rootGraph": true,
+    "exchangeProbe": true,
+    "diagnosis": "off",
+    "coldProcess": true,
+    "judgeHashMiB": 4,
+    "judgeThreads": 1,
+    "referenceNodes": [
+      1000000,
+      4000000
+    ],
+    "cpus": [
+      8,
+      10
+    ],
+    "hardware": {
+      "machine": "win-amd64",
+      "processor": "13th Gen Intel(R) Core(TM) i9-13900HX",
+      "logicalProcessors": 32,
+      "os": "Windows-10-10.0.26300-SP0"
+    }
+  },
+  "rows": [
+    {
+      "index": 0,
+      "id": "18c408ebada339aa5e6e215dac88ac7763ac6b187fb1d15abaead4335bd358cc-p13",
+      "category": "opening",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "1022",
+          "score": -8,
+          "nodes": 1230319,
+          "completedDepth": 9,
+          "elapsedMs": 1003,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "1022",
+          "score": 18,
+          "nodes": 6348272,
+          "completedDepth": 11,
+          "elapsedMs": 5004,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 1,
+      "id": "2ffbc65915b55f08857c62b8fd83f25b21ceeacf5fc862342376fdc2645d5cea-p8",
+      "category": "opening",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "1927",
+          "score": 86,
+          "nodes": 6619005,
+          "completedDepth": 11,
+          "elapsedMs": 5004,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "1927",
+          "score": 89,
+          "nodes": 1301629,
+          "completedDepth": 9,
+          "elapsedMs": 1004,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 2,
+      "id": "6c2bcfed4811a9dae25cca6b4c451f575f393b562d8835c67bacd833005364fc-p7",
+      "category": "opening",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "8131",
+          "score": -72,
+          "nodes": 6163361,
+          "completedDepth": 11,
+          "elapsedMs": 5004,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "8131",
+          "score": -61,
+          "nodes": 1237024,
+          "completedDepth": 9,
+          "elapsedMs": 1004,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 3,
+      "id": "7928a76b83864406c0ddf4cfe831c7e95f79d4271c5b04987aa5095ed994b515-p14",
+      "category": "opening",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "7975",
+          "score": 38,
+          "nodes": 1289774,
+          "completedDepth": 8,
+          "elapsedMs": 1004,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "7975",
+          "score": 57,
+          "nodes": 6398380,
+          "completedDepth": 10,
+          "elapsedMs": 5004,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 4,
+      "id": "85d7cef4e6963037c5dcf042995ad81a28ecd3906eab6cf0ad902fda731574dc-p13",
+      "category": "opening",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "1666",
+          "score": 9,
+          "nodes": 1237971,
+          "completedDepth": 11,
+          "elapsedMs": 1004,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "1666",
+          "score": 19,
+          "nodes": 3852243,
+          "completedDepth": 12,
+          "elapsedMs": 5005,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 5,
+      "id": "9496bd7f564f00f30180f3077b316ed89e0f1688cb3b9e823b84f873791d733d-p8",
+      "category": "opening",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "1927",
+          "score": -15,
+          "nodes": 4358899,
+          "completedDepth": 10,
+          "elapsedMs": 5004,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "1927",
+          "score": -7,
+          "nodes": 784751,
+          "completedDepth": 8,
+          "elapsedMs": 1006,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 6,
+      "id": "9ab61ae0fc2424a92ccd0fbeb591da4c2493ef3a5540b749447f13a788376e89-p11",
+      "category": "opening",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "7262",
+          "score": 32,
+          "nodes": 3942342,
+          "completedDepth": 11,
+          "elapsedMs": 5005,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "6465",
+          "score": 11,
+          "nodes": 844489,
+          "completedDepth": 8,
+          "elapsedMs": 1006,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "6465": {
+            "unit": "cp",
+            "value": -6,
+            "depth": 19,
+            "nodes": 994336,
+            "pv": [
+              "6465",
+              "6965",
+              "8081",
+              "6560",
+              "0161",
+              "6061",
+              "8161",
+              "5837",
+              "7242",
+              "0858",
+              "5446",
+              "7770",
+              "5041",
+              "7072",
+              "6162",
+              "7242",
+              "1242",
+              "1718",
+              "6252",
+              "5852",
+              "4152",
+              "1828",
+              "4634",
+              "2823"
+            ],
+            "move": "6465",
+            "lastReportedNodes": 1000565,
+            "historyRisk": null
+          },
+          "7262": {
+            "unit": "cp",
+            "value": 43,
+            "depth": 18,
+            "nodes": 880712,
+            "pv": [
+              "7262",
+              "1715",
+              "8070",
+              "1525",
+              "0151",
+              "2522",
+              "5435",
+              "0838",
+              "3514",
+              "2221",
+              "5121",
+              "6979",
+              "6465",
+              "3834",
+              "1406",
+              "3464",
+              "2042",
+              "6465",
+              "2324",
+              "7767",
+              "7079"
+            ],
+            "move": "7262",
+            "lastReportedNodes": 1001229,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "6465": {
+            "unit": "cp",
+            "value": -27,
+            "depth": 23,
+            "nodes": 3986496,
+            "pv": [
+              "6465",
+              "6965",
+              "7262",
+              "0838",
+              "2324",
+              "1727",
+              "6042",
+              "2625",
+              "2425",
+              "2722",
+              "6222",
+              "3834",
+              "5462",
+              "6525",
+              "2224",
+              "2575",
+              "0151",
+              "5837",
+              "5041",
+              "3745",
+              "5156",
+              "4524",
+              "4224",
+              "3424",
+              "6254",
+              "7571",
+              "1242",
+              "2420",
+              "8050",
+              "3948",
+              "4246"
+            ],
+            "move": "6465",
+            "lastReportedNodes": 4000128,
+            "historyRisk": null
+          },
+          "7262": {
+            "unit": "cp",
+            "value": 35,
+            "depth": 22,
+            "nodes": 3105364,
+            "pv": [
+              "7262",
+              "0605",
+              "0131",
+              "0715",
+              "1217",
+              "7717",
+              "8070",
+              "6979",
+              "7079",
+              "5879",
+              "6242",
+              "6564",
+              "4246",
+              "5948",
+              "5466",
+              "6463",
+              "4686",
+              "4859",
+              "6645",
+              "7967",
+              "8689",
+              "5948",
+              "3161",
+              "1534"
+            ],
+            "move": "7262",
+            "lastReportedNodes": 4000842,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "5s",
+          "deltaCp": 49
+        },
+        "4000000": {
+          "result": "5s",
+          "deltaCp": 62
+        }
+      }
+    },
+    {
+      "index": 7,
+      "id": "a6323bd730991237bf8f395dc0a6a2f135540f443368ee3941b1818414b8c238-p10",
+      "category": "opening",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "7773",
+          "score": 60,
+          "nodes": 818539,
+          "completedDepth": 9,
+          "elapsedMs": 1006,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "7773",
+          "score": 46,
+          "nodes": 4035563,
+          "completedDepth": 11,
+          "elapsedMs": 5006,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 8,
+      "id": "e29d1c4e7fef3920c101225c6ac17257cd886350f95fbe761872be222d6d2768-p11",
+      "category": "opening",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "1022",
+          "score": 2,
+          "nodes": 740715,
+          "completedDepth": 8,
+          "elapsedMs": 1007,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "7073",
+          "score": 18,
+          "nodes": 2275899,
+          "completedDepth": 10,
+          "elapsedMs": 5006,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "1022": {
+            "unit": "cp",
+            "value": 26,
+            "depth": 20,
+            "nodes": 721241,
+            "pv": [
+              "1022",
+              "1927",
+              "7073",
+              "5853",
+              "5041",
+              "1713",
+              "0304",
+              "2947",
+              "0003",
+              "1317",
+              "0313",
+              "1712",
+              "1312",
+              "2735",
+              "4344",
+              "3523",
+              "1216",
+              "2344",
+              "1614",
+              "4423"
+            ],
+            "move": "1022",
+            "lastReportedNodes": 1000432,
+            "historyRisk": null
+          },
+          "7073": {
+            "unit": "cp",
+            "value": 58,
+            "depth": 19,
+            "nodes": 686793,
+            "pv": [
+              "7073",
+              "6323",
+              "4344",
+              "1727",
+              "1216",
+              "5855",
+              "1666",
+              "2947",
+              "0304",
+              "1938",
+              "1002",
+              "2322",
+              "7333",
+              "3857",
+              "0214",
+              "4645",
+              "3332",
+              "4544",
+              "1422",
+              "5553",
+              "0010"
+            ],
+            "move": "7073",
+            "lastReportedNodes": 1000606,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "1022": {
+            "unit": "cp",
+            "value": 4,
+            "depth": 24,
+            "nodes": 3477571,
+            "pv": [
+              "1022",
+              "2947",
+              "7073",
+              "6323",
+              "4344",
+              "1727",
+              "1216",
+              "6665",
+              "6465",
+              "4765",
+              "0010",
+              "6547",
+              "1636",
+              "5838",
+              "1016",
+              "1907",
+              "6254",
+              "0919",
+              "1606",
+              "0728",
+              "7363",
+              "1914",
+              "5466",
+              "1444"
+            ],
+            "move": "1022",
+            "lastReportedNodes": 4000514,
+            "historyRisk": null
+          },
+          "7073": {
+            "unit": "cp",
+            "value": 50,
+            "depth": 24,
+            "nodes": 3623561,
+            "pv": [
+              "7073",
+              "6323",
+              "4344",
+              "1727",
+              "1222",
+              "1907",
+              "1002",
+              "0919",
+              "7333",
+              "1913",
+              "3337",
+              "5868",
+              "2225",
+              "6947",
+              "2529",
+              "4729",
+              "3727",
+              "2303",
+              "0010",
+              "1363",
+              "2729",
+              "6362",
+              "2923",
+              "6282"
+            ],
+            "move": "7073",
+            "lastReportedNodes": 4001200,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "5s",
+          "deltaCp": 32
+        },
+        "4000000": {
+          "result": "5s",
+          "deltaCp": 46
+        }
+      }
+    },
+    {
+      "index": 9,
+      "id": "f79ae9d381217aa2d869b102191a9f8508ecac2db61a995f0a4735dc994836dc-p12",
+      "category": "opening",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "2735",
+          "score": -28,
+          "nodes": 2784986,
+          "completedDepth": 11,
+          "elapsedMs": 5007,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "3948",
+          "score": 14,
+          "nodes": 559908,
+          "completedDepth": 9,
+          "elapsedMs": 1008,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "2735": {
+            "unit": "cp",
+            "value": 42,
+            "depth": 20,
+            "nodes": 994062,
+            "pv": [
+              "2735",
+              "2425",
+              "4725",
+              "1002",
+              "2547",
+              "0010",
+              "1737",
+              "2221",
+              "0929",
+              "6241",
+              "7787",
+              "7479",
+              "6779",
+              "1015",
+              "3543",
+              "4246",
+              "3948",
+              "4644",
+              "8783",
+              "1565"
+            ],
+            "move": "2735",
+            "lastReportedNodes": 1000904,
+            "historyRisk": null
+          },
+          "3948": {
+            "unit": "cp",
+            "value": -16,
+            "depth": 21,
+            "nodes": 615191,
+            "pv": [
+              "3948",
+              "2425",
+              "4725",
+              "6364",
+              "2547",
+              "6465",
+              "4765",
+              "2226",
+              "6547",
+              "1022",
+              "1715",
+              "6254",
+              "0939",
+              "5466",
+              "7787",
+              "6687",
+              "6987",
+              "7479",
+              "6779",
+              "0010",
+              "3932",
+              "2201",
+              "3235"
+            ],
+            "move": "3948",
+            "lastReportedNodes": 1000443,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "2735": {
+            "unit": "cp",
+            "value": 42,
+            "depth": 24,
+            "nodes": 3419032,
+            "pv": [
+              "2735",
+              "2425",
+              "4725",
+              "6364",
+              "6564",
+              "7464",
+              "2547",
+              "6434",
+              "3516",
+              "2221",
+              "7778",
+              "1022",
+              "7868",
+              "6241",
+              "7975",
+              "3436",
+              "7515",
+              "4262",
+              "6862",
+              "4162",
+              "5948",
+              "2234",
+              "1511",
+              "2042",
+              "1121",
+              "3616"
+            ],
+            "move": "2735",
+            "lastReportedNodes": 4000663,
+            "historyRisk": null
+          },
+          "3948": {
+            "unit": "cp",
+            "value": -23,
+            "depth": 25,
+            "nodes": 3406009,
+            "pv": [
+              "3948",
+              "2425",
+              "4725",
+              "6364",
+              "2547",
+              "6465",
+              "4765",
+              "2221",
+              "2715",
+              "1022",
+              "0939",
+              "2161",
+              "6947",
+              "6254",
+              "7787",
+              "7479",
+              "6779",
+              "4252",
+              "8757",
+              "5257",
+              "4857",
+              "0304",
+              "7958",
+              "0405",
+              "1534",
+              "2234",
+              "3934"
+            ],
+            "move": "3948",
+            "lastReportedNodes": 4000117,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "5s",
+          "deltaCp": 58
+        },
+        "4000000": {
+          "result": "5s",
+          "deltaCp": 65
+        }
+      }
+    },
+    {
+      "index": 10,
+      "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+      "category": "middlegame",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "4445",
+          "score": 265,
+          "nodes": 5310533,
+          "completedDepth": 11,
+          "elapsedMs": 5007,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "4445",
+          "score": 221,
+          "nodes": 799484,
+          "completedDepth": 8,
+          "elapsedMs": 1005,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 11,
+      "id": "0f069009df72e48586949760247744c2b7fda5a4961e656924f7afc0facfee19-p74",
+      "category": "middlegame",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "4742",
+          "score": 935,
+          "nodes": 1329646,
+          "completedDepth": 12,
+          "elapsedMs": 1006,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "4742",
+          "score": 1065,
+          "nodes": 7612801,
+          "completedDepth": 15,
+          "elapsedMs": 5006,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 12,
+      "id": "2244a4a350bbeeea372ba8b6e02eb761c009b588405fb4d047ddf9a717f12338-p20",
+      "category": "middlegame",
+      "turn": "red",
+      "cpu": 8,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "5948",
+          "score": 13,
+          "nodes": 810421,
+          "completedDepth": 8,
+          "elapsedMs": 1006,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "2625",
+          "score": 17,
+          "nodes": 4097723,
+          "completedDepth": 10,
+          "elapsedMs": 5006,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "2625": {
+            "unit": "cp",
+            "value": -16,
+            "depth": 20,
+            "nodes": 759458,
+            "pv": [
+              "2625",
+              "7252",
+              "4757",
+              "5473",
+              "5750",
+              "4050",
+              "6575",
+              "2425",
+              "7525",
+              "5040",
+              "2947",
+              "3041",
+              "5878",
+              "1413",
+              "2735",
+              "5272",
+              "7858",
+              "1310",
+              "1737",
+              "1020",
+              "2515",
+              "7352",
+              "5853"
+            ],
+            "move": "2625",
+            "lastReportedNodes": 1000648,
+            "historyRisk": null
+          },
+          "5948": {
+            "unit": "cp",
+            "value": -61,
+            "depth": 21,
+            "nodes": 933809,
+            "pv": [
+              "5948",
+              "7252",
+              "4757",
+              "5473",
+              "5878",
+              "7365",
+              "7870",
+              "6557",
+              "1757",
+              "0001",
+              "6775",
+              "0161",
+              "6947",
+              "3041",
+              "7583",
+              "1413",
+              "8375",
+              "1323",
+              "7074",
+              "6181",
+              "5759",
+              "8186",
+              "7554",
+              "5259",
+              "4859"
+            ],
+            "move": "5948",
+            "lastReportedNodes": 1000136,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "2625": {
+            "unit": "cp",
+            "value": -18,
+            "depth": 25,
+            "nodes": 2817791,
+            "pv": [
+              "2625",
+              "7252",
+              "5838",
+              "2425",
+              "6525",
+              "1410",
+              "4757",
+              "1020",
+              "2515",
+              "5257",
+              "1757",
+              "7076",
+              "6755",
+              "7656",
+              "3837",
+              "5646",
+              "3948",
+              "4656",
+              "5574",
+              "0010",
+              "1510",
+              "2210",
+              "2715",
+              "2024",
+              "7453",
+              "5473",
+              "1534",
+              "7352",
+              "3727",
+              "5654",
+              "2725",
+              "5434",
+              "5752"
+            ],
+            "move": "2625",
+            "lastReportedNodes": 4000210,
+            "historyRisk": null
+          },
+          "5948": {
+            "unit": "cp",
+            "value": -70,
+            "depth": 25,
+            "nodes": 3771239,
+            "pv": [
+              "5948",
+              "7252",
+              "4757",
+              "5473",
+              "5878",
+              "7365",
+              "7870",
+              "0001",
+              "5737",
+              "5256",
+              "7075",
+              "0161",
+              "2947",
+              "2234",
+              "0605",
+              "1412",
+              "6987",
+              "6557",
+              "3757",
+              "6167",
+              "2625",
+              "2425",
+              "7525",
+              "6787",
+              "2535",
+              "8789",
+              "5759"
+            ],
+            "move": "5948",
+            "lastReportedNodes": 4000464,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "5s",
+          "deltaCp": 45
+        },
+        "4000000": {
+          "result": "5s",
+          "deltaCp": 52
+        }
+      }
+    },
+    {
+      "index": 13,
+      "id": "26cbf730f68f82d0582dab3e1fcba666b420fd1fda1d620f1c16f8f4d1a6e8c2-p29",
+      "category": "middlegame",
+      "turn": "black",
+      "cpu": 10,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "2425",
+          "score": 36,
+          "nodes": 4114641,
+          "completedDepth": 12,
+          "elapsedMs": 5006,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "2425",
+          "score": 76,
+          "nodes": 1017679,
+          "completedDepth": 10,
+          "elapsedMs": 1005,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 14,
+      "id": "3e12f56b5f96c8fce36781977646fae10f13f07c38109773b0428dcd4af14c6c-p60",
+      "category": "middlegame",
+      "turn": "red",
+      "cpu": 8,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "7675",
+          "score": 49,
+          "nodes": 4389677,
+          "completedDepth": 11,
+          "elapsedMs": 5005,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "0504",
+          "score": 58,
+          "nodes": 1172930,
+          "completedDepth": 9,
+          "elapsedMs": 1005,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "0504": {
+            "unit": "cp",
+            "value": -37,
+            "depth": 21,
+            "nodes": 971916,
+            "pv": [
+              "0504",
+              "0304",
+              "7404",
+              "0122",
+              "7674",
+              "2243",
+              "7414",
+              "1314",
+              "0414",
+              "4364",
+              "1410",
+              "4130",
+              "1013",
+              "8373",
+              "1323",
+              "7376",
+              "2524",
+              "7675",
+              "2313",
+              "8515",
+              "1315",
+              "7515"
+            ],
+            "move": "0504",
+            "lastReportedNodes": 1000877,
+            "historyRisk": null
+          },
+          "7675": {
+            "unit": "cp",
+            "value": -61,
+            "depth": 21,
+            "nodes": 744609,
+            "pv": [
+              "7675",
+              "0120",
+              "7473",
+              "8373",
+              "7573",
+              "8515",
+              "2715",
+              "1315",
+              "7323",
+              "2032",
+              "2333",
+              "1505",
+              "2524",
+              "4264",
+              "4839",
+              "8485",
+              "2423",
+              "3251",
+              "2322",
+              "4130",
+              "3353",
+              "5170",
+              "2221",
+              "7082",
+              "2120",
+              "5041",
+              "2010",
+              "8575",
+              "5356",
+              "0304"
+            ],
+            "move": "7675",
+            "lastReportedNodes": 1000021,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "0504": {
+            "unit": "cp",
+            "value": -37,
+            "depth": 27,
+            "nodes": 3730430,
+            "pv": [
+              "0504",
+              "0304",
+              "7404",
+              "0122",
+              "7674",
+              "2243",
+              "7434",
+              "4130",
+              "3484",
+              "8384",
+              "0484",
+              "8515",
+              "8444",
+              "4364",
+              "2715",
+              "1315",
+              "4446",
+              "1519",
+              "4839",
+              "1911",
+              "4636",
+              "1151",
+              "4765",
+              "5041",
+              "6947",
+              "5155",
+              "3646",
+              "4132",
+              "5948",
+              "4050"
+            ],
+            "move": "0504",
+            "lastReportedNodes": 4000222,
+            "historyRisk": null
+          },
+          "7675": {
+            "unit": "cp",
+            "value": -40,
+            "depth": 25,
+            "nodes": 3992276,
+            "pv": [
+              "7675",
+              "0120",
+              "7535",
+              "2032",
+              "0504",
+              "0304",
+              "7404",
+              "8586",
+              "3534",
+              "8485",
+              "3414",
+              "1314",
+              "0414",
+              "8666",
+              "4939",
+              "8586",
+              "2746",
+              "6662",
+              "1474",
+              "2324",
+              "2524",
+              "4224",
+              "4654"
+            ],
+            "move": "7675",
+            "lastReportedNodes": 4000553,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "1s",
+          "deltaCp": -24
+        },
+        "4000000": {
+          "result": "1s",
+          "deltaCp": -3
+        }
+      }
+    },
+    {
+      "index": 15,
+      "id": "58deed27921bf9c008c48efa15e284fd7c8b365cf872651b4b04c95ad0a8ad02-p23",
+      "category": "middlegame",
+      "turn": "black",
+      "cpu": 10,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "0010",
+          "score": -82,
+          "nodes": 811664,
+          "completedDepth": 8,
+          "elapsedMs": 1006,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "0010",
+          "score": -46,
+          "nodes": 4101903,
+          "completedDepth": 11,
+          "elapsedMs": 5006,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 16,
+      "id": "8a2885c15fac0e6b501faf2db404835b8401ec97011d647629f70804db3ff4fc-p21",
+      "category": "middlegame",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "1217",
+          "score": -115,
+          "nodes": 1027008,
+          "completedDepth": 10,
+          "elapsedMs": 1005,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "1217",
+          "score": -116,
+          "nodes": 5195586,
+          "completedDepth": 12,
+          "elapsedMs": 5006,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 17,
+      "id": "8ea9228e52ab3dca407554daf78b62190f47dfffefa9acba4295e65778a83bd4-p44",
+      "category": "middlegame",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "6668",
+          "score": 92,
+          "nodes": 4923562,
+          "completedDepth": 11,
+          "elapsedMs": 5005,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "6668",
+          "score": 100,
+          "nodes": 1074346,
+          "completedDepth": 9,
+          "elapsedMs": 1005,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 18,
+      "id": "94fe16a70c08dda767e22484f5bfcf15ca23987bf2f2da63b161594811b8057f-p49",
+      "category": "middlegame",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "6265",
+          "score": 366,
+          "nodes": 4219819,
+          "completedDepth": 11,
+          "elapsedMs": 5005,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "6265",
+          "score": 378,
+          "nodes": 1099690,
+          "completedDepth": 10,
+          "elapsedMs": 1006,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 19,
+      "id": "ae6f2f9cabf55cc6d1dc6903eab447a852d6ebc695f889c442506cd900602972-p90",
+      "category": "middlegame",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "4355",
+          "score": -35,
+          "nodes": 875534,
+          "completedDepth": 9,
+          "elapsedMs": 1006,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "4355",
+          "score": -64,
+          "nodes": 4515364,
+          "completedDepth": 11,
+          "elapsedMs": 5007,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 20,
+      "id": "c30b22cdb499e459b05887e66b1d38972c2b5b716455d681774b0c680a68615d-p47",
+      "category": "middlegame",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "1656",
+          "score": 377,
+          "nodes": 1010234,
+          "completedDepth": 9,
+          "elapsedMs": 1005,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "1656",
+          "score": 357,
+          "nodes": 5060393,
+          "completedDepth": 10,
+          "elapsedMs": 5005,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 21,
+      "id": "e4df8fb60f47c41dee557cbbd9e95e612595a1e42c6dcc1445aea0e01081eac8-p16",
+      "category": "middlegame",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "6353",
+          "score": -2,
+          "nodes": 4684800,
+          "completedDepth": 12,
+          "elapsedMs": 5005,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "6353",
+          "score": -22,
+          "nodes": 957824,
+          "completedDepth": 9,
+          "elapsedMs": 1005,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 22,
+      "id": "0af3d82b636b07c386e328183fcfe5604aec9fedb245ac29c53f8a76326f535c-p38",
+      "category": "tactical",
+      "turn": "red",
+      "cpu": 8,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "1555",
+          "score": 13,
+          "nodes": 3234646,
+          "completedDepth": 12,
+          "elapsedMs": 5005,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "1555",
+          "score": 22,
+          "nodes": 863319,
+          "completedDepth": 10,
+          "elapsedMs": 1006,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 23,
+      "id": "1f33acaccc930140e5014c491a1a5bb994a0a0cde51267339c60f9c05663e6d1-p47",
+      "category": "tactical",
+      "turn": "black",
+      "cpu": 10,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "8626",
+          "score": 742,
+          "nodes": 865863,
+          "completedDepth": 7,
+          "elapsedMs": 1005,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "1415",
+          "score": 725,
+          "nodes": 3440566,
+          "completedDepth": 9,
+          "elapsedMs": 5006,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "1415": {
+            "unit": "cp",
+            "value": 324,
+            "depth": 18,
+            "nodes": 778607,
+            "pv": [
+              "1415",
+              "6947",
+              "3536",
+              "5755",
+              "1519",
+              "5948",
+              "3676",
+              "7776",
+              "8676",
+              "7080",
+              "7686",
+              "8070",
+              "2234",
+              "5553",
+              "8689",
+              "4859",
+              "8984",
+              "4544",
+              "4344",
+              "6515",
+              "8480",
+              "1519",
+              "8070"
+            ],
+            "move": "1415",
+            "lastReportedNodes": 1000621,
+            "historyRisk": null
+          },
+          "8626": {
+            "unit": "cp",
+            "value": 273,
+            "depth": 18,
+            "nodes": 811336,
+            "pv": [
+              "8626",
+              "6947",
+              "1419",
+              "5948",
+              "3538",
+              "4959",
+              "4152",
+              "7080",
+              "2686",
+              "7770",
+              "4041",
+              "6575",
+              "8689",
+              "5958",
+              "4131",
+              "7579",
+              "8988",
+              "7978",
+              "8878",
+              "7078",
+              "3836",
+              "7875",
+              "3686",
+              "7570",
+              "3141",
+              "5859"
+            ],
+            "move": "8626",
+            "lastReportedNodes": 1000254,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "1415": {
+            "unit": "cp",
+            "value": 286,
+            "depth": 23,
+            "nodes": 3400406,
+            "pv": [
+              "1415",
+              "5948",
+              "3539",
+              "4939",
+              "1565",
+              "2947",
+              "6566",
+              "5753",
+              "6676",
+              "5383",
+              "4152",
+              "2625",
+              "2425",
+              "4725",
+              "2234",
+              "8380",
+              "4041",
+              "4544",
+              "4344",
+              "8084",
+              "8684",
+              "7776",
+              "4445",
+              "7636",
+              "6465",
+              "7075",
+              "6563",
+              "3666",
+              "6343",
+              "3949",
+              "4535",
+              "2547",
+              "8464",
+              "6664"
+            ],
+            "move": "1415",
+            "lastReportedNodes": 4000635,
+            "historyRisk": null
+          },
+          "8626": {
+            "unit": "cp",
+            "value": 223,
+            "depth": 21,
+            "nodes": 3002383,
+            "pv": [
+              "8626",
+              "6947",
+              "2686",
+              "7771",
+              "1415",
+              "5948",
+              "2234",
+              "5751",
+              "1545",
+              "5159",
+              "8680",
+              "7173",
+              "6444",
+              "6575",
+              "8089",
+              "7363",
+              "8980"
+            ],
+            "move": "8626",
+            "lastReportedNodes": 4000640,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "5s",
+          "deltaCp": 51
+        },
+        "4000000": {
+          "result": "5s",
+          "deltaCp": 63
+        }
+      }
+    },
+    {
+      "index": 24,
+      "id": "4b763f9f774431de96d7feb736ab179d35b7fa678d0a62debc7f52d463c3ee13-p82",
+      "category": "tactical",
+      "turn": "red",
+      "cpu": 8,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "4463",
+          "score": -294,
+          "nodes": 1085968,
+          "completedDepth": 9,
+          "elapsedMs": 1005,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "4465",
+          "score": -307,
+          "nodes": 5214035,
+          "completedDepth": 12,
+          "elapsedMs": 5005,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "4463": {
+            "unit": "cp",
+            "value": -425,
+            "depth": 17,
+            "nodes": 603579,
+            "pv": [
+              "4463",
+              "7666",
+              "4335",
+              "6663",
+              "6987",
+              "6566",
+              "3738",
+              "6171",
+              "3554",
+              "7178",
+              "4837",
+              "4264",
+              "3848",
+              "1618",
+              "4849",
+              "1819",
+              "4948",
+              "1959",
+              "2526"
+            ],
+            "move": "4463",
+            "lastReportedNodes": 1000244,
+            "historyRisk": null
+          },
+          "4465": {
+            "unit": "cp",
+            "value": -389,
+            "depth": 17,
+            "nodes": 937093,
+            "pv": [
+              "4465",
+              "1617",
+              "4335",
+              "6169",
+              "6544",
+              "6966",
+              "3343",
+              "7686",
+              "2526",
+              "6626",
+              "3747",
+              "8687",
+              "2737",
+              "8737",
+              "4837",
+              "1713",
+              "3748",
+              "1315",
+              "3523",
+              "4224",
+              "4757",
+              "2623"
+            ],
+            "move": "4465",
+            "lastReportedNodes": 1000181,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "4463": {
+            "unit": "cp",
+            "value": -495,
+            "depth": 21,
+            "nodes": 2963231,
+            "pv": [
+              "4463",
+              "7666",
+              "6342",
+              "6042",
+              "2565",
+              "1618",
+              "6566",
+              "1828",
+              "4335",
+              "6164",
+              "6664",
+              "4264",
+              "3323",
+              "8485",
+              "0605",
+              "8586",
+              "6987",
+              "8687",
+              "2313",
+              "8788",
+              "1303",
+              "6442",
+              "0302",
+              "8878",
+              "0201",
+              "2808"
+            ],
+            "move": "4463",
+            "lastReportedNodes": 4001354,
+            "historyRisk": null
+          },
+          "4465": {
+            "unit": "cp",
+            "value": -434,
+            "depth": 21,
+            "nodes": 3072499,
+            "pv": [
+              "4465",
+              "1617",
+              "4335",
+              "6169",
+              "6544",
+              "6966",
+              "3343",
+              "7686",
+              "2526",
+              "6626",
+              "3747",
+              "2622",
+              "0605",
+              "8687",
+              "4837",
+              "8785",
+              "4463",
+              "8505",
+              "2723",
+              "0507",
+              "4748",
+              "1737",
+              "3554",
+              "3727",
+              "6344",
+              "2728",
+              "4849"
+            ],
+            "move": "4465",
+            "lastReportedNodes": 4000397,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "5s",
+          "deltaCp": 36
+        },
+        "4000000": {
+          "result": "5s",
+          "deltaCp": 61
+        }
+      }
+    },
+    {
+      "index": 25,
+      "id": "8b48a5ced9e99f52f36905ee113a5742a280fd7464c1b0c062d367cba4259752-p45",
+      "category": "tactical",
+      "turn": "black",
+      "cpu": 10,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "8261",
+          "score": -35,
+          "nodes": 5832491,
+          "completedDepth": 10,
+          "elapsedMs": 5005,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "3834",
+          "score": 0,
+          "nodes": 1173546,
+          "completedDepth": 9,
+          "elapsedMs": 1005,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "3834": {
+            "unit": "cp",
+            "value": 21,
+            "depth": 20,
+            "nodes": 987412,
+            "pv": [
+              "3834",
+              "2524",
+              "4224",
+              "5653",
+              "3436",
+              "4667",
+              "3666",
+              "6779",
+              "6646",
+              "5343",
+              "5255",
+              "7958",
+              "4606",
+              "6564",
+              "6364",
+              "4383",
+              "0304",
+              "8353",
+              "5575",
+              "8584",
+              "0636"
+            ],
+            "move": "3834",
+            "lastReportedNodes": 1001123,
+            "historyRisk": null
+          },
+          "8261": {
+            "unit": "cp",
+            "value": 52,
+            "depth": 20,
+            "nodes": 987073,
+            "pv": [
+              "8261",
+              "2524",
+              "4224",
+              "0715",
+              "6173",
+              "1503",
+              "6042",
+              "4625",
+              "3835",
+              "5653",
+              "7385",
+              "5363",
+              "8577",
+              "6383",
+              "7756",
+              "8353",
+              "3536",
+              "6564",
+              "5664",
+              "5948",
+              "3635",
+              "2537",
+              "3505"
+            ],
+            "move": "8261",
+            "lastReportedNodes": 1000458,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "3834": {
+            "unit": "cp",
+            "value": 2,
+            "depth": 25,
+            "nodes": 3863898,
+            "pv": [
+              "3834",
+              "2524",
+              "3424",
+              "5653",
+              "8384",
+              "8584",
+              "2484",
+              "5343",
+              "5272",
+              "4344",
+              "8444",
+              "4544",
+              "6364",
+              "6564",
+              "4264",
+              "4454",
+              "8274",
+              "5464",
+              "7466",
+              "4948",
+              "6687",
+              "4667",
+              "8768",
+              "6474",
+              "4030",
+              "0726",
+              "7262",
+              "7473",
+              "0304"
+            ],
+            "move": "3834",
+            "lastReportedNodes": 4000105,
+            "historyRisk": null
+          },
+          "8261": {
+            "unit": "cp",
+            "value": 39,
+            "depth": 25,
+            "nodes": 3620594,
+            "pv": [
+              "8261",
+              "2524",
+              "4224",
+              "0715",
+              "3835",
+              "1503",
+              "6042",
+              "4625",
+              "3545",
+              "5948",
+              "6173",
+              "5653",
+              "7385",
+              "5363",
+              "8577",
+              "6353",
+              "8384",
+              "0311",
+              "4535",
+              "6564",
+              "3536",
+              "5343",
+              "7789",
+              "4353",
+              "8968",
+              "5358"
+            ],
+            "move": "8261",
+            "lastReportedNodes": 4000151,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "5s",
+          "deltaCp": 31
+        },
+        "4000000": {
+          "result": "5s",
+          "deltaCp": 37
+        }
+      }
+    },
+    {
+      "index": 26,
+      "id": "9efd1cb6d5244eee90fcaac5949b79cd5b95aeb4e241449d99d89477665a5e2e-p21",
+      "category": "tactical",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "4122",
+          "score": -20,
+          "nodes": 3965090,
+          "completedDepth": 12,
+          "elapsedMs": 5006,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "4122",
+          "score": -13,
+          "nodes": 1025187,
+          "completedDepth": 10,
+          "elapsedMs": 1006,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 27,
+      "id": "a1966195578d7921a939bdf19a0fc126a303f0b06ad773c1e93c036bc89d454f-p12",
+      "category": "tactical",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "5948",
+          "score": 79,
+          "nodes": 995589,
+          "completedDepth": 7,
+          "elapsedMs": 1006,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "1913",
+          "score": 74,
+          "nodes": 3906930,
+          "completedDepth": 9,
+          "elapsedMs": 5006,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "1913": {
+            "unit": "cp",
+            "value": 34,
+            "depth": 19,
+            "nodes": 960626,
+            "pv": [
+              "1913",
+              "1202",
+              "1323",
+              "1012",
+              "2325",
+              "6042",
+              "6665",
+              "6465",
+              "2565",
+              "6254",
+              "6755",
+              "5435",
+              "2728",
+              "0206",
+              "2822",
+              "3547",
+              "6947",
+              "1222",
+              "5543",
+              "2221",
+              "4362",
+              "2161"
+            ],
+            "move": "1913",
+            "lastReportedNodes": 1000172,
+            "historyRisk": null
+          },
+          "5948": {
+            "unit": "cp",
+            "value": -38,
+            "depth": 19,
+            "nodes": 810938,
+            "pv": [
+              "5948",
+              "1216",
+              "1918",
+              "6254",
+              "1838",
+              "3041",
+              "3831",
+              "6042",
+              "3121",
+              "1012",
+              "2625",
+              "1666",
+              "2524",
+              "7671",
+              "2434",
+              "7121",
+              "7970",
+              "6669",
+              "7079"
+            ],
+            "move": "5948",
+            "lastReportedNodes": 1000861,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "1913": {
+            "unit": "cp",
+            "value": 33,
+            "depth": 24,
+            "nodes": 3601031,
+            "pv": [
+              "1913",
+              "1202",
+              "1323",
+              "1012",
+              "2325",
+              "2042",
+              "6665",
+              "6465",
+              "2565",
+              "6254",
+              "0605",
+              "3041",
+              "6555",
+              "7074",
+              "2722",
+              "0222",
+              "5525",
+              "5466",
+              "4743",
+              "7473",
+              "4344",
+              "1214",
+              "2522",
+              "1444",
+              "2225"
+            ],
+            "move": "1913",
+            "lastReportedNodes": 4001047,
+            "historyRisk": null
+          },
+          "5948": {
+            "unit": "cp",
+            "value": -40,
+            "depth": 22,
+            "nodes": 2646691,
+            "pv": [
+              "5948",
+              "1216",
+              "1918",
+              "6254",
+              "1838",
+              "2042",
+              "2625",
+              "1015",
+              "3832",
+              "1525",
+              "2737",
+              "2529",
+              "3222",
+              "5041",
+              "2212",
+              "1666",
+              "0605",
+              "2925",
+              "1215",
+              "2324",
+              "4743",
+              "7646",
+              "6947",
+              "7079",
+              "6779",
+              "2527",
+              "1555",
+              "5462",
+              "5556",
+              "2737",
+              "5666"
+            ],
+            "move": "5948",
+            "lastReportedNodes": 4000734,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "5s",
+          "deltaCp": 72
+        },
+        "4000000": {
+          "result": "5s",
+          "deltaCp": 73
+        }
+      }
+    },
+    {
+      "index": 28,
+      "id": "f08a07e30411956eac42f50f3ec1de5690192c0ed869462a6193a923d21a1877-p35",
+      "category": "tactical",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "3474",
+          "score": -155,
+          "nodes": 888960,
+          "completedDepth": 9,
+          "elapsedMs": 1007,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "3474",
+          "score": -185,
+          "nodes": 4686336,
+          "completedDepth": 11,
+          "elapsedMs": 5005,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 29,
+      "id": "f26c89c8d0dd2d9cd34376ccf035faef91976d1f7bb222a64df5d3246ac2862d-p40",
+      "category": "tactical",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "3537",
+          "score": 213,
+          "nodes": 5688043,
+          "completedDepth": 13,
+          "elapsedMs": 5005,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "3537",
+          "score": 205,
+          "nodes": 1093100,
+          "completedDepth": 11,
+          "elapsedMs": 1005,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 30,
+      "id": "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44",
+      "category": "cannon",
+      "turn": "red",
+      "cpu": 8,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "6242",
+          "score": 61,
+          "nodes": 5133185,
+          "completedDepth": 10,
+          "elapsedMs": 5005,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "6242",
+          "score": 61,
+          "nodes": 947968,
+          "completedDepth": 9,
+          "elapsedMs": 1005,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 31,
+      "id": "0af40216c98b104b399c2eb73c67f273d73e84d18c67576af5ea474262e32e5b-p9",
+      "category": "cannon",
+      "turn": "black",
+      "cpu": 10,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "5041",
+          "score": 12,
+          "nodes": 1052748,
+          "completedDepth": 8,
+          "elapsedMs": 1005,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "1014",
+          "score": 4,
+          "nodes": 5041493,
+          "completedDepth": 10,
+          "elapsedMs": 5005,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "1014": {
+            "unit": "cp",
+            "value": -67,
+            "depth": 20,
+            "nodes": 888478,
+            "pv": [
+              "1014",
+              "1707",
+              "1419",
+              "2719",
+              "4344",
+              "7773",
+              "4445",
+              "5948",
+              "4546",
+              "6746",
+              "2243",
+              "4634",
+              "8081",
+              "7343",
+              "6243",
+              "3442",
+              "2042",
+              "8979",
+              "8111",
+              "7972",
+              "1119",
+              "0703"
+            ],
+            "move": "1014",
+            "lastReportedNodes": 1000673,
+            "historyRisk": null
+          },
+          "5041": {
+            "unit": "cp",
+            "value": -107,
+            "depth": 17,
+            "nodes": 842063,
+            "pv": [
+              "5041",
+              "1713",
+              "2201",
+              "1312",
+              "0122",
+              "1242",
+              "6042",
+              "1910",
+              "2210",
+              "7787",
+              "8070",
+              "8979",
+              "7278",
+              "6755",
+              "7077",
+              "2715",
+              "6364",
+              "6564",
+              "4264",
+              "1523",
+              "7787"
+            ],
+            "move": "5041",
+            "lastReportedNodes": 1000482,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "1014": {
+            "unit": "cp",
+            "value": -32,
+            "depth": 24,
+            "nodes": 3278802,
+            "pv": [
+              "1014",
+              "1707",
+              "1419",
+              "2719",
+              "4344",
+              "7773",
+              "4445",
+              "5948",
+              "4546",
+              "6746",
+              "2324",
+              "0747",
+              "4247",
+              "6947",
+              "6243",
+              "8959",
+              "7242",
+              "1927",
+              "2425",
+              "4625",
+              "8070",
+              "7343",
+              "2243",
+              "2533",
+              "3041",
+              "8685",
+              "7076",
+              "5953",
+              "7679",
+              "4859",
+              "4335",
+              "2746"
+            ],
+            "move": "1014",
+            "lastReportedNodes": 4000824,
+            "historyRisk": null
+          },
+          "5041": {
+            "unit": "cp",
+            "value": -105,
+            "depth": 24,
+            "nodes": 3782949,
+            "pv": [
+              "5041",
+              "1713",
+              "2201",
+              "1312",
+              "0122",
+              "1242",
+              "6042",
+              "1910",
+              "2210",
+              "7787",
+              "8070",
+              "8979",
+              "7282",
+              "7970",
+              "6270",
+              "8783",
+              "7051",
+              "2735",
+              "0304",
+              "8343",
+              "5143",
+              "3543",
+              "1022",
+              "6755",
+              "2243",
+              "5543",
+              "6364",
+              "6564"
+            ],
+            "move": "5041",
+            "lastReportedNodes": 4000479,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "5s",
+          "deltaCp": 40
+        },
+        "4000000": {
+          "result": "5s",
+          "deltaCp": 73
+        }
+      }
+    },
+    {
+      "index": 32,
+      "id": "f1cc23a677b9f8cca6127e5dc3bbd7693bbc6859e21b22f8f8ec68654d28164f-p7",
+      "category": "cannon",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "3041",
+          "score": -41,
+          "nodes": 779034,
+          "completedDepth": 8,
+          "elapsedMs": 1006,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "1232",
+          "score": -44,
+          "nodes": 4625910,
+          "completedDepth": 10,
+          "elapsedMs": 5006,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "1232": {
+            "unit": "cp",
+            "value": -65,
+            "depth": 20,
+            "nodes": 893455,
+            "pv": [
+              "1232",
+              "1907",
+              "1002",
+              "0605",
+              "0010",
+              "0919",
+              "8070",
+              "7370",
+              "6270",
+              "4743",
+              "5041",
+              "5948",
+              "2324",
+              "4345",
+              "1013",
+              "1727",
+              "1319",
+              "0719",
+              "7062",
+              "6947",
+              "6243",
+              "1907"
+            ],
+            "move": "1232",
+            "lastReportedNodes": 1000805,
+            "historyRisk": null
+          },
+          "3041": {
+            "unit": "cp",
+            "value": -74,
+            "depth": 19,
+            "nodes": 906624,
+            "pv": [
+              "3041",
+              "1927",
+              "8070",
+              "7363",
+              "1002",
+              "1707",
+              "0010",
+              "0919",
+              "7078",
+              "2748",
+              "4232",
+              "6364",
+              "6042",
+              "6465",
+              "7858",
+              "0703",
+              "1222",
+              "1910"
+            ],
+            "move": "3041",
+            "lastReportedNodes": 1001401,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "1232": {
+            "unit": "cp",
+            "value": -37,
+            "depth": 24,
+            "nodes": 3644162,
+            "pv": [
+              "1232",
+              "1907",
+              "1002",
+              "0605",
+              "0010",
+              "0919",
+              "8070",
+              "7370",
+              "6270",
+              "4743",
+              "5041",
+              "5948",
+              "2324",
+              "1727",
+              "1019",
+              "0719",
+              "7062",
+              "4353",
+              "6243",
+              "2947",
+              "4335",
+              "2625",
+              "3527",
+              "1927",
+              "2425",
+              "4725",
+              "3212"
+            ],
+            "move": "1232",
+            "lastReportedNodes": 4001244,
+            "historyRisk": null
+          },
+          "3041": {
+            "unit": "cp",
+            "value": -75,
+            "depth": 21,
+            "nodes": 1940852,
+            "pv": [
+              "3041",
+              "1927",
+              "1002",
+              "2625",
+              "8070",
+              "7363",
+              "4232",
+              "2735",
+              "2042",
+              "3543",
+              "7075",
+              "6665",
+              "7565",
+              "4355",
+              "3237",
+              "5534",
+              "3767",
+              "1767",
+              "6567"
+            ],
+            "move": "3041",
+            "lastReportedNodes": 4001262,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "5s",
+          "deltaCp": 9
+        },
+        "4000000": {
+          "result": "5s",
+          "deltaCp": 38
+        }
+      }
+    },
+    {
+      "index": 33,
+      "id": "fa8307e1b33020679b5a317bf2ec9623394a2db2bbcd651748cab45a8f0a55cb-p14",
+      "category": "cannon",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "4757",
+          "score": 63,
+          "nodes": 4199980,
+          "completedDepth": 10,
+          "elapsedMs": 5005,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "7973",
+          "score": 40,
+          "nodes": 985100,
+          "completedDepth": 8,
+          "elapsedMs": 1005,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "4757": {
+            "unit": "cp",
+            "value": 53,
+            "depth": 17,
+            "nodes": 567483,
+            "pv": [
+              "4757",
+              "4344",
+              "1713",
+              "4445",
+              "5756",
+              "3634",
+              "4645",
+              "2324",
+              "1323",
+              "2243",
+              "2363",
+              "6082",
+              "0919",
+              "0151",
+              "5646"
+            ],
+            "move": "4757",
+            "lastReportedNodes": 1000846,
+            "historyRisk": null
+          },
+          "7973": {
+            "unit": "cp",
+            "value": 0,
+            "depth": 22,
+            "nodes": 839926,
+            "pv": [
+              "7973",
+              "3626",
+              "4757",
+              "2627",
+              "2947",
+              "2726",
+              "5756",
+              "2628",
+              "5658",
+              "2827",
+              "5857"
+            ],
+            "move": "7973",
+            "lastReportedNodes": 1000078,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "4757": {
+            "unit": "cp",
+            "value": 50,
+            "depth": 22,
+            "nodes": 3391399,
+            "pv": [
+              "4757",
+              "4344",
+              "1713",
+              "4445",
+              "5756",
+              "3634",
+              "1363",
+              "6243",
+              "6323",
+              "0151",
+              "2320",
+              "3041",
+              "5666",
+              "6082",
+              "6676",
+              "5156",
+              "7670",
+              "8260",
+              "4645",
+              "4245",
+              "2947",
+              "5666"
+            ],
+            "move": "4757",
+            "lastReportedNodes": 4001036,
+            "historyRisk": null
+          },
+          "7973": {
+            "unit": "cp",
+            "value": 0,
+            "depth": 28,
+            "nodes": 3586583,
+            "pv": [
+              "7973",
+              "3626",
+              "4757",
+              "2627",
+              "2947",
+              "2726",
+              "5756",
+              "2628",
+              "5658",
+              "2827",
+              "5857"
+            ],
+            "move": "7973",
+            "lastReportedNodes": 4001368,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "5s",
+          "deltaCp": 53
+        },
+        "4000000": {
+          "result": "5s",
+          "deltaCp": 50
+        }
+      }
+    },
+    {
+      "index": 34,
+      "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+      "category": "rook-horse",
+      "turn": "red",
+      "cpu": 8,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "4939",
+          "score": -340,
+          "nodes": 5821941,
+          "completedDepth": 15,
+          "elapsedMs": 5006,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "4939",
+          "score": -328,
+          "nodes": 1120758,
+          "completedDepth": 13,
+          "elapsedMs": 1008,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 35,
+      "id": "2a13f6dfc6c494d674300c2e3fb7ed5675ac2915316cb46aeb1378def6e287b0-p75",
+      "category": "rook-horse",
+      "turn": "black",
+      "cpu": 10,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "0209",
+          "score": -108,
+          "nodes": 1282976,
+          "completedDepth": 10,
+          "elapsedMs": 1006,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "0209",
+          "score": -92,
+          "nodes": 4965116,
+          "completedDepth": 11,
+          "elapsedMs": 5005,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 36,
+      "id": "756f9aa4e752a071989303d0ea755076abd4779ea7642883ac6b11eb8d42ee56-p57",
+      "category": "rook-horse",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "8674",
+          "score": -33,
+          "nodes": 1209178,
+          "completedDepth": 11,
+          "elapsedMs": 1010,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "8674",
+          "score": -43,
+          "nodes": 6250153,
+          "completedDepth": 12,
+          "elapsedMs": 5007,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 37,
+      "id": "a64ae2487fabfc1724be285391b08eb2eae570c0577b8b9413b5140c7629694b-p70",
+      "category": "rook-horse",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "6959",
+          "score": -153,
+          "nodes": 6203264,
+          "completedDepth": 14,
+          "elapsedMs": 5006,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "6959",
+          "score": -137,
+          "nodes": 939137,
+          "completedDepth": 12,
+          "elapsedMs": 1006,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 38,
+      "id": "cda2a373d31f092d798b54590e85e3334ecc1e44cf1dec48676b3b131b8f0d23-p125",
+      "category": "rook-horse",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "4634",
+          "score": -32,
+          "nodes": 5850414,
+          "completedDepth": 11,
+          "elapsedMs": 5007,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "4634",
+          "score": -43,
+          "nodes": 1190191,
+          "completedDepth": 9,
+          "elapsedMs": 1005,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 39,
+      "id": "e7941b8aa3b99522620c0f460757af46a2ce32d9ab789207baad2290f57ce26b-p108",
+      "category": "rook-horse",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "4658",
+          "score": -379,
+          "nodes": 1163486,
+          "completedDepth": 11,
+          "elapsedMs": 1006,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "4658",
+          "score": -389,
+          "nodes": 6568286,
+          "completedDepth": 13,
+          "elapsedMs": 5005,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 40,
+      "id": "advanced-pawn-and-horse",
+      "category": "sparse",
+      "turn": "red",
+      "cpu": 8,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "2533",
+          "score": 234,
+          "nodes": 1704802,
+          "completedDepth": 14,
+          "elapsedMs": 1006,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "2533",
+          "score": 283,
+          "nodes": 8601313,
+          "completedDepth": 17,
+          "elapsedMs": 5006,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 41,
+      "id": "cannon-and-pawn",
+      "category": "sparse",
+      "turn": "black",
+      "cpu": 10,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "2445",
+          "score": -290,
+          "nodes": 7033988,
+          "completedDepth": 15,
+          "elapsedMs": 5006,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "2445",
+          "score": -289,
+          "nodes": 1453827,
+          "completedDepth": 12,
+          "elapsedMs": 1006,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 42,
+      "id": "horse-and-bishop",
+      "category": "sparse",
+      "turn": "black",
+      "cpu": 8,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "2214",
+          "score": 258,
+          "nodes": 7430514,
+          "completedDepth": 15,
+          "elapsedMs": 5020,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "5545",
+          "score": 236,
+          "nodes": 1566454,
+          "completedDepth": 13,
+          "elapsedMs": 1007,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "2214": {
+            "unit": "cp",
+            "value": 38,
+            "depth": 23,
+            "nodes": 728562,
+            "pv": [
+              "2214",
+              "1536",
+              "5556",
+              "3644",
+              "1435",
+              "4425",
+              "6442",
+              "2533",
+              "5040",
+              "3352",
+              "4041",
+              "5244",
+              "4260",
+              "4959",
+              "5657",
+              "4465",
+              "5767",
+              "5958",
+              "3556",
+              "6553",
+              "4131",
+              "5345",
+              "3130",
+              "2947",
+              "6768",
+              "5857",
+              "5635"
+            ],
+            "move": "2214",
+            "lastReportedNodes": 1000351,
+            "historyRisk": null
+          },
+          "5545": {
+            "unit": "cp",
+            "value": 39,
+            "depth": 22,
+            "nodes": 762319,
+            "pv": [
+              "5545",
+              "4948",
+              "4535",
+              "2947",
+              "2243",
+              "1534",
+              "4324",
+              "3453",
+              "2445",
+              "5332",
+              "3536",
+              "4765",
+              "6442",
+              "3244",
+              "5051",
+              "6547",
+              "4264",
+              "4463",
+              "5141",
+              "4765",
+              "4131",
+              "6344",
+              "4524"
+            ],
+            "move": "5545",
+            "lastReportedNodes": 1000056,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "2214": {
+            "unit": "cp",
+            "value": 39,
+            "depth": 30,
+            "nodes": 3950625,
+            "pv": [
+              "2214",
+              "1536",
+              "5545",
+              "3644",
+              "1433",
+              "2947",
+              "4546",
+              "4769",
+              "5040",
+              "4432",
+              "4030",
+              "3211",
+              "3040",
+              "4948",
+              "3325",
+              "1123",
+              "4041",
+              "2335",
+              "2537",
+              "6987",
+              "4131",
+              "3543",
+              "6442",
+              "4335",
+              "3130",
+              "3543",
+              "3756",
+              "4858"
+            ],
+            "move": "2214",
+            "lastReportedNodes": 4000953,
+            "historyRisk": null
+          },
+          "5545": {
+            "unit": "cp",
+            "value": 39,
+            "depth": 28,
+            "nodes": 3481291,
+            "pv": [
+              "5545",
+              "4948",
+              "2243",
+              "1534",
+              "4535",
+              "4849",
+              "4324",
+              "4948",
+              "2432",
+              "3422",
+              "3536",
+              "2234",
+              "3244",
+              "3413",
+              "3646",
+              "4849",
+              "4656",
+              "1321",
+              "4425",
+              "2907",
+              "2537",
+              "4948",
+              "3745",
+              "2113",
+              "5040",
+              "1325",
+              "4030",
+              "2544",
+              "3031"
+            ],
+            "move": "5545",
+            "lastReportedNodes": 4001252,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "1s",
+          "deltaCp": -1
+        },
+        "4000000": {
+          "result": "equal",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 43,
+      "id": "rook-against-horse-pawns",
+      "category": "sparse",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "0616",
+          "score": 83,
+          "nodes": 1604424,
+          "completedDepth": 13,
+          "elapsedMs": 1006,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "0601",
+          "score": 109,
+          "nodes": 8069073,
+          "completedDepth": 15,
+          "elapsedMs": 5005,
+          "proven": null
+        }
+      },
+      "forced": {
+        "1000000": {
+          "0601": {
+            "unit": "cp",
+            "value": 161,
+            "depth": 20,
+            "nodes": 847118,
+            "pv": [
+              "0601",
+              "4140",
+              "0100",
+              "5041",
+              "0020",
+              "4130",
+              "2025",
+              "3453",
+              "2524",
+              "6575",
+              "2454",
+              "5332",
+              "5455",
+              "1617",
+              "5545",
+              "3041",
+              "3949",
+              "7576",
+              "4948",
+              "4030",
+              "4541",
+              "1718",
+              "4145"
+            ],
+            "move": "0601",
+            "lastReportedNodes": 1000981,
+            "historyRisk": null
+          },
+          "0616": {
+            "unit": "cp",
+            "value": 123,
+            "depth": 22,
+            "nodes": 983883,
+            "pv": [
+              "0616",
+              "2042",
+              "1636",
+              "3455",
+              "3646",
+              "5534",
+              "4643",
+              "6555",
+              "3949",
+              "5556",
+              "4344",
+              "3446",
+              "4445",
+              "4131",
+              "4542",
+              "5041",
+              "4222",
+              "4132",
+              "2226",
+              "4658",
+              "4948",
+              "5877",
+              "4838",
+              "3141",
+              "2636",
+              "5657",
+              "3632",
+              "7765",
+              "3231",
+              "4140"
+            ],
+            "move": "0616",
+            "lastReportedNodes": 1000634,
+            "historyRisk": null
+          }
+        },
+        "4000000": {
+          "0601": {
+            "unit": "cp",
+            "value": 214,
+            "depth": 24,
+            "nodes": 2998211,
+            "pv": [
+              "0601",
+              "4140",
+              "0100",
+              "5041",
+              "0020",
+              "4130",
+              "2025",
+              "3453",
+              "2524",
+              "6555",
+              "2454",
+              "5372",
+              "5455",
+              "7264",
+              "5554",
+              "6476",
+              "5456",
+              "7664",
+              "5616",
+              "6452",
+              "1686",
+              "3041",
+              "3949",
+              "4030",
+              "8636",
+              "3040",
+              "3646",
+              "5264",
+              "4641",
+              "4030"
+            ],
+            "move": "0601",
+            "lastReportedNodes": 4000375,
+            "historyRisk": null
+          },
+          "0616": {
+            "unit": "cp",
+            "value": 169,
+            "depth": 26,
+            "nodes": 3697385,
+            "pv": [
+              "0616",
+              "2042",
+              "1636",
+              "3453",
+              "3631",
+              "4140",
+              "3133",
+              "5345",
+              "3343",
+              "6555",
+              "4342",
+              "5041",
+              "3949",
+              "4557",
+              "4948",
+              "5769",
+              "4838",
+              "5556",
+              "4243",
+              "6957",
+              "3848",
+              "5736",
+              "4849",
+              "3628",
+              "4948",
+              "5657",
+              "4341",
+              "4050",
+              "4146",
+              "5758",
+              "4838",
+              "5868",
+              "4656",
+              "5040",
+              "5666",
+              "2807",
+              "6660",
+              "4041",
+              "6068"
+            ],
+            "move": "0616",
+            "lastReportedNodes": 4000227,
+            "historyRisk": null
+          }
+        }
+      },
+      "comparison": {
+        "1000000": {
+          "result": "5s",
+          "deltaCp": 38
+        },
+        "4000000": {
+          "result": "5s",
+          "deltaCp": 45
+        }
+      }
+    },
+    {
+      "index": 44,
+      "id": "double-rook-mate",
+      "category": "mate",
+      "turn": "red",
+      "cpu": 8,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "0151",
+          "score": 998998,
+          "nodes": 170793,
+          "completedDepth": 0,
+          "elapsedMs": 316,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "0151",
+          "score": 998998,
+          "nodes": 170793,
+          "completedDepth": 0,
+          "elapsedMs": 274,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 45,
+      "id": "horse-stalemate",
+      "category": "mate",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "0120",
+          "score": 998998,
+          "nodes": 215367,
+          "completedDepth": 0,
+          "elapsedMs": 281,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "0120",
+          "score": 998998,
+          "nodes": 215367,
+          "completedDepth": 0,
+          "elapsedMs": 292,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 46,
+      "id": "only-evasion",
+      "category": "mate",
+      "turn": "red",
+      "cpu": 8,
+      "order": [
+        5000,
+        1000
+      ],
+      "search": {
+        "5000": {
+          "bestMove": "4959",
+          "score": -998997,
+          "nodes": 4320,
+          "completedDepth": 0,
+          "elapsedMs": 5,
+          "proven": null
+        },
+        "1000": {
+          "bestMove": "4959",
+          "score": -998997,
+          "nodes": 4320,
+          "completedDepth": 0,
+          "elapsedMs": 5,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    },
+    {
+      "index": 47,
+      "id": "quiet-horse-mate",
+      "category": "mate",
+      "turn": "red",
+      "cpu": 10,
+      "order": [
+        1000,
+        5000
+      ],
+      "search": {
+        "1000": {
+          "bestMove": "2311",
+          "score": 998994,
+          "nodes": 47062,
+          "completedDepth": 6,
+          "elapsedMs": 49,
+          "proven": null
+        },
+        "5000": {
+          "bestMove": "2311",
+          "score": 998994,
+          "nodes": 47062,
+          "completedDepth": 6,
+          "elapsedMs": 44,
+          "proven": null
+        }
+      },
+      "forced": {},
+      "comparison": {
+        "1000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        },
+        "4000000": {
+          "result": "sameMove",
+          "deltaCp": 0
+        }
+      }
+    }
+  ],
+  "summaries": {
+    "1000000": {
+      "counts": {
+        "sameMove": 34,
+        "5s": 12,
+        "1s": 2
+      },
+      "numericCount": 48,
+      "meanCp": 10.1875,
+      "medianCp": 0.0,
+      "atLeast50cpFor5s": 4,
+      "atLeast50cpFor1s": 0
+    },
+    "4000000": {
+      "counts": {
+        "sameMove": 34,
+        "5s": 12,
+        "1s": 1,
+        "equal": 1
+      },
+      "numericCount": 48,
+      "meanCp": 13.791666666666666,
+      "medianCp": 0.0,
+      "atLeast50cpFor5s": 8,
+      "atLeast50cpFor1s": 0
+    }
+  },
+  "searchSummary": {
+    "all": {
+      "1000": {
+        "positionCount": 48,
+        "depthMedian": 9.0,
+        "nodesMedian": 1021433.0,
+        "elapsedMsMedian": 1005.5,
+        "totalNodes": 47460736
+      },
+      "5000": {
+        "positionCount": 48,
+        "depthMedian": 11.0,
+        "nodesMedian": 4804949.0,
+        "elapsedMsMedian": 5005.0,
+        "totalNodes": 227206061
+      },
+      "depthDifferenceCounts": {
+        "0": 4,
+        "1": 7,
+        "2": 29,
+        "3": 8
+      },
+      "changedMoves": 14
+    },
+    "gamePositions": {
+      "1000": {
+        "positionCount": 40,
+        "depthMedian": 9.0,
+        "nodesMedian": 1021433.0,
+        "elapsedMsMedian": 1005.5,
+        "totalNodes": 40693687
+      },
+      "5000": {
+        "positionCount": 40,
+        "depthMedian": 11.0,
+        "nodesMedian": 4804949.0,
+        "elapsedMsMedian": 5005.0,
+        "totalNodes": 195633631
+      },
+      "depthDifferenceCounts": {
+        "1": 7,
+        "2": 27,
+        "3": 6
+      },
+      "changedMoves": 12
+    },
+    "fixtures": {
+      "1000": {
+        "positionCount": 8,
+        "depthMedian": 9.0,
+        "nodesMedian": 834597.0,
+        "elapsedMsMedian": 661.0,
+        "totalNodes": 6767049
+      },
+      "5000": {
+        "positionCount": 8,
+        "depthMedian": 10.5,
+        "nodesMedian": 3624677.5,
+        "elapsedMsMedian": 2643.0,
+        "totalNodes": 31572430
+      },
+      "depthDifferenceCounts": {
+        "0": 4,
+        "2": 2,
+        "3": 2
+      },
+      "changedMoves": 2
+    }
+  },
+  "judgeGroups": {
+    "all": {
+      "1000000": {
+        "counts": {
+          "sameMove": 34,
+          "5s": 12,
+          "1s": 2
+        },
+        "numericCount": 48,
+        "meanCp": 10.1875,
+        "medianCp": 0.0,
+        "atLeast50cpFor5s": 4,
+        "atLeast50cpFor1s": 0
+      },
+      "4000000": {
+        "counts": {
+          "sameMove": 34,
+          "5s": 12,
+          "1s": 1,
+          "equal": 1
+        },
+        "numericCount": 48,
+        "meanCp": 13.791666666666666,
+        "medianCp": 0.0,
+        "atLeast50cpFor5s": 8,
+        "atLeast50cpFor1s": 0
+      }
+    },
+    "gamePositions": {
+      "1000000": {
+        "counts": {
+          "sameMove": 28,
+          "5s": 11,
+          "1s": 1
+        },
+        "numericCount": 40,
+        "meanCp": 11.3,
+        "medianCp": 0.0,
+        "atLeast50cpFor5s": 4,
+        "atLeast50cpFor1s": 0
+      },
+      "4000000": {
+        "counts": {
+          "sameMove": 28,
+          "5s": 11,
+          "1s": 1
+        },
+        "numericCount": 40,
+        "meanCp": 15.425,
+        "medianCp": 0.0,
+        "atLeast50cpFor5s": 8,
+        "atLeast50cpFor1s": 0
+      }
+    },
+    "fixtures": {
+      "1000000": {
+        "counts": {
+          "sameMove": 6,
+          "1s": 1,
+          "5s": 1
+        },
+        "numericCount": 8,
+        "meanCp": 4.625,
+        "medianCp": 0.0,
+        "atLeast50cpFor5s": 0,
+        "atLeast50cpFor1s": 0
+      },
+      "4000000": {
+        "counts": {
+          "sameMove": 6,
+          "equal": 1,
+          "5s": 1
+        },
+        "numericCount": 8,
+        "meanCp": 5.625,
+        "medianCp": 0.0,
+        "atLeast50cpFor5s": 0,
+        "atLeast50cpFor1s": 0
+      }
+    }
+  }
+}

@@ -28,7 +28,68 @@ npm run engine:build
 npm run engine:test
 ```
 
+### 评估性能基准
+
+在仓库根目录运行。基准读取 24 个固定局面，枚举每个局面的一步合法后继，每轮共评估 778 个局面。最后一个参数可选，传入模型路径会额外测量 NNUE 累加器重建、已备好累加器的推理，以及走子、增量评估和撤销。
+
+```powershell
+cmake --build modules/xiangqi-engine/build/release --config Release --target eval-bench
+./modules/xiangqi-engine/build/release/eval-bench modules/xiangqi-engine/tests/js-positions.tsv 200 modules/xiangqi-engine/models/xiangqi-v3.nnue
+```
+
+程序先预热，各路径按相同顺序评估局面并核对分数校验值。`batch_median_ns_per_eval` 和 `batch_p95_ns_per_eval` 分别取各轮平均单次耗时的中位数和第 95 百分位，单位为纳秒。对比版本时使用相同的 Release 编译参数、局面、轮数和模型。完整搜索可另用 `chess-cpp search start red 6 0 1 --fixed-depth` 对照着法、分数、节点数和耗时。
+
+逐棋子耗时可用单独的 Release 构建在真实搜索中抽样。下面的命令在 Windows 上按开局、中局、残局各测 60 个根局面，并与普通构建逐局核对首选、分数、深度和节点数。
+
+```powershell
+cmake -S modules/xiangqi-engine -B modules/xiangqi-engine/build/piece-profile -DCMAKE_BUILD_TYPE=Release -DXIANGQI_PROFILE_PIECES=ON
+cmake --build modules/xiangqi-engine/build/piece-profile --config Release --target chess-cpp
+python scripts/profile-piece-scores.py modules/xiangqi-engine/build/piece-profile/chess-cpp.exe docs/nnue-v4-holdout.jsonl --depth 7 --per-phase 60 --repetitions 3 --reference modules/xiangqi-engine/build/release/chess-cpp.exe
+```
+
+每 127 次手工评估抽取一次，按棋种计量红黑双方的评分循环，并扣除空计时间隔。`percent_of_group_time` 的分母为车、马、炮、兵和将帅五组的合计耗时。攻击图刷新、士象摆位、子力协调等共享计算在这些循环外。各阶段按根局面标签归类。
+
+下表为本次炮、马评分优化前后的耗时，单位是每次采样评估的纳秒数。Windows x64、i9-13900HX、GCC 16.2 Release，每个阶段使用全部 60 个根局面。同一核心上交替运行两个版本，固定 7 层，各跑 3 轮，各采样 282,033 次。
+
+| 棋种 | 开局（前 → 后） | 中局（前 → 后） | 残局（前 → 后） |
+|---|---:|---:|---:|
+| 车 | 29.2 → 30.5 | 21.4 → 21.7 | 15.0 → 14.4 |
+| 马 | 17.3 → 16.8 | 17.8 → 14.9 | 20.4 → 9.3 |
+| 将帅 | 5.4 → 3.6 | 8.1 → 6.2 | 15.0 → 14.5 |
+| 炮 | 67.4 → 48.5 | 53.7 → 37.7 | 25.2 → 15.6 |
+| 兵卒 | 20.8 → 20.8 | 25.1 → 25.9 | 21.0 → 22.7 |
+
+普通 Release 构建在另选的 42 个局面上搜索至最多 7 层，两版每轮均访问 3,505,789 个节点，首选着法和分数逐局一致。5 轮交替对照的总耗时中位数从 2,034 ms 降到 1,981 ms。
+
+后续变化格更新在两组完整搜索对照中分别节省 0.57% 和 0.40% 的耗时。200 ms 换色赛共 180 盘，通过预设的 −50 Elo 回退检验。[变化格、炮与兵卒的逐项验收记录](../../play/benchmarks/xiangqi-eval-refresh-2026-12-11/report.md)
+
 ### 搜索开关对照
+
+#### B0 搜索诊断
+
+在项目根目录运行下面的命令。前两条在同一局面与相同深度对照 LMR 和 PVS 的交互，第三条查看某个根局面的细节，第四条按访问节点数比较决策。
+
+```powershell
+$engine = './modules/xiangqi-engine/build/release/chess-cpp.exe'
+& $engine search start red 7 0 1 --fixed-depth --diagnostics lite --experiment-id depth7
+& $engine search start red 7 0 1 --fixed-depth --diagnostics lite --lmr 0 --pvs 1 --experiment-id depth7
+& $engine search start red 7 0 2 --fixed-depth --diagnostics deep --position-id start
+& $engine search start red 32 0 1 --nodes 60000 --diagnostics-table lite
+```
+
+普通搜索沿用现有输出。选择 `--diagnostics lite` 或 `deep` 时，每次搜索结束只写一个 JSON 对象。`--diagnostics-table` 输出便于终端查看的摘要。Lite 使用工作线程私有计数器，在迭代边界记录累计时间与访问节点数。Deep 额外计时并保留根着尝试，每个线程最多留一个选定内节点的排序快照。JSON 中未采集的字段和分母为零的比率为 `null`。
+
+- **节点。** `mainSearch` 统计以正剩余深度进入的访问，`qsearch` 统计以零或负深度进入的访问，包含提早返回的节点。两者之和等于搜索返回的节点数。CLI 直接解出的少子残局用 `graphPositions` 单列。根着调用不重复计入节点。每轮的 `nodesDelta` 包含未完成轮实际花掉的节点。隔离根着复核的子树计入协调线程以及全局总数。
+- **重搜。** LMR 的恢复深度重搜与 PVS 的全窗口重搜分别在调用处计算子树节点差。若先降深再重搜，随后又进入全窗口，`lmrToPvsResearch` 记录这次交互。子树可在更深处再次触发机制，机制成本是包含后代的工作量，相加可能重复。判定机制收益需用相同局面、深度或预算，对比启用和关闭机制的版本。
+- **排序。** 首着截断率的分母是发生截断的主搜索节点。首着成功率的分母是至少搜完一着的主搜索节点。Deep 的原始排序排名从 1 开始。PV 是已发布根着和可从当前代置换表还原、符合规则键且合法的精确界续着前缀。历史程序只导出首着，完整 PV 可在新程序的 Lite 与 Deep 之间核对。
+- **对照。** `--pvs`、`--lmr`、`--tt`、`--nmp` 均接受 0 或 1，默认开启。关闭 PVS 时，后续着使用父窗口，启用的 LMR 仍独立降深并按需恢复。精确节点预算 `--nodes N` 使用单线程并包含根着复核。固定深度与固定时间均支持多线程。正式速度比较使用无诊断版本，Lite 开销另做配对测量。
+- **浅层剪枝。** Deep 记录 futility、反向 futility 实际剪枝以及 razoring 尝试和截断时的分布。剩余深度按 0、1、2、3、≥4 分桶。静态分与窗口的距离按 <128、128–255、256–383、384–511、512–767、768–1023、≥1024 引擎分分桶。`AlphaGap` 为 alpha 减静态分，`BetaGap` 为静态分减 beta。
+
+报告的 `seldepth` 取所有工作线程和隔离根着复核到达的最大 ply。`rootCalls` 包含隔离复核中的候选调用，Deep 的 `workers[].roots` 保留外层迭代的逐着明细。搜索窗口能直接区分宽窗和窄窗，当前引擎没有传递 Cut / All 的预期节点类型。TT 截断数和 NMP 截断数均可直接观测，净节省的节点要从开关对照求得。
+
+[B0 基准、决策质量与复算数据](../../play/benchmarks/search-diagnostics-b0-2026-12-11/report.md)
+
+#### 实战搜索预设
 
 以下选项对单次 `search` 或常驻 `serve` 的单条请求生效，值为 `0` 或 `1`。CLI 默认全关，`CHESS_CPP_STABLE_ROOT=1` 启用整组策略，命令行参数可逐项覆盖。网页和 iOS 对弈沿用原有的整组预设。
 
@@ -53,16 +114,16 @@ $model = ".\modules\xiangqi-engine\models\xiangqi-v3.nnue"
 
 ## NNUE 实验评估
 
-项目提供两版量化网络。第二版 `models/xiangqi-v2.nnue` 从第一版继续训练，使用更深的 Fairy-Stockfish 14 LB 标签和更多独立开局来源。普通搜索默认使用手工评估。在仓库根目录的 PowerShell 中可以对同一局面比较手工与 NNUE 评估。
+普通搜索默认使用手工评估。第四版候选 `models/xiangqi-v4.nnue` 沿用 v3 的输入权重，用对称局面校准输出层。在仓库根目录的 PowerShell 中可以给两种评估相同的 1 秒搜索预算。
 
 ```powershell
 $engine = ".\modules\xiangqi-engine\build\release\chess-cpp.exe"
-$model = ".\modules\xiangqi-engine\models\xiangqi-v2.nnue"
-& $engine search start red 32 5000 1
-& $engine search start red 32 5000 1 --nnue $model
+$model = ".\modules\xiangqi-engine\models\xiangqi-v4.nnue"
+& $engine search start red 32 1000 1
+& $engine search start red 32 1000 1 --nnue $model
 ```
 
-网页 C++ 服务在启动时读取 `CHESS_CPP_NNUE` 模型路径，`GET /health` 返回评估类型 `evaluator` 和所用文件名 `model`。需要在另一端口同时运行实验服务时，可设置 `CHESS_CPP_PORT`，网页通过 `EXPO_PUBLIC_CHESS_CPP_URL` 选择该地址。iOS 安装 Pods 时设置 `XQ_EXPERIMENTAL_NNUE=2` 会打包第二版权重，设为 `1` 会打包第一版。引擎在首次普通搜索时加载模型，后续请求共用。
+网页 C++ 服务在启动时读取 `CHESS_CPP_NNUE` 模型路径，`GET /health` 返回评估类型 `evaluator` 和所用文件名 `model`。需要在另一端口同时运行实验服务时，可设置 `CHESS_CPP_PORT`，网页通过 `EXPO_PUBLIC_CHESS_CPP_URL` 选择该地址。iOS 安装 Pods 时设置 `XQ_EXPERIMENTAL_NNUE=4` 会打包第四版权重，也可用版本号 1 至 3 选择旧版。引擎在首次普通搜索时加载模型，后续请求共用。
 
 特征编码、重训方法和评测结果见 [NNUE 实验记录](../../docs/xiangqi-nnue.md)。
 

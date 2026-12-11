@@ -1,0 +1,3141 @@
+{
+  "overhead": {
+    "baseline-off": {
+      "totalMs": {
+        "median": 707,
+        "p10": 682.2,
+        "p90": 739.2
+      },
+      "nativeMs": {
+        "median": 707,
+        "p10": 682.2,
+        "p90": 739.2
+      },
+      "pairedOverBaselinePct": {
+        "median": 0.0,
+        "p10": 0.0,
+        "p90": 0.0
+      },
+      "samples": {
+        "0": 707,
+        "1": 716,
+        "2": 685,
+        "3": 702,
+        "4": 762,
+        "5": 678,
+        "6": 724
+      }
+    },
+    "candidate-off": {
+      "totalMs": {
+        "median": 699,
+        "p10": 684.2,
+        "p90": 744.8000000000001
+      },
+      "nativeMs": {
+        "median": 699,
+        "p10": 684.2,
+        "p90": 744.8000000000001
+      },
+      "pairedOverBaselinePct": {
+        "median": -0.1474926253687281,
+        "p10": -1.7230958114936021,
+        "p90": 1.5577140448684776
+      },
+      "samples": {
+        "0": 705,
+        "1": 718,
+        "2": 689,
+        "3": 698,
+        "4": 785,
+        "5": 677,
+        "6": 699
+      }
+    },
+    "candidate-lite": {
+      "totalMs": {
+        "median": 702,
+        "p10": 690.2,
+        "p90": 777.4
+      },
+      "nativeMs": {
+        "median": 708.7020000000001,
+        "p10": 698.1206,
+        "p90": 785.1802
+      },
+      "pairedOverBaselinePct": {
+        "median": 1.179941002949847,
+        "p10": -1.7127071823204427,
+        "p90": 5.041129635331904
+      },
+      "samples": {
+        "0": 707,
+        "1": 771,
+        "2": 694,
+        "3": 702,
+        "4": 787,
+        "5": 686,
+        "6": 693
+      }
+    },
+    "candidate-deep": {
+      "totalMs": {
+        "median": 1024,
+        "p10": 974.0,
+        "p90": 1085.4
+      },
+      "nativeMs": {
+        "median": 1031.544,
+        "p10": 980.8947999999999,
+        "p90": 1092.5162
+      },
+      "pairedOverBaselinePct": {
+        "median": 42.913385826771645,
+        "p10": 40.8219949681441,
+        "p90": 48.02416081745691
+      },
+      "samples": {
+        "0": 989,
+        "1": 1083,
+        "2": 984,
+        "3": 1024,
+        "4": 1089,
+        "5": 959,
+        "6": 1033
+      }
+    }
+  },
+  "depth6": {
+    "both": {
+      "nodes": 2937550,
+      "elapsedMs": {
+        "median": 1638,
+        "p10": 1620.0,
+        "p90": 1657.0
+      },
+      "npsAtMedianTime": 1793376,
+      "counters": {
+        "mainNodes": 561616,
+        "qNodes": 2375934,
+        "pvNodes": 24366,
+        "nonPvNodes": 537250,
+        "expandedMain": 348667,
+        "generatedMainMoves": 12855686,
+        "searchedMainMoves": 1188240,
+        "cutoffs": 304289,
+        "firstMoveCutoffs": 283735,
+        "cutoffRankSum": 385807,
+        "ttProbes": 2927403,
+        "ttKeyMatches": 230074,
+        "ttCutoffs": 11385,
+        "lmrEligible": 150056,
+        "lmrApplied": 150056,
+        "lmrResearch": 1054,
+        "lmrResearchAboveAlpha": 292,
+        "lmrResearchFailLow": 762,
+        "lmrResearchFailHigh": 292,
+        "lmrProbeNodes": 1028416,
+        "lmrResearchNodes": 235087,
+        "lmrLocalBest": 958,
+        "lmrToPvsResearch": 206,
+        "lmrToPvsResearchNodes": 231036,
+        "pvsEligible": 839573,
+        "pvsZeroWindowSearch": 839573,
+        "pvsResearch": 5191,
+        "pvsResearchFailHigh": 494,
+        "pvsResearchFailLow": 453,
+        "pvsResearchInWindow": 4244,
+        "pvsProbeNodes": 4399068,
+        "pvsResearchNodes": 828515,
+        "firstMoveNodes": 5048710,
+        "nmpEligible": 8950,
+        "nmpAttempts": 8950,
+        "nmpFailHigh": 2678,
+        "nmpCutoffs": 2678,
+        "nmpNodes": 145580,
+        "nmpChildDepthSum": 4185,
+        "futilityEligible": 707795,
+        "futilityPrunes": 325699,
+        "reverseFutilityChecks": 511947,
+        "reverseFutilityPrunes": 182109,
+        "razorChecks": 272158,
+        "razorAttempts": 20065,
+        "razorCuts": 18831,
+        "razorNodes": 80497,
+        "lateMovePrunes": 372450,
+        "seeCalls": 37638,
+        "seePositive": 3683,
+        "seeNegative": 33798,
+        "seeCuts": 31854,
+        "deltaPrunes": 132129,
+        "singularChecks": 0,
+        "singularVerifications": 0,
+        "singularExtensions": 0,
+        "singularVerificationNodes": 0,
+        "singularExtendedMoveNodes": 0,
+        "exchangeLookups": 0,
+        "exchangeHits": 0
+      },
+      "arrays": {},
+      "root": {
+        "aspirationResearch": 4,
+        "aspirationResearchNodes": 12985,
+        "rootVerificationAttempts": 83,
+        "rootVerificationNodes": 548907
+      }
+    },
+    "no-lmr": {
+      "nodes": 5159821,
+      "elapsedMs": {
+        "median": 2785,
+        "p10": 2759.0,
+        "p90": 2802.0
+      },
+      "npsAtMedianTime": 1852718,
+      "counters": {
+        "mainNodes": 1183231,
+        "qNodes": 3976590,
+        "pvNodes": 25366,
+        "nonPvNodes": 1157865,
+        "expandedMain": 668323,
+        "generatedMainMoves": 24391069,
+        "searchedMainMoves": 2265647,
+        "cutoffs": 562339,
+        "firstMoveCutoffs": 526803,
+        "cutoffRankSum": 708863,
+        "ttProbes": 5143219,
+        "ttKeyMatches": 411973,
+        "ttCutoffs": 33391,
+        "lmrEligible": 220799,
+        "lmrApplied": 0,
+        "lmrResearch": 0,
+        "lmrResearchAboveAlpha": 0,
+        "lmrResearchFailLow": 0,
+        "lmrResearchFailHigh": 0,
+        "lmrProbeNodes": 0,
+        "lmrResearchNodes": 0,
+        "lmrLocalBest": 0,
+        "lmrToPvsResearch": 0,
+        "lmrToPvsResearchNodes": 0,
+        "pvsEligible": 1597324,
+        "pvsZeroWindowSearch": 1597324,
+        "pvsResearch": 5753,
+        "pvsResearchFailHigh": 516,
+        "pvsResearchFailLow": 494,
+        "pvsResearchInWindow": 4743,
+        "pvsProbeNodes": 10087225,
+        "pvsResearchNodes": 1124194,
+        "firstMoveNodes": 9738549,
+        "nmpEligible": 33553,
+        "nmpAttempts": 33553,
+        "nmpFailHigh": 17083,
+        "nmpCutoffs": 17083,
+        "nmpNodes": 314884,
+        "nmpChildDepthSum": 6427,
+        "futilityEligible": 2042023,
+        "futilityPrunes": 1179818,
+        "reverseFutilityChecks": 1090821,
+        "reverseFutilityPrunes": 418698,
+        "razorChecks": 473482,
+        "razorAttempts": 52128,
+        "razorCuts": 49480,
+        "razorNodes": 193736,
+        "lateMovePrunes": 939102,
+        "seeCalls": 57487,
+        "seePositive": 6321,
+        "seeNegative": 50682,
+        "seeCuts": 47319,
+        "deltaPrunes": 213041,
+        "singularChecks": 0,
+        "singularVerifications": 0,
+        "singularExtensions": 0,
+        "singularVerificationNodes": 0,
+        "singularExtendedMoveNodes": 0,
+        "exchangeLookups": 0,
+        "exchangeHits": 0
+      },
+      "arrays": {},
+      "root": {
+        "aspirationResearch": 5,
+        "aspirationResearchNodes": 63478,
+        "rootVerificationAttempts": 83,
+        "rootVerificationNodes": 855461
+      }
+    },
+    "no-pvs": {
+      "nodes": 6123852,
+      "elapsedMs": {
+        "median": 2969,
+        "p10": 2949.6,
+        "p90": 3036.8
+      },
+      "npsAtMedianTime": 2062598,
+      "counters": {
+        "mainNodes": 680713,
+        "qNodes": 5443139,
+        "pvNodes": 656472,
+        "nonPvNodes": 24241,
+        "expandedMain": 657533,
+        "generatedMainMoves": 25500834,
+        "searchedMainMoves": 3276798,
+        "cutoffs": 578037,
+        "firstMoveCutoffs": 551726,
+        "cutoffRankSum": 682244,
+        "ttProbes": 6106231,
+        "ttKeyMatches": 447705,
+        "ttCutoffs": 19964,
+        "lmrEligible": 143776,
+        "lmrApplied": 143776,
+        "lmrResearch": 1268,
+        "lmrResearchAboveAlpha": 201,
+        "lmrResearchFailLow": 1067,
+        "lmrResearchFailHigh": 71,
+        "lmrProbeNodes": 2810608,
+        "lmrResearchNodes": 557078,
+        "lmrLocalBest": 739,
+        "lmrToPvsResearch": 0,
+        "lmrToPvsResearchNodes": 0,
+        "pvsEligible": 2619265,
+        "pvsZeroWindowSearch": 0,
+        "pvsResearch": 0,
+        "pvsResearchFailHigh": 0,
+        "pvsResearchFailLow": 0,
+        "pvsResearchInWindow": 0,
+        "pvsProbeNodes": 0,
+        "pvsResearchNodes": 0,
+        "firstMoveNodes": 11416631,
+        "nmpEligible": 9751,
+        "nmpAttempts": 9751,
+        "nmpFailHigh": 3480,
+        "nmpCutoffs": 3480,
+        "nmpNodes": 151009,
+        "nmpChildDepthSum": 4151,
+        "futilityEligible": 34293,
+        "futilityPrunes": 11749,
+        "reverseFutilityChecks": 23091,
+        "reverseFutilityPrunes": 3874,
+        "razorChecks": 17860,
+        "razorAttempts": 603,
+        "razorCuts": 436,
+        "razorNodes": 3869,
+        "lateMovePrunes": 27082,
+        "seeCalls": 48270,
+        "seePositive": 4261,
+        "seeNegative": 43836,
+        "seeCuts": 40059,
+        "deltaPrunes": 248661,
+        "singularChecks": 0,
+        "singularVerifications": 0,
+        "singularExtensions": 0,
+        "singularVerificationNodes": 0,
+        "singularExtendedMoveNodes": 0,
+        "exchangeLookups": 0,
+        "exchangeHits": 0
+      },
+      "arrays": {},
+      "root": {
+        "aspirationResearch": 4,
+        "aspirationResearchNodes": 53196,
+        "rootVerificationAttempts": 92,
+        "rootVerificationNodes": 973822
+      }
+    },
+    "neither": {
+      "nodes": 14755416,
+      "elapsedMs": {
+        "median": 6438,
+        "p10": 6326.0,
+        "p90": 6475.6
+      },
+      "npsAtMedianTime": 2291925,
+      "counters": {
+        "mainNodes": 1634697,
+        "qNodes": 13120719,
+        "pvNodes": 1599725,
+        "nonPvNodes": 34972,
+        "expandedMain": 1555331,
+        "generatedMainMoves": 61274221,
+        "searchedMainMoves": 8722186,
+        "cutoffs": 1339426,
+        "firstMoveCutoffs": 1292006,
+        "cutoffRankSum": 1517238,
+        "ttProbes": 14725157,
+        "ttKeyMatches": 908758,
+        "ttCutoffs": 56815,
+        "lmrEligible": 220625,
+        "lmrApplied": 0,
+        "lmrResearch": 0,
+        "lmrResearchAboveAlpha": 0,
+        "lmrResearchFailLow": 0,
+        "lmrResearchFailHigh": 0,
+        "lmrProbeNodes": 0,
+        "lmrResearchNodes": 0,
+        "lmrLocalBest": 0,
+        "lmrToPvsResearch": 0,
+        "lmrToPvsResearchNodes": 0,
+        "pvsEligible": 7166855,
+        "pvsZeroWindowSearch": 0,
+        "pvsResearch": 0,
+        "pvsResearchFailHigh": 0,
+        "pvsResearchFailLow": 0,
+        "pvsResearchInWindow": 0,
+        "pvsProbeNodes": 0,
+        "pvsResearchNodes": 0,
+        "firstMoveNodes": 30731231,
+        "nmpEligible": 41660,
+        "nmpAttempts": 41660,
+        "nmpFailHigh": 25359,
+        "nmpCutoffs": 25359,
+        "nmpNodes": 346806,
+        "nmpChildDepthSum": 6642,
+        "futilityEligible": 107277,
+        "futilityPrunes": 44193,
+        "reverseFutilityChecks": 32956,
+        "reverseFutilityPrunes": 7315,
+        "razorChecks": 22098,
+        "razorAttempts": 1196,
+        "razorCuts": 977,
+        "razorNodes": 5626,
+        "lateMovePrunes": 59378,
+        "seeCalls": 86378,
+        "seePositive": 9013,
+        "seeNegative": 76901,
+        "seeCuts": 71068,
+        "deltaPrunes": 539621,
+        "singularChecks": 0,
+        "singularVerifications": 0,
+        "singularExtensions": 0,
+        "singularVerificationNodes": 0,
+        "singularExtendedMoveNodes": 0,
+        "exchangeLookups": 0,
+        "exchangeHits": 0
+      },
+      "arrays": {},
+      "root": {
+        "aspirationResearch": 0,
+        "aspirationResearchNodes": 0,
+        "rootVerificationAttempts": 91,
+        "rootVerificationNodes": 2829704
+      }
+    },
+    "no-nmp": {
+      "nodes": 3337550,
+      "elapsedMs": {
+        "median": 1830,
+        "p10": 1815.6,
+        "p90": 1837.6
+      },
+      "npsAtMedianTime": 1823798,
+      "counters": {
+        "mainNodes": 720856,
+        "qNodes": 2616694,
+        "pvNodes": 28914,
+        "nonPvNodes": 691942,
+        "expandedMain": 417702,
+        "generatedMainMoves": 15765276,
+        "searchedMainMoves": 1443426,
+        "cutoffs": 363748,
+        "firstMoveCutoffs": 341932,
+        "cutoffRankSum": 452885,
+        "ttProbes": 3327162,
+        "ttKeyMatches": 271904,
+        "ttCutoffs": 13629,
+        "lmrEligible": 189660,
+        "lmrApplied": 189660,
+        "lmrResearch": 1092,
+        "lmrResearchAboveAlpha": 318,
+        "lmrResearchFailLow": 774,
+        "lmrResearchFailHigh": 318,
+        "lmrProbeNodes": 1184311,
+        "lmrResearchNodes": 249986,
+        "lmrLocalBest": 1296,
+        "lmrToPvsResearch": 226,
+        "lmrToPvsResearchNodes": 250505,
+        "pvsEligible": 1025724,
+        "pvsZeroWindowSearch": 1025724,
+        "pvsResearch": 5586,
+        "pvsResearchFailHigh": 554,
+        "pvsResearchFailLow": 484,
+        "pvsResearchInWindow": 4548,
+        "pvsProbeNodes": 5064643,
+        "pvsResearchNodes": 882863,
+        "firstMoveNodes": 6200763,
+        "nmpEligible": 11592,
+        "nmpAttempts": 0,
+        "nmpFailHigh": 0,
+        "nmpCutoffs": 0,
+        "nmpNodes": 0,
+        "nmpChildDepthSum": 0,
+        "futilityEligible": 867090,
+        "futilityPrunes": 434654,
+        "reverseFutilityChecks": 661865,
+        "reverseFutilityPrunes": 268490,
+        "razorChecks": 321202,
+        "razorAttempts": 23224,
+        "razorCuts": 22190,
+        "razorNodes": 88576,
+        "lateMovePrunes": 440258,
+        "seeCalls": 42341,
+        "seePositive": 4064,
+        "seeNegative": 38088,
+        "seeCuts": 36066,
+        "deltaPrunes": 143949,
+        "singularChecks": 0,
+        "singularVerifications": 0,
+        "singularExtensions": 0,
+        "singularVerificationNodes": 0,
+        "singularExtendedMoveNodes": 0,
+        "exchangeLookups": 0,
+        "exchangeHits": 0
+      },
+      "arrays": {},
+      "root": {
+        "aspirationResearch": 4,
+        "aspirationResearchNodes": 12985,
+        "rootVerificationAttempts": 85,
+        "rootVerificationNodes": 556324
+      }
+    },
+    "no-tt": {
+      "nodes": 4912991,
+      "elapsedMs": {
+        "median": 2325,
+        "p10": 2309.6,
+        "p90": 2343.4
+      },
+      "npsAtMedianTime": 2113114,
+      "counters": {
+        "mainNodes": 822892,
+        "qNodes": 4090099,
+        "pvNodes": 30287,
+        "nonPvNodes": 792605,
+        "expandedMain": 531093,
+        "generatedMainMoves": 19460691,
+        "searchedMainMoves": 1878077,
+        "cutoffs": 455935,
+        "firstMoveCutoffs": 407327,
+        "cutoffRankSum": 664915,
+        "ttProbes": 0,
+        "ttKeyMatches": 0,
+        "ttCutoffs": 0,
+        "lmrEligible": 197617,
+        "lmrApplied": 197617,
+        "lmrResearch": 2240,
+        "lmrResearchAboveAlpha": 727,
+        "lmrResearchFailLow": 1513,
+        "lmrResearchFailHigh": 727,
+        "lmrProbeNodes": 1754693,
+        "lmrResearchNodes": 495412,
+        "lmrLocalBest": 1947,
+        "lmrToPvsResearch": 541,
+        "lmrToPvsResearchNodes": 606025,
+        "pvsEligible": 1346984,
+        "pvsZeroWindowSearch": 1346984,
+        "pvsResearch": 13215,
+        "pvsResearchFailHigh": 940,
+        "pvsResearchFailLow": 1119,
+        "pvsResearchInWindow": 11156,
+        "pvsProbeNodes": 8078678,
+        "pvsResearchNodes": 2670930,
+        "firstMoveNodes": 7103072,
+        "nmpEligible": 11321,
+        "nmpAttempts": 11321,
+        "nmpFailHigh": 3015,
+        "nmpCutoffs": 3015,
+        "nmpNodes": 158773,
+        "nmpChildDepthSum": 4530,
+        "futilityEligible": 1355828,
+        "futilityPrunes": 618374,
+        "reverseFutilityChecks": 765410,
+        "reverseFutilityPrunes": 263049,
+        "razorChecks": 422147,
+        "razorAttempts": 27814,
+        "razorCuts": 24795,
+        "razorNodes": 110678,
+        "lateMovePrunes": 696538,
+        "seeCalls": 68276,
+        "seePositive": 6832,
+        "seeNegative": 61314,
+        "seeCuts": 58238,
+        "deltaPrunes": 235045,
+        "singularChecks": 0,
+        "singularVerifications": 0,
+        "singularExtensions": 0,
+        "singularVerificationNodes": 0,
+        "singularExtendedMoveNodes": 0,
+        "exchangeLookups": 0,
+        "exchangeHits": 0
+      },
+      "arrays": {},
+      "root": {
+        "aspirationResearch": 4,
+        "aspirationResearchNodes": 77983,
+        "rootVerificationAttempts": 87,
+        "rootVerificationNodes": 1338939
+      }
+    },
+    "no-aspiration": {
+      "nodes": 2950709,
+      "elapsedMs": {
+        "median": 1643,
+        "p10": 1621.4,
+        "p90": 1656.6
+      },
+      "npsAtMedianTime": 1795928,
+      "counters": {
+        "mainNodes": 562018,
+        "qNodes": 2388691,
+        "pvNodes": 24320,
+        "nonPvNodes": 537698,
+        "expandedMain": 346958,
+        "generatedMainMoves": 12840338,
+        "searchedMainMoves": 1192068,
+        "cutoffs": 302608,
+        "firstMoveCutoffs": 281719,
+        "cutoffRankSum": 386331,
+        "ttProbes": 2940557,
+        "ttKeyMatches": 226148,
+        "ttCutoffs": 11010,
+        "lmrEligible": 150743,
+        "lmrApplied": 150743,
+        "lmrResearch": 1043,
+        "lmrResearchAboveAlpha": 291,
+        "lmrResearchFailLow": 752,
+        "lmrResearchFailHigh": 291,
+        "lmrProbeNodes": 1033230,
+        "lmrResearchNodes": 239438,
+        "lmrLocalBest": 943,
+        "lmrToPvsResearch": 214,
+        "lmrToPvsResearchNodes": 243870,
+        "pvsEligible": 845110,
+        "pvsZeroWindowSearch": 845110,
+        "pvsResearch": 5543,
+        "pvsResearchFailHigh": 485,
+        "pvsResearchFailLow": 536,
+        "pvsResearchInWindow": 4522,
+        "pvsProbeNodes": 4409608,
+        "pvsResearchNodes": 884411,
+        "firstMoveNodes": 5051643,
+        "nmpEligible": 8374,
+        "nmpAttempts": 8374,
+        "nmpFailHigh": 2684,
+        "nmpCutoffs": 2684,
+        "nmpNodes": 143797,
+        "nmpChildDepthSum": 3545,
+        "futilityEligible": 708143,
+        "futilityPrunes": 326727,
+        "reverseFutilityChecks": 512638,
+        "reverseFutilityPrunes": 184426,
+        "razorChecks": 271043,
+        "razorAttempts": 20220,
+        "razorCuts": 18936,
+        "razorNodes": 80819,
+        "lateMovePrunes": 373193,
+        "seeCalls": 39198,
+        "seePositive": 3694,
+        "seeNegative": 35340,
+        "seeCuts": 33376,
+        "deltaPrunes": 133237,
+        "singularChecks": 0,
+        "singularVerifications": 0,
+        "singularExtensions": 0,
+        "singularVerificationNodes": 0,
+        "singularExtendedMoveNodes": 0,
+        "exchangeLookups": 0,
+        "exchangeHits": 0
+      },
+      "arrays": {},
+      "root": {
+        "aspirationResearch": 0,
+        "aspirationResearchNodes": 0,
+        "rootVerificationAttempts": 82,
+        "rootVerificationNodes": 546560
+      }
+    }
+  },
+  "decisionQuality": {
+    "fixedDepth": {
+      "both": {
+        "sameMove": 48,
+        "usable": 48,
+        "excluded": {},
+        "meanCp": 0.0,
+        "disagreements": []
+      },
+      "neither": {
+        "sameMove": 39,
+        "usable": 48,
+        "excluded": {},
+        "meanCp": -2.3333333333333335,
+        "disagreements": [
+          {
+            "id": "9496bd7f564f00f30180f3077b316ed89e0f1688cb3b9e823b84f873791d733d-p8",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "5948",
+            "baseline": "1927",
+            "deltaCp": -12
+          },
+          {
+            "id": "a6323bd730991237bf8f395dc0a6a2f135540f443368ee3941b1818414b8c238-p10",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7776",
+            "baseline": "7773",
+            "deltaCp": -3
+          },
+          {
+            "id": "2244a4a350bbeeea372ba8b6e02eb761c009b588405fb4d047ddf9a717f12338-p20",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "5878",
+            "baseline": "2625",
+            "deltaCp": -26
+          },
+          {
+            "id": "8a2885c15fac0e6b501faf2db404835b8401ec97011d647629f70804db3ff4fc-p21",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "3474",
+            "baseline": "1222",
+            "deltaCp": 34
+          },
+          {
+            "id": "8ea9228e52ab3dca407554daf78b62190f47dfffefa9acba4295e65778a83bd4-p44",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "6668",
+            "baseline": "6669",
+            "deltaCp": 0
+          },
+          {
+            "id": "fa8307e1b33020679b5a317bf2ec9623394a2db2bbcd651748cab45a8f0a55cb-p14",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "2907",
+            "baseline": "4757",
+            "deltaCp": -89
+          },
+          {
+            "id": "756f9aa4e752a071989303d0ea755076abd4779ea7642883ac6b11eb8d42ee56-p57",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "8674",
+            "baseline": "8667",
+            "deltaCp": -28
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "2533",
+            "baseline": "4353",
+            "deltaCp": 7
+          },
+          {
+            "id": "horse-and-bishop",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "5545",
+            "baseline": "5556",
+            "deltaCp": 5
+          }
+        ]
+      },
+      "no-aspiration": {
+        "sameMove": 46,
+        "usable": 48,
+        "excluded": {},
+        "meanCp": -1.0625,
+        "disagreements": [
+          {
+            "id": "a6323bd730991237bf8f395dc0a6a2f135540f443368ee3941b1818414b8c238-p10",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7775",
+            "baseline": "7773",
+            "deltaCp": -30
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "4140",
+            "baseline": "4445",
+            "deltaCp": -21
+          }
+        ]
+      },
+      "no-lmr": {
+        "sameMove": 38,
+        "usable": 48,
+        "excluded": {},
+        "meanCp": 0.125,
+        "disagreements": [
+          {
+            "id": "6c2bcfed4811a9dae25cca6b4c451f575f393b562d8835c67bacd833005364fc-p7",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7242",
+            "baseline": "8131",
+            "deltaCp": -33
+          },
+          {
+            "id": "7928a76b83864406c0ddf4cfe831c7e95f79d4271c5b04987aa5095ed994b515-p14",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7975",
+            "baseline": "0858",
+            "deltaCp": 60
+          },
+          {
+            "id": "9496bd7f564f00f30180f3077b316ed89e0f1688cb3b9e823b84f873791d733d-p8",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "5948",
+            "baseline": "1927",
+            "deltaCp": -12
+          },
+          {
+            "id": "a6323bd730991237bf8f395dc0a6a2f135540f443368ee3941b1818414b8c238-p10",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7776",
+            "baseline": "7773",
+            "deltaCp": -3
+          },
+          {
+            "id": "2244a4a350bbeeea372ba8b6e02eb761c009b588405fb4d047ddf9a717f12338-p20",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "5878",
+            "baseline": "2625",
+            "deltaCp": -26
+          },
+          {
+            "id": "8a2885c15fac0e6b501faf2db404835b8401ec97011d647629f70804db3ff4fc-p21",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "3474",
+            "baseline": "1222",
+            "deltaCp": 34
+          },
+          {
+            "id": "8ea9228e52ab3dca407554daf78b62190f47dfffefa9acba4295e65778a83bd4-p44",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "6668",
+            "baseline": "6669",
+            "deltaCp": 0
+          },
+          {
+            "id": "756f9aa4e752a071989303d0ea755076abd4779ea7642883ac6b11eb8d42ee56-p57",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "8674",
+            "baseline": "8667",
+            "deltaCp": -28
+          },
+          {
+            "id": "e7941b8aa3b99522620c0f460757af46a2ce32d9ab789207baad2290f57ce26b-p108",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "4667",
+            "baseline": "4658",
+            "deltaCp": 7
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "2533",
+            "baseline": "4353",
+            "deltaCp": 7
+          }
+        ]
+      },
+      "no-nmp": {
+        "sameMove": 46,
+        "usable": 48,
+        "excluded": {},
+        "meanCp": 1.0625,
+        "disagreements": [
+          {
+            "id": "9496bd7f564f00f30180f3077b316ed89e0f1688cb3b9e823b84f873791d733d-p8",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7975",
+            "baseline": "1927",
+            "deltaCp": 30
+          },
+          {
+            "id": "f79ae9d381217aa2d869b102191a9f8508ecac2db61a995f0a4735dc994836dc-p12",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "2735",
+            "baseline": "3948",
+            "deltaCp": 21
+          }
+        ]
+      },
+      "no-pvs": {
+        "sameMove": 38,
+        "usable": 48,
+        "excluded": {},
+        "meanCp": -0.25,
+        "disagreements": [
+          {
+            "id": "7928a76b83864406c0ddf4cfe831c7e95f79d4271c5b04987aa5095ed994b515-p14",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7975",
+            "baseline": "0858",
+            "deltaCp": 60
+          },
+          {
+            "id": "9496bd7f564f00f30180f3077b316ed89e0f1688cb3b9e823b84f873791d733d-p8",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "5948",
+            "baseline": "1927",
+            "deltaCp": -12
+          },
+          {
+            "id": "a6323bd730991237bf8f395dc0a6a2f135540f443368ee3941b1818414b8c238-p10",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "6665",
+            "baseline": "7773",
+            "deltaCp": 5
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "6442",
+            "baseline": "4445",
+            "deltaCp": -21
+          },
+          {
+            "id": "2244a4a350bbeeea372ba8b6e02eb761c009b588405fb4d047ddf9a717f12338-p20",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "6515",
+            "baseline": "2625",
+            "deltaCp": -65
+          },
+          {
+            "id": "8a2885c15fac0e6b501faf2db404835b8401ec97011d647629f70804db3ff4fc-p21",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "1217",
+            "baseline": "1222",
+            "deltaCp": 103
+          },
+          {
+            "id": "8ea9228e52ab3dca407554daf78b62190f47dfffefa9acba4295e65778a83bd4-p44",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "6668",
+            "baseline": "6669",
+            "deltaCp": 0
+          },
+          {
+            "id": "fa8307e1b33020679b5a317bf2ec9623394a2db2bbcd651748cab45a8f0a55cb-p14",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "2907",
+            "baseline": "4757",
+            "deltaCp": -89
+          },
+          {
+            "id": "e7941b8aa3b99522620c0f460757af46a2ce32d9ab789207baad2290f57ce26b-p108",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "3634",
+            "baseline": "4658",
+            "deltaCp": -4
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "2544",
+            "baseline": "4353",
+            "deltaCp": 11
+          }
+        ]
+      },
+      "no-tt": {
+        "sameMove": 35,
+        "usable": 48,
+        "excluded": {},
+        "meanCp": 4.208333333333333,
+        "disagreements": [
+          {
+            "id": "7928a76b83864406c0ddf4cfe831c7e95f79d4271c5b04987aa5095ed994b515-p14",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7975",
+            "baseline": "0858",
+            "deltaCp": 60
+          },
+          {
+            "id": "9496bd7f564f00f30180f3077b316ed89e0f1688cb3b9e823b84f873791d733d-p8",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "5948",
+            "baseline": "1927",
+            "deltaCp": -12
+          },
+          {
+            "id": "a6323bd730991237bf8f395dc0a6a2f135540f443368ee3941b1818414b8c238-p10",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "2735",
+            "baseline": "7773",
+            "deltaCp": 40
+          },
+          {
+            "id": "e29d1c4e7fef3920c101225c6ac17257cd886350f95fbe761872be222d6d2768-p11",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7073",
+            "baseline": "1022",
+            "deltaCp": 98
+          },
+          {
+            "id": "2244a4a350bbeeea372ba8b6e02eb761c009b588405fb4d047ddf9a717f12338-p20",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "6515",
+            "baseline": "2625",
+            "deltaCp": -65
+          },
+          {
+            "id": "58deed27921bf9c008c48efa15e284fd7c8b365cf872651b4b04c95ad0a8ad02-p23",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "3238",
+            "baseline": "3237",
+            "deltaCp": 17
+          },
+          {
+            "id": "8a2885c15fac0e6b501faf2db404835b8401ec97011d647629f70804db3ff4fc-p21",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "3474",
+            "baseline": "1222",
+            "deltaCp": 34
+          },
+          {
+            "id": "8ea9228e52ab3dca407554daf78b62190f47dfffefa9acba4295e65778a83bd4-p44",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "6668",
+            "baseline": "6669",
+            "deltaCp": 0
+          },
+          {
+            "id": "a1966195578d7921a939bdf19a0fc126a303f0b06ad773c1e93c036bc89d454f-p12",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "1915",
+            "baseline": "5948",
+            "deltaCp": 77
+          },
+          {
+            "id": "f08a07e30411956eac42f50f3ec1de5690192c0ed869462a6193a923d21a1877-p35",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "3414",
+            "baseline": "3474",
+            "deltaCp": 37
+          },
+          {
+            "id": "0af40216c98b104b399c2eb73c67f273d73e84d18c67576af5ea474262e32e5b-p9",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "3041",
+            "baseline": "1014",
+            "deltaCp": -61
+          },
+          {
+            "id": "756f9aa4e752a071989303d0ea755076abd4779ea7642883ac6b11eb8d42ee56-p57",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "8674",
+            "baseline": "8667",
+            "deltaCp": -28
+          },
+          {
+            "id": "horse-and-bishop",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "5545",
+            "baseline": "5556",
+            "deltaCp": 5
+          }
+        ]
+      }
+    },
+    "fixedNodes": {
+      "both": {
+        "sameMove": 48,
+        "usable": 48,
+        "excluded": {},
+        "meanCp": 0.0,
+        "disagreements": []
+      },
+      "neither": {
+        "sameMove": 33,
+        "usable": 47,
+        "excluded": {
+          "mate": 1
+        },
+        "meanCp": -6.829787234042553,
+        "disagreements": [
+          {
+            "id": "6c2bcfed4811a9dae25cca6b4c451f575f393b562d8835c67bacd833005364fc-p7",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7262",
+            "baseline": "8131",
+            "deltaCp": -39
+          },
+          {
+            "id": "a6323bd730991237bf8f395dc0a6a2f135540f443368ee3941b1818414b8c238-p10",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "5948",
+            "baseline": "2735",
+            "deltaCp": -98
+          },
+          {
+            "id": "f79ae9d381217aa2d869b102191a9f8508ecac2db61a995f0a4735dc994836dc-p12",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "3948",
+            "baseline": "5948",
+            "deltaCp": 29
+          },
+          {
+            "id": "8a2885c15fac0e6b501faf2db404835b8401ec97011d647629f70804db3ff4fc-p21",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "1217",
+            "baseline": "1222",
+            "deltaCp": 103
+          },
+          {
+            "id": "8ea9228e52ab3dca407554daf78b62190f47dfffefa9acba4295e65778a83bd4-p44",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7958",
+            "baseline": "6669",
+            "deltaCp": -49
+          },
+          {
+            "id": "ae6f2f9cabf55cc6d1dc6903eab447a852d6ebc695f889c442506cd900602972-p90",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "1323",
+            "baseline": "4355",
+            "deltaCp": 7
+          },
+          {
+            "id": "c30b22cdb499e459b05887e66b1d38972c2b5b716455d681774b0c680a68615d-p47",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "6667",
+            "baseline": "1656",
+            "deltaCp": -83
+          },
+          {
+            "id": "4b763f9f774431de96d7feb736ab179d35b7fa678d0a62debc7f52d463c3ee13-p82",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "2565",
+            "baseline": "4465",
+            "candidateScore": [
+              "mate",
+              -5
+            ],
+            "baselineScore": [
+              "cp",
+              -259
+            ]
+          },
+          {
+            "id": "8b48a5ced9e99f52f36905ee113a5742a280fd7464c1b0c062d367cba4259752-p45",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "2425",
+            "baseline": "6364",
+            "deltaCp": 6
+          },
+          {
+            "id": "9efd1cb6d5244eee90fcaac5949b79cd5b95aeb4e241449d99d89477665a5e2e-p21",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7646",
+            "baseline": "2022",
+            "deltaCp": -152
+          },
+          {
+            "id": "cda2a373d31f092d798b54590e85e3334ecc1e44cf1dec48676b3b131b8f0d23-p125",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "3536",
+            "baseline": "4634",
+            "deltaCp": -3
+          },
+          {
+            "id": "e7941b8aa3b99522620c0f460757af46a2ce32d9ab789207baad2290f57ce26b-p108",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "3634",
+            "baseline": "4658",
+            "deltaCp": -4
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "4353",
+            "baseline": "2533",
+            "deltaCp": -7
+          },
+          {
+            "id": "cannon-and-pawn",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "2416",
+            "baseline": "2445",
+            "deltaCp": -36
+          },
+          {
+            "id": "horse-and-bishop",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "5545",
+            "baseline": "5556",
+            "deltaCp": 5
+          }
+        ]
+      },
+      "no-lmr": {
+        "sameMove": 35,
+        "usable": 46,
+        "excluded": {
+          "mate": 2
+        },
+        "meanCp": -0.6304347826086957,
+        "disagreements": [
+          {
+            "id": "6c2bcfed4811a9dae25cca6b4c451f575f393b562d8835c67bacd833005364fc-p7",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7242",
+            "baseline": "8131",
+            "deltaCp": -33
+          },
+          {
+            "id": "8a2885c15fac0e6b501faf2db404835b8401ec97011d647629f70804db3ff4fc-p21",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "8161",
+            "baseline": "1222",
+            "deltaCp": 15
+          },
+          {
+            "id": "ae6f2f9cabf55cc6d1dc6903eab447a852d6ebc695f889c442506cd900602972-p90",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "1323",
+            "baseline": "4355",
+            "deltaCp": 7
+          },
+          {
+            "id": "4b763f9f774431de96d7feb736ab179d35b7fa678d0a62debc7f52d463c3ee13-p82",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "2565",
+            "baseline": "4465",
+            "candidateScore": [
+              "mate",
+              -5
+            ],
+            "baselineScore": [
+              "cp",
+              -259
+            ]
+          },
+          {
+            "id": "9efd1cb6d5244eee90fcaac5949b79cd5b95aeb4e241449d99d89477665a5e2e-p21",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "4122",
+            "baseline": "2022",
+            "deltaCp": -40
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "4939",
+            "baseline": "4839",
+            "deltaCp": 60
+          },
+          {
+            "id": "756f9aa4e752a071989303d0ea755076abd4779ea7642883ac6b11eb8d42ee56-p57",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "8674",
+            "baseline": "8667",
+            "deltaCp": -28
+          },
+          {
+            "id": "cda2a373d31f092d798b54590e85e3334ecc1e44cf1dec48676b3b131b8f0d23-p125",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "8684",
+            "baseline": "4634",
+            "deltaCp": -2
+          },
+          {
+            "id": "e7941b8aa3b99522620c0f460757af46a2ce32d9ab789207baad2290f57ce26b-p108",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "4667",
+            "baseline": "4658",
+            "deltaCp": 7
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "4353",
+            "baseline": "2533",
+            "deltaCp": -7
+          },
+          {
+            "id": "cannon-and-pawn",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "2416",
+            "baseline": "2445",
+            "deltaCp": -36
+          },
+          {
+            "id": "rook-against-horse-pawns",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "0601",
+            "baseline": "0616",
+            "deltaCp": 28
+          },
+          {
+            "id": "quiet-horse-mate",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7572",
+            "baseline": "2311",
+            "candidateScore": [
+              "cp",
+              185
+            ],
+            "baselineScore": [
+              "mate",
+              3
+            ]
+          }
+        ]
+      },
+      "no-pvs": {
+        "sameMove": 37,
+        "usable": 47,
+        "excluded": {
+          "mate": 1
+        },
+        "meanCp": -4.042553191489362,
+        "disagreements": [
+          {
+            "id": "a6323bd730991237bf8f395dc0a6a2f135540f443368ee3941b1818414b8c238-p10",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "6665",
+            "baseline": "2735",
+            "deltaCp": -35
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "6442",
+            "baseline": "4140",
+            "deltaCp": 0
+          },
+          {
+            "id": "8a2885c15fac0e6b501faf2db404835b8401ec97011d647629f70804db3ff4fc-p21",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "1217",
+            "baseline": "1222",
+            "deltaCp": 103
+          },
+          {
+            "id": "8ea9228e52ab3dca407554daf78b62190f47dfffefa9acba4295e65778a83bd4-p44",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7958",
+            "baseline": "6669",
+            "deltaCp": -49
+          },
+          {
+            "id": "c30b22cdb499e459b05887e66b1d38972c2b5b716455d681774b0c680a68615d-p47",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "6667",
+            "baseline": "1656",
+            "deltaCp": -83
+          },
+          {
+            "id": "9efd1cb6d5244eee90fcaac5949b79cd5b95aeb4e241449d99d89477665a5e2e-p21",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "7646",
+            "baseline": "2022",
+            "deltaCp": -152
+          },
+          {
+            "id": "f26c89c8d0dd2d9cd34376ccf035faef91976d1f7bb222a64df5d3246ac2862d-p40",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "3525",
+            "baseline": "1712",
+            "deltaCp": 47
+          },
+          {
+            "id": "0af40216c98b104b399c2eb73c67f273d73e84d18c67576af5ea474262e32e5b-p9",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "5041",
+            "baseline": "3041",
+            "deltaCp": 13
+          },
+          {
+            "id": "e7941b8aa3b99522620c0f460757af46a2ce32d9ab789207baad2290f57ce26b-p108",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "3634",
+            "baseline": "4658",
+            "deltaCp": -4
+          },
+          {
+            "id": "rook-against-horse-pawns",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "0600",
+            "baseline": "0616",
+            "deltaCp": -30
+          },
+          {
+            "id": "quiet-horse-mate",
+            "repeat": 0,
+            "budget": 0,
+            "candidate": "2344",
+            "baseline": "2311",
+            "candidateScore": [
+              "cp",
+              24
+            ],
+            "baselineScore": [
+              "mate",
+              3
+            ]
+          }
+        ]
+      }
+    },
+    "fixedTime200": {
+      "both": {
+        "sameMove": 70,
+        "usable": 70,
+        "excluded": {},
+        "meanCp": 0.0,
+        "disagreements": []
+      },
+      "neither": {
+        "sameMove": 60,
+        "usable": 70,
+        "excluded": {},
+        "meanCp": -2.142857142857143,
+        "disagreements": [
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 0,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 1,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 2,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 3,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 4,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 5,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 6,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 7,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 8,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 9,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          }
+        ]
+      },
+      "no-lmr": {
+        "sameMove": 50,
+        "usable": 70,
+        "excluded": {},
+        "meanCp": -10.6,
+        "disagreements": [
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 0,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 0,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 1,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 1,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 2,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 2,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 3,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 3,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 4,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 4,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 5,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 5,
+            "budget": 200,
+            "candidate": "4353",
+            "baseline": "2533",
+            "deltaCp": -7
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 6,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 6,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 7,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 7,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 8,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 8,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 9,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 9,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          }
+        ]
+      },
+      "no-pvs": {
+        "sameMove": 70,
+        "usable": 70,
+        "excluded": {},
+        "meanCp": 0.0,
+        "disagreements": []
+      }
+    },
+    "fixedTime200Dual": {
+      "both": {
+        "sameMove": 70,
+        "usable": 70,
+        "excluded": {},
+        "meanCp": 0.0,
+        "disagreements": []
+      },
+      "neither": {
+        "sameMove": 55,
+        "usable": 70,
+        "excluded": {},
+        "meanCp": -0.6428571428571429,
+        "disagreements": [
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 0,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 1,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "6442",
+            "deltaCp": 21
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 1,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 2,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "6442",
+            "deltaCp": 21
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 2,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 3,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "6442",
+            "deltaCp": 21
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 3,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 4,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 5,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 6,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 7,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 8,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "6442",
+            "deltaCp": 21
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 8,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 9,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "4140",
+            "deltaCp": 21
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 9,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          }
+        ]
+      },
+      "no-lmr": {
+        "sameMove": 46,
+        "usable": 70,
+        "excluded": {},
+        "meanCp": -8.357142857142858,
+        "disagreements": [
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 0,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 0,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 1,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "6442",
+            "deltaCp": 21
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 1,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 1,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 2,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "6442",
+            "deltaCp": 21
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 2,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 2,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 3,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "6442",
+            "deltaCp": 21
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 3,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 3,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 4,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 4,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 5,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 5,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 6,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 6,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 7,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 7,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 8,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "6442",
+            "deltaCp": 21
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 8,
+            "budget": 200,
+            "candidate": "4839",
+            "baseline": "4939",
+            "deltaCp": -60
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 8,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 9,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "4140",
+            "deltaCp": 21
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 9,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "2533",
+            "deltaCp": -15
+          }
+        ]
+      },
+      "no-pvs": {
+        "sameMove": 63,
+        "usable": 70,
+        "excluded": {},
+        "meanCp": 1.1,
+        "disagreements": [
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 1,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "6442",
+            "deltaCp": 21
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 2,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "6442",
+            "deltaCp": 21
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 3,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "6442",
+            "deltaCp": 21
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 6,
+            "budget": 200,
+            "candidate": "6442",
+            "baseline": "4445",
+            "deltaCp": -21
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 8,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "6442",
+            "deltaCp": 21
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 8,
+            "budget": 200,
+            "candidate": "4353",
+            "baseline": "2533",
+            "deltaCp": -7
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 9,
+            "budget": 200,
+            "candidate": "4445",
+            "baseline": "4140",
+            "deltaCp": 21
+          }
+        ]
+      }
+    }
+  },
+  "timedBaseline": {
+    "50": {
+      "completedDepth": {
+        "median": 6.0,
+        "p10": 6.0,
+        "p90": 9.0
+      },
+      "nodes": {
+        "median": 110912.5,
+        "p10": 86617.6,
+        "p90": 129589.1
+      },
+      "elapsedMs": {
+        "median": 53.0,
+        "p10": 53.0,
+        "p90": 53.0
+      },
+      "perRootStability": {
+        "18c408ebada339aa5e6e215dac88ac7763ac6b187fb1d15abaead4335bd358cc-p13": {
+          "moveFrequency": {
+            "1022": 10
+          },
+          "score": {
+            "median": -61.0,
+            "p10": -61.0,
+            "p90": -61.0
+          }
+        },
+        "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89": {
+          "moveFrequency": {
+            "4140": 10
+          },
+          "score": {
+            "median": 212.0,
+            "p10": 212.0,
+            "p90": 212.0
+          }
+        },
+        "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86": {
+          "moveFrequency": {
+            "4839": 10
+          },
+          "score": {
+            "median": -593.0,
+            "p10": -593.0,
+            "p90": -593.0
+          }
+        }
+      }
+    },
+    "100": {
+      "completedDepth": {
+        "median": 7.0,
+        "p10": 6.0,
+        "p90": 9.0
+      },
+      "nodes": {
+        "median": 214848.5,
+        "p10": 176473.6,
+        "p90": 257548.8
+      },
+      "elapsedMs": {
+        "median": 103.0,
+        "p10": 102.9,
+        "p90": 103.0
+      },
+      "perRootStability": {
+        "18c408ebada339aa5e6e215dac88ac7763ac6b187fb1d15abaead4335bd358cc-p13": {
+          "moveFrequency": {
+            "1022": 10
+          },
+          "score": {
+            "median": -19.0,
+            "p10": -19.0,
+            "p90": -19.0
+          }
+        },
+        "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89": {
+          "moveFrequency": {
+            "4140": 10
+          },
+          "score": {
+            "median": 212.0,
+            "p10": 212.0,
+            "p90": 212.0
+          }
+        },
+        "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86": {
+          "moveFrequency": {
+            "4839": 10
+          },
+          "score": {
+            "median": -593.0,
+            "p10": -593.0,
+            "p90": -593.0
+          }
+        }
+      }
+    },
+    "200": {
+      "completedDepth": {
+        "median": 8.0,
+        "p10": 1.0,
+        "p90": 12.0
+      },
+      "nodes": {
+        "median": 377901.0,
+        "p10": 6.0,
+        "p90": 618836.2
+      },
+      "elapsedMs": {
+        "median": 203.0,
+        "p10": 3.0,
+        "p90": 203.0
+      },
+      "perRootStability": {
+        "18c408ebada339aa5e6e215dac88ac7763ac6b187fb1d15abaead4335bd358cc-p13": {
+          "moveFrequency": {
+            "1022": 10
+          },
+          "score": {
+            "median": -10.0,
+            "p10": -10.0,
+            "p90": -10.0
+          }
+        },
+        "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89": {
+          "moveFrequency": {
+            "4445": 10
+          },
+          "score": {
+            "median": 262.0,
+            "p10": 262.0,
+            "p90": 262.0
+          }
+        },
+        "0af3d82b636b07c386e328183fcfe5604aec9fedb245ac29c53f8a76326f535c-p38": {
+          "moveFrequency": {
+            "1555": 10
+          },
+          "score": {
+            "median": 22.0,
+            "p10": 22.0,
+            "p90": 22.0
+          }
+        },
+        "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44": {
+          "moveFrequency": {
+            "6242": 10
+          },
+          "score": {
+            "median": 49.0,
+            "p10": 49.0,
+            "p90": 137.0
+          }
+        },
+        "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86": {
+          "moveFrequency": {
+            "4939": 10
+          },
+          "score": {
+            "median": -314.0,
+            "p10": -315.6,
+            "p90": -314.0
+          }
+        },
+        "advanced-pawn-and-horse": {
+          "moveFrequency": {
+            "2533": 10
+          },
+          "score": {
+            "median": 197.0,
+            "p10": 197.0,
+            "p90": 197.0
+          }
+        },
+        "double-rook-mate": {
+          "moveFrequency": {
+            "0151": 10
+          },
+          "score": {
+            "median": 998998.0,
+            "p10": 998998.0,
+            "p90": 998998.0
+          }
+        }
+      }
+    },
+    "500": {
+      "completedDepth": {
+        "median": 9.0,
+        "p10": 9.0,
+        "p90": 13.0
+      },
+      "nodes": {
+        "median": 1019307.5,
+        "p10": 841102.8,
+        "p90": 1354383.7
+      },
+      "elapsedMs": {
+        "median": 503.0,
+        "p10": 502.9,
+        "p90": 503.0
+      },
+      "perRootStability": {
+        "18c408ebada339aa5e6e215dac88ac7763ac6b187fb1d15abaead4335bd358cc-p13": {
+          "moveFrequency": {
+            "1022": 10
+          },
+          "score": {
+            "median": -8.0,
+            "p10": -8.0,
+            "p90": -8.0
+          }
+        },
+        "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89": {
+          "moveFrequency": {
+            "4140": 9,
+            "4445": 1
+          },
+          "score": {
+            "median": 251.0,
+            "p10": 248.0,
+            "p90": 251.0
+          }
+        },
+        "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86": {
+          "moveFrequency": {
+            "4939": 10
+          },
+          "score": {
+            "median": -328.0,
+            "p10": -328.0,
+            "p90": -328.0
+          }
+        }
+      }
+    },
+    "1000": {
+      "completedDepth": {
+        "median": 10.0,
+        "p10": 10.0,
+        "p90": 14.0
+      },
+      "nodes": {
+        "median": 2081157.0,
+        "p10": 1705517.2,
+        "p90": 2642689.8
+      },
+      "elapsedMs": {
+        "median": 1003.0,
+        "p10": 1003.0,
+        "p90": 1003.0
+      },
+      "perRootStability": {
+        "18c408ebada339aa5e6e215dac88ac7763ac6b187fb1d15abaead4335bd358cc-p13": {
+          "moveFrequency": {
+            "1022": 10
+          },
+          "score": {
+            "median": 6.0,
+            "p10": 6.0,
+            "p90": 6.0
+          }
+        },
+        "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89": {
+          "moveFrequency": {
+            "4140": 2,
+            "4445": 8
+          },
+          "score": {
+            "median": 263.0,
+            "p10": 251.0,
+            "p90": 263.0
+          }
+        },
+        "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86": {
+          "moveFrequency": {
+            "4939": 10
+          },
+          "score": {
+            "median": -328.0,
+            "p10": -328.0,
+            "p90": -328.0
+          }
+        }
+      }
+    }
+  },
+  "exactRootReferenceRank": {
+    "0af3d82b636b07c386e328183fcfe5604aec9fedb245ac29c53f8a76326f535c-p38": {
+      "referenceBest": "1555",
+      "teacherOrder": [
+        "1555",
+        "7555",
+        "7571",
+        "7578",
+        "7572",
+        "7579",
+        "7576",
+        "1505",
+        "2708",
+        "5352",
+        "4729",
+        "7585",
+        "7577",
+        "1519",
+        "4839",
+        "8685",
+        "6987",
+        "1518",
+        "5351",
+        "1517",
+        "0605",
+        "5354",
+        "4837",
+        "5350",
+        "5756",
+        "5373",
+        "7565",
+        "1516",
+        "5758",
+        "5303",
+        "2719",
+        "2739",
+        "5787",
+        "5363",
+        "5777",
+        "5343",
+        "7573",
+        "5767",
+        "7574",
+        "2625",
+        "1514",
+        "1525",
+        "1535",
+        "1545",
+        "7570",
+        "4725",
+        "4765",
+        "4645"
+      ],
+      "referenceBestSearchOrderingRank": 1,
+      "picked": "1555",
+      "pickedReferenceRank": 1,
+      "searchOrder": {
+        "1555": 1,
+        "7555": 2,
+        "5354": 3,
+        "0605": 4,
+        "5767": 5,
+        "7571": 6,
+        "1535": 7,
+        "7565": 8,
+        "5351": 9,
+        "5363": 10,
+        "5373": 11,
+        "5343": 12,
+        "5352": 13,
+        "5350": 14,
+        "1525": 15,
+        "1545": 16,
+        "1505": 17,
+        "1516": 18,
+        "1517": 19,
+        "1518": 20,
+        "1519": 21,
+        "7585": 22,
+        "7576": 23,
+        "7577": 24,
+        "7578": 25,
+        "7579": 26,
+        "7574": 27,
+        "7573": 28,
+        "7572": 29,
+        "7570": 30,
+        "2625": 31,
+        "4645": 32,
+        "8685": 33,
+        "2708": 34,
+        "2719": 35,
+        "2739": 36,
+        "4729": 37,
+        "4765": 38,
+        "4725": 39,
+        "5777": 40,
+        "5787": 41,
+        "5758": 42,
+        "5756": 43,
+        "4839": 44,
+        "4837": 45,
+        "6987": 46,
+        "1514": 47,
+        "5303": 48
+      }
+    },
+    "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44": {
+      "referenceBest": "4645",
+      "teacherOrder": [
+        "4645",
+        "6947",
+        "6260",
+        "5153",
+        "6564",
+        "5948",
+        "0504",
+        "5154",
+        "6242",
+        "6272",
+        "6263",
+        "2524",
+        "5156",
+        "2947",
+        "2907",
+        "2324",
+        "3948",
+        "1503",
+        "5158",
+        "6987",
+        "6261",
+        "4948",
+        "2343",
+        "5161",
+        "6252",
+        "1507",
+        "2313",
+        "5171",
+        "2735",
+        "5181",
+        "5155",
+        "5150",
+        "5141",
+        "6264",
+        "5152",
+        "2719",
+        "6282",
+        "5157",
+        "2748"
+      ],
+      "referenceBestSearchOrderingRank": 28,
+      "picked": "6242",
+      "pickedReferenceRank": 9,
+      "searchOrder": {
+        "6242": 1,
+        "6260": 2,
+        "6564": 3,
+        "2524": 4,
+        "4948": 5,
+        "2947": 6,
+        "3948": 7,
+        "5155": 8,
+        "0504": 9,
+        "5948": 10,
+        "5161": 11,
+        "5171": 12,
+        "5181": 13,
+        "5152": 14,
+        "5153": 15,
+        "5154": 16,
+        "5156": 17,
+        "5157": 18,
+        "5158": 19,
+        "6272": 20,
+        "6282": 21,
+        "6252": 22,
+        "6263": 23,
+        "6261": 24,
+        "2313": 25,
+        "2324": 26,
+        "1507": 27,
+        "4645": 28,
+        "2748": 29,
+        "2735": 30,
+        "2719": 31,
+        "2907": 32,
+        "6987": 33,
+        "6947": 34,
+        "5150": 35,
+        "5141": 36,
+        "1503": 37,
+        "2343": 38,
+        "6264": 39
+      }
+    }
+  },
+  "diagnosticRowsChecked": 802,
+  "depth6DeepCounters": {
+    "mainNodes": 561616,
+    "qNodes": 2375934,
+    "pvNodes": 24366,
+    "nonPvNodes": 537250,
+    "expandedMain": 348667,
+    "generatedMainMoves": 12855686,
+    "searchedMainMoves": 1188240,
+    "cutoffs": 304289,
+    "firstMoveCutoffs": 283735,
+    "cutoffRankSum": 385807,
+    "ttProbes": 2927403,
+    "ttKeyMatches": 230074,
+    "ttRuleKeyMatches": 174991,
+    "ttCutoffs": 11385,
+    "ttDepthInsufficient": 54546,
+    "ttBoundRejected": 109060,
+    "ttMoveAvailable": 230074,
+    "ttMoveUsedForOrdering": 178209,
+    "ttMoveAbsentFromGenerated": 5558,
+    "ttMoveSearches": 167256,
+    "ttMoveCutoffs": 143478,
+    "ttStores": 346663,
+    "ttReplacements": 2062,
+    "killerSearches": 166710,
+    "killerCutoffs": 107868,
+    "quietSearches": 909885,
+    "quietCutoffs": 123223,
+    "lmrEligible": 150056,
+    "lmrApplied": 150056,
+    "lmrResearch": 1054,
+    "lmrResearchAboveAlpha": 292,
+    "lmrResearchFailLow": 762,
+    "lmrResearchFailHigh": 292,
+    "lmrProbeNodes": 1028416,
+    "lmrResearchNodes": 235087,
+    "lmrOriginalDepthSum": 351346,
+    "lmrReducedDepthSum": 199358,
+    "lmrMoveRankSum": 3194386,
+    "lmrLocalBest": 958,
+    "lmrToPvsResearch": 206,
+    "lmrToPvsResearchNodes": 231036,
+    "pvsEligible": 839573,
+    "pvsZeroWindowSearch": 839573,
+    "pvsResearch": 5191,
+    "pvsResearchFailHigh": 494,
+    "pvsResearchFailLow": 453,
+    "pvsResearchInWindow": 4244,
+    "pvsProbeNodes": 4399068,
+    "pvsResearchNodes": 828515,
+    "firstMoveNodes": 5048710,
+    "pvsWithTtFirst": 474260,
+    "pvsResearchWithTtFirst": 3671,
+    "nmpEligible": 8950,
+    "nmpAttempts": 8950,
+    "nmpFailHigh": 2678,
+    "nmpCutoffs": 2678,
+    "nmpNodes": 145580,
+    "nmpChildDepthSum": 4185,
+    "futilityEligible": 707795,
+    "futilityPrunes": 325699,
+    "reverseFutilityChecks": 511947,
+    "reverseFutilityPrunes": 182109,
+    "razorChecks": 272158,
+    "razorAttempts": 20065,
+    "razorCuts": 18831,
+    "razorNodes": 80497,
+    "lateMovePrunes": 372450,
+    "seeCalls": 37638,
+    "seePositive": 3683,
+    "seeNegative": 33798,
+    "seeCuts": 31854,
+    "seeRecursionNodes": 100237,
+    "deltaPrunes": 132129,
+    "singularChecks": 0,
+    "singularVerifications": 0,
+    "singularExtensions": 0,
+    "singularVerificationNodes": 0,
+    "singularExtendedMoveNodes": 0,
+    "exchangeLookups": 0,
+    "exchangeHits": 0,
+    "ttProbeUs": 244451.19999999992,
+    "orderingUs": 198060.7,
+    "generationUs": 427455.30000000016,
+    "evalUs": 694914.7999999999,
+    "seeUs": 20841.5,
+    "nmpUs": 114776.2,
+    "lmrResearchUs": 179507.00000000003,
+    "pvsResearchUs": 550413.1000000002,
+    "qsearchUs": 1536379.3
+  },
+  "depth6DeepHistograms": {
+    "mainDepth": [
+      0,
+      457779,
+      81582,
+      15864,
+      4579,
+      1812,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "cutoffByRank": [
+      283735,
+      16943,
+      1598,
+      697,
+      1316
+    ],
+    "lmrByReduction": [
+      0,
+      148124,
+      1932,
+      0
+    ],
+    "lmrByRank": [
+      0,
+      0,
+      20115,
+      38736,
+      91205
+    ],
+    "lmrRetryByRank": [
+      0,
+      0,
+      268,
+      268,
+      518
+    ],
+    "lmrRetryNodesByRank": [
+      0,
+      0,
+      61404,
+      48528,
+      125155
+    ],
+    "pvsRetryByRank": [
+      0,
+      2521,
+      698,
+      700,
+      1272
+    ],
+    "historySearches": [
+      568969,
+      11540,
+      142866
+    ],
+    "historyCutoffs": [
+      1845,
+      48,
+      5082
+    ],
+    "futilityPruneDepth": [
+      0,
+      325699,
+      0,
+      0,
+      0
+    ],
+    "futilityPruneAlphaGap": [
+      0,
+      193789,
+      108787,
+      22868,
+      210,
+      45,
+      0
+    ],
+    "reverseFutilityPruneDepth": [
+      0,
+      159880,
+      20544,
+      1685,
+      0
+    ],
+    "reverseFutilityPruneBetaGap": [
+      0,
+      10627,
+      32703,
+      32924,
+      40966,
+      36718,
+      28171
+    ],
+    "razorAttemptDepth": [
+      0,
+      20065,
+      0,
+      0,
+      0
+    ],
+    "razorAttemptAlphaGap": [
+      0,
+      0,
+      0,
+      3836,
+      9046,
+      4081,
+      3102
+    ],
+    "razorCutDepth": [
+      0,
+      18831,
+      0,
+      0,
+      0
+    ],
+    "razorCutAlphaGap": [
+      0,
+      0,
+      0,
+      3014,
+      8727,
+      4009,
+      3081
+    ]
+  },
+  "iterations": {
+    "priorNodes": 1278254,
+    "lastCompletedDelta": 1659296,
+    "aspirationAttempts": 278,
+    "rootVerificationsCompleted": 83,
+    "aspirationResearchUs": 8066,
+    "rootVerificationUs": 464308
+  },
+  "workerComparison": {
+    "off": {
+      "nodes": [
+        433452,
+        734354
+      ],
+      "elapsedMs": [
+        249,
+        247
+      ],
+      "sameMove": 7,
+      "roots": 7
+    },
+    "lite": {
+      "nodes": [
+        433452,
+        732900
+      ],
+      "elapsedMs": [
+        251.88700000000003,
+        263.8449999999999
+      ],
+      "sameMove": 6,
+      "roots": 7
+    },
+    "deep": {
+      "nodes": [
+        433452,
+        723691
+      ],
+      "elapsedMs": [
+        345.1930000000001,
+        360.50600000000003
+      ],
+      "sameMove": 5,
+      "roots": 7
+    }
+  },
+  "equalTimeWorkerComparison": {
+    "both": {
+      "quality": {
+        "sameMove": 65,
+        "usable": 70,
+        "excluded": {},
+        "meanCp": -1.5,
+        "disagreements": [
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 1,
+            "budget": 200,
+            "candidate": "6442",
+            "baseline": "4445",
+            "deltaCp": -21
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 2,
+            "budget": 200,
+            "candidate": "6442",
+            "baseline": "4445",
+            "deltaCp": -21
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 3,
+            "budget": 200,
+            "candidate": "6442",
+            "baseline": "4445",
+            "deltaCp": -21
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 8,
+            "budget": 200,
+            "candidate": "6442",
+            "baseline": "4445",
+            "deltaCp": -21
+          },
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 9,
+            "budget": 200,
+            "candidate": "4140",
+            "baseline": "4445",
+            "deltaCp": -21
+          }
+        ]
+      },
+      "nodes": [
+        26332534,
+        46534045
+      ],
+      "depth": [
+        {
+          "median": 8.0,
+          "p10": 1.0,
+          "p90": 12.0
+        },
+        {
+          "median": 9.0,
+          "p10": 1.0,
+          "p90": 12.0
+        }
+      ]
+    },
+    "no-lmr": {
+      "quality": {
+        "sameMove": 68,
+        "usable": 70,
+        "excluded": {},
+        "meanCp": 0.7428571428571429,
+        "disagreements": [
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 5,
+            "budget": 200,
+            "candidate": "2513",
+            "baseline": "4353",
+            "deltaCp": -8
+          },
+          {
+            "id": "112642fc86eedde33ecef33584f968ee428b4e5e350d1489ecadfc324bdf7b5f-p86",
+            "repeat": 9,
+            "budget": 200,
+            "candidate": "4939",
+            "baseline": "4839",
+            "deltaCp": 60
+          }
+        ]
+      },
+      "nodes": [
+        26606995,
+        46338223
+      ],
+      "depth": [
+        {
+          "median": 7.0,
+          "p10": 1.0,
+          "p90": 10.0
+        },
+        {
+          "median": 7.0,
+          "p10": 1.0,
+          "p90": 10.0
+        }
+      ]
+    },
+    "no-pvs": {
+      "quality": {
+        "sameMove": 68,
+        "usable": 70,
+        "excluded": {},
+        "meanCp": -0.4,
+        "disagreements": [
+          {
+            "id": "039ae66886c0c468d1dcee67119a6933540cd03d218fb17fac0ecdfc9f996d27-p89",
+            "repeat": 6,
+            "budget": 200,
+            "candidate": "6442",
+            "baseline": "4445",
+            "deltaCp": -21
+          },
+          {
+            "id": "advanced-pawn-and-horse",
+            "repeat": 8,
+            "budget": 200,
+            "candidate": "4353",
+            "baseline": "2533",
+            "deltaCp": -7
+          }
+        ]
+      },
+      "nodes": [
+        29889341,
+        53081221
+      ],
+      "depth": [
+        {
+          "median": 7.0,
+          "p10": 1.0,
+          "p90": 12.0
+        },
+        {
+          "median": 7.0,
+          "p10": 1.0,
+          "p90": 12.0
+        }
+      ]
+    },
+    "neither": {
+      "quality": {
+        "sameMove": 70,
+        "usable": 70,
+        "excluded": {},
+        "meanCp": 0.0,
+        "disagreements": []
+      },
+      "nodes": [
+        33111809,
+        56746808
+      ],
+      "depth": [
+        {
+          "median": 7.0,
+          "p10": 1.0,
+          "p90": 10.0
+        },
+        {
+          "median": 7.0,
+          "p10": 1.0,
+          "p90": 10.0
+        }
+      ]
+    }
+  },
+  "singularVerificationSamples": [
+    {
+      "id": "advanced-pawn-and-horse",
+      "arm": "both",
+      "depth": 9,
+      "singularChecks": 1,
+      "singularVerifications": 1,
+      "singularExtensions": 0,
+      "singularVerificationNodes": 55,
+      "singularExtendedMoveNodes": 0
+    },
+    {
+      "id": "advanced-pawn-and-horse",
+      "arm": "no-pvs",
+      "depth": 9,
+      "singularChecks": 1,
+      "singularVerifications": 1,
+      "singularExtensions": 0,
+      "singularVerificationNodes": 91,
+      "singularExtendedMoveNodes": 0
+    }
+  ]
+}

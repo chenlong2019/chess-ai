@@ -1,0 +1,150 @@
+{
+  "candidateSha256": "6344452966aab535761c09456a0cef62264cab5e3d82948d687cba5a7df5261b",
+  "patchSha256": "8cf035f242d1b307819303afd972fa9ca34af2a9f274bef06c543e77060f5abf",
+  "method": "Candidate function extracted verbatim from the patch and checked against the isolated search.cpp. Called twice with the replayed history. Each call must restore all Position fields, history signature and doubles flag. App rules independently replay each history, check all native repetition bans, enumerate quiet checks and geometric replies, then classify their cannon screens by ray walking. In-check parents are outside the razor guard precondition. B0 paths are deduplicated by board/turn/reversible suffix.",
+  "groups": {
+    "symmetry": {
+      "tested": 4,
+      "screenMatePositions": 4,
+      "screenChecksWithEscape": 4,
+      "otherQuietMatePositions": 0
+    },
+    "near-miss": {
+      "tested": 3,
+      "screenMatePositions": 0,
+      "screenChecksWithEscape": 2,
+      "otherQuietMatePositions": 0
+    },
+    "history": {
+      "tested": 1,
+      "screenMatePositions": 0,
+      "screenChecksWithEscape": 0,
+      "otherQuietMatePositions": 0
+    },
+    "B0-root": {
+      "tested": 46,
+      "screenMatePositions": 0,
+      "screenChecksWithEscape": 0,
+      "otherQuietMatePositions": 1,
+      "skippedInCheck": 2
+    },
+    "B0-path": {
+      "skippedInCheck": 14,
+      "tested": 85,
+      "screenMatePositions": 3,
+      "screenChecksWithEscape": 2,
+      "otherQuietMatePositions": 40
+    }
+  },
+  "targeted": [
+    {
+      "id": "target-mirror0-swap0",
+      "guard": true,
+      "inCheck": false,
+      "screenMates": [
+        "2529"
+      ],
+      "otherQuietMates": [],
+      "escapes": {
+        "3839": "4948"
+      },
+      "prohibited": []
+    },
+    {
+      "id": "target-mirror0-swap1",
+      "guard": true,
+      "inCheck": false,
+      "screenMates": [
+        "2420"
+      ],
+      "otherQuietMates": [],
+      "escapes": {
+        "3130": "4041"
+      },
+      "prohibited": []
+    },
+    {
+      "id": "target-mirror1-swap0",
+      "guard": true,
+      "inCheck": false,
+      "screenMates": [
+        "6569"
+      ],
+      "otherQuietMates": [],
+      "escapes": {
+        "5859": "4948"
+      },
+      "prohibited": []
+    },
+    {
+      "id": "target-mirror1-swap1",
+      "guard": true,
+      "inCheck": false,
+      "screenMates": [
+        "6460"
+      ],
+      "otherQuietMates": [],
+      "escapes": {
+        "5150": "4041"
+      },
+      "prohibited": []
+    },
+    {
+      "id": "remove-D1-rook",
+      "guard": false,
+      "inCheck": false,
+      "screenMates": [],
+      "otherQuietMates": [],
+      "escapes": {
+        "2529": "4948"
+      },
+      "prohibited": []
+    },
+    {
+      "id": "remove-B0-cannon",
+      "guard": false,
+      "inCheck": false,
+      "screenMates": [],
+      "otherQuietMates": [],
+      "escapes": {},
+      "prohibited": []
+    },
+    {
+      "id": "remove-C4-cannon",
+      "guard": false,
+      "inCheck": false,
+      "screenMates": [],
+      "otherQuietMates": [],
+      "escapes": {
+        "3839": "4948"
+      },
+      "prohibited": []
+    },
+    {
+      "id": "long-rook-check-open-cannon-line",
+      "guard": false,
+      "inCheck": false,
+      "screenMates": [],
+      "otherQuietMates": [],
+      "escapes": {},
+      "prohibited": [
+        "4333"
+      ]
+    }
+  ],
+  "quietClock": {
+    "method": "Synthetic initial quiet clock on the original pre-mate board, candidate CLI, fixed depth 1.",
+    "results": {
+      "59": {
+        "bestmove": "2529",
+        "score": "998998",
+        "depth": "1"
+      },
+      "60": {
+        "bestmove": "none",
+        "score": "0",
+        "depth": "0"
+      }
+    }
+  }
+}

@@ -11,6 +11,7 @@ ENGINE, ACCUMULATOR_TEST = sys.argv[1:]
 START = "89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321"
 HEADER = struct.pack("<8sIII", b"XQNNUE1\0", 1261, 128, 64)
 KING_HEADER = struct.pack("<8sIII", b"XQNNUE2\0", 3421, 128, 64)
+SPARSE_HEADER = struct.pack("<8sIII", b"XQNNUE3\0", 1261, 128, 64)
 ROW = struct.Struct("<128h")
 
 
@@ -70,6 +71,30 @@ def test_king_rows(model):
     assert evaluation == base + 48
     for header in (HEADER, KING_HEADER[:8] + HEADER[8:], HEADER[:8] + KING_HEADER[8:]):
         model.write_bytes(header + data[len(header):])
+        assert subprocess.run([ENGINE, "eval", "start", "red", "--nnue", str(model)], capture_output=True).returncode != 0
+
+
+def test_sparse_head(model):
+    parent = "000c00000/080000000/000000000/000000000/000000000/000000000/000000000/000000060/000000000/10005d000"
+    child = move_board(parent, "4959")
+    # Use the last lane and distinct signed output biases for each head.
+    last = [0] * 127
+    tempo = ROW.pack(*last, 7)
+    hidden_bias = ROW.pack(*last, 40)
+    regular = ROW.pack(*last, 128) + struct.pack("<i", -17 * 64)
+    sparse = ROW.pack(*last, -192) + struct.pack("<i", 23 * 64)
+    body = bytes(1260 * ROW.size) + tempo + hidden_bias + regular
+    data = SPARSE_HEADER + body + sparse
+    model.write_bytes(data)
+    for turn, activation in (("red", 40), ("black", 47)):
+        for board, correction in ((parent, 2 * activation - 17), (child, 23 - 3 * activation)):
+            row = run("nnue-features", "--nnue", model, stdin=f"{board} {turn}\n")
+            base, _, actual = map(int, row.split())
+            assert actual == base + correction
+    subprocess.run([ACCUMULATOR_TEST, str(model)], check=True)
+    for invalid in (SPARSE_HEADER + body, HEADER + body + sparse, KING_HEADER + body + sparse,
+                    SPARSE_HEADER[:8] + KING_HEADER[8:] + body + sparse, data[:-1], data + b"!"):
+        model.write_bytes(invalid)
         assert subprocess.run([ENGINE, "eval", "start", "red", "--nnue", str(model)], capture_output=True).returncode != 0
 
 
@@ -148,6 +173,17 @@ def main(model):
     output = ROW.pack(*([0] * 120 + [64] * 4 + [-64] * 4))
     model.write_bytes(HEADER + inputs + bias + output + bytes(4))
     assert int(run("eval", "start", "black", "--nnue", model)) == 4 * (32 - 126)
+    subprocess.run([ACCUMULATOR_TEST, str(model)], check=True)
+
+    # Setup boards can fill all 90 squares. Including bias and black's turn
+    # gives 92 rows: weight 356 still fits int16, while 357 must remain wide.
+    dense = "/".join(["eeeeceeee"] + ["e" * 9] * 4 +
+                     ["7" * 9] * 4 + ["777757777"])
+    output = ROW.pack(64, -64, *([0] * 126))
+    for weight in (356, 357):
+        row = ROW.pack(weight, -weight, *([0] * 126))
+        model.write_bytes(HEADER + row * 1262 + output + bytes(4))
+        assert int(run("eval", dense, "black", "--nnue", model)) == 127
 
     # A valid file can have arbitrary int16 weights and int32 bias. In this
     # fixture adding the bias in 32 bits would even reverse the output sign.
@@ -170,6 +206,11 @@ def main(model):
             bias = sign * residual * 64
             model.write_bytes(HEADER + bytes(1263 * ROW.size) + struct.pack("<i", bias))
             assert int(run("eval", child, other, "--nnue", model)) == base + sign * residual
+            lines = f"{child} {other}\n"
+            raw = list(map(int, run("nnue-features", "--nnue", model, stdin=lines).split()))
+            adjusted = list(map(int, run("nnue-features", "--nnue", model, "--search-score", stdin=lines).split()))
+            assert raw[0] == base and raw[2] == base + sign * residual
+            assert adjusted == [*raw[:2], base + sign * effective]
             result = run("search", parent, turn, 1, 5000, 1, "--no-root-graph", "--nnue", model, *bans).split()
             assert result[:4] == ["bestmove", move, "score", str(sign * base + effective)]
 
@@ -178,3 +219,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         main(Path(directory) / "test.nnue")
         test_king_rows(Path(directory) / "test-king.nnue")
+        test_sparse_head(Path(directory) / "test-sparse.nnue")

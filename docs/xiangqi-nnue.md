@@ -2,6 +2,95 @@
 
 本版替换普通搜索中的静态评估。输入为 14 种棋子在 90 个格子上的位置和一位行棋方标记，隐藏层宽 128。训练目标是教师的红方视角分数。已有子力与位置表评分作为基础分，网络学习剩余差值。搜索仍负责应将、战术、长将长捉和 60 手裁决。
 
+## 第五轮实验：用 1 秒实战分歧训练 v4
+
+2026 年 12 月 11 日的实验保留了每步 1 秒的预算。两种候选的静态评分更接近独立参考引擎，72 个新局面的限时选着仍未达到替换默认手工评估的标准。
+
+### 实际选着
+
+从世界锦标赛和银荔杯各选 36 盘，每盘取一个局面。开、中、残各 24 个，红黑各半。四种配置使用同一个 Windows x64 引擎、实战搜索选项、单线程、冷启动和可逆历史，轮换测试顺序。四者中位用时均为 1,003 毫秒，中位深度均为 10 层。Fairy-Stockfish 14.0.1 XQ 启用象棋网络，从同一父局为不同候选着各搜索 131,072 节点。下表是**行棋方所选着法**的平均裁判分差，正数有利于左侧版本。相同着法计零，全部 72 局均可进入比较。95% 区间通过按阶段分层、以棋局为单位的 10,000 次配对重抽样计算。
+
+| 比较 | 较好 / 同分 / 较差 | 同着 | 平均分差（cp） | 95% 区间（cp） |
+| --- | ---: | ---: | ---: | ---: |
+| 只调输出层 对 v4 | 10 / 52 / 10 | 52 | +6.35 | [−1.63, +16.01] |
+| 同时调隐藏层 对 v4 | 7 / 49 / 16 | 49 | +2.93 | [−3.90, +11.04] |
+| 只调输出层 对手工 | 19 / 32 / 21 | 31 | −2.86 | [−10.42, +4.53] |
+| 同时调隐藏层 对手工 | 17 / 32 / 23 | 31 | −6.28 | [−14.24, +1.11] |
+| v4 对手工 | 17 / 31 / 24 | 29 | −9.21 | [−18.68, −0.53] |
+| 同时调隐藏层 对只调输出层 | 10 / 47 / 15 | 47 | −3.42 | [−11.43, +3.57] |
+
+按预定规则，仅对主候选（同时调隐藏层版）与两个基线的分歧加深到每着 524,288 节点。相对 v4 为 **+4.72 cp**，95% 区间为 **[−1.74, +12.50]**，较好 / 同分 / 较差为 **10 / 49 / 13**。相对手工评估为 **−1.58 cp**，区间为 **[−8.97, +5.10]**，较好 / 同分 / 较差为 **19 / 33 / 20**。加深后主候选相对手工的均值仍为负。两个裁判预算下，所有分歧均得到可用的普通分，同着计零，72 个局面全部纳入。
+
+### 训练与回归
+
+以固定版本的 CCPD 实战谱为来源，排除 789 份曾用棋谱及 53,180 个旧局面对称类。冻结 480 盘训练候选、72 盘开发候选、72 盘盲测。训练用全国个人赛和全国团体赛，开发用五羊杯和象甲联赛。三组的原谱、赛事族、父局及其所有合法子局的对称类均无交集。训练前 255 盘产生 160 处分歧，开发前 55 盘产生 33 处分歧，其中一处含杀棋分，留下 32 对普通分。两臂共用标签、原始 v4、四种对称视图和批次顺序。两臂都固定少子残局输出层，只有第二臂更新共享的棋子特征和隐藏层偏置。[CCPD 原谱版本，Yu-Han Tseng、Bo-Nian Chen](https://github.com/Yvonne761/Chinese-Chess-Practical-Dataset/tree/368a47a947773dd8692c026e286dd19b6277b993) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+| 评估 | 训练集两着分差误差（160 局） | 开发集两着分差误差（32 局） | 开发集静态选着损失（32 局） | 旧 180 局静态误差 |
+| --- | ---: | ---: | ---: | ---: |
+| 手工 | 74.78 | 52.56 | 6.22 | 158.28 |
+| v4 | 70.19 | 61.47 | 14.88 | 116.90 |
+| 只调输出层 | 64.31 | 56.09 | 14.81 | 112.45 |
+| 同时调隐藏层 | 32.49 | 49.50 | 14.47 | 113.41 |
+
+单位均为 cp，越低越好。分差误差衡量两着预测差与教师分差的平均绝对偏差。静态选着损失衡量按静态分挑选后，比同局两个候选中较好的一着平均丢了多少分，预测同分时两着均摊。预定规则按开发集分差误差选择，两臂都选中第 8 轮，同时调隐藏层的一版成为加深复核的主候选。它在训练集上的分差误差下降 37.70 cp，在开发集上下降 11.97 cp，但开发集选着损失只下降 0.41 cp。
+
+只调输出层的一版通过了飞将牵制和车炮战术回归。更新隐藏层的一版通过了车炮回归，在第 102 手飞将牵制题的第 12 层误走 D9–H9，自评 0 分。独立的 524,288 节点复核在该着上报红方负杀，24 个半回合后以困毙结束。v4 在同一位置走 D9–D4，教师评为 0 cp。训练和开发的 384 个候选子局都未触发少子残局输出层。更新共享棋子特征时，即使固定残局输出系数，也会改变这种残局的评分。两个候选的盲测区间都跨零，继续以手工评估作为正式对弈默认值。
+
+### 复核本轮结果
+
+实验包内含两份候选权重、冻结输入、逐着搜索记录和两档裁判结果。在新检出中，可将文件解压到 `play/learning/nnue-v5/` 后从仓库根目录运行下方命令。战术验收会报告同时调隐藏层版的已知失败并返回非零状态。[本轮实验包](nnue-v5-experiment.zip)
+
+两份实验模型位于本地 `play/learning/nnue-v5/training/`。只调输出层权重 SHA-256 为 `f93d5dee1143f4d086ab34a132f6a7f5447f329c1374965f764bbaf3a3d3545c`，同时调隐藏层权重为 `551f7159f22213a386d659519a1bb141c5d1c42b97a2d2c34360b3811eef13e2`。用已冻结的标签重跑以下命令，可逐字节重现两个模型。重新运行限时搜索可能选到不同的着法，原始走法都已保存在 `blind/search/`。
+
+```powershell
+$exp = "play/learning/nnue-v5"
+$eng = "modules/xiangqi-engine/build/nnue-eval-check/chess-cpp.exe"
+python -B scripts/learning/nnue_short_train.py --engine $eng --train "$exp/labels/train.jsonl" --dev "$exp/labels/dev.jsonl" --out "$exp/reproduction"
+python -B scripts/learning/nnue_short_regressions.py --engine $eng --training "$exp/reproduction/training.json" --out "$exp/reproduction/regressions.json"
+```
+
+盲测位置、标签、筛选计数、逐着复核以及权重都保存在同一实验目录。`data/manifest.json` 记录源棋谱、交叉排除和指纹，`labels/report.json` 记录分歧样本，`training/training.json` 记录训练与选择，`blind/judge-report.json` 和 `blind/confirm-report.json` 分别对应两档裁判预算。`regressions.json` 记录 180 局回归和战术测试。[预先固定的训练与验收规则](../scripts/learning/nnue_short_protocol.json)
+
+## 第四版候选与每步 1 秒的验证
+
+v4 在 180 份独立实战棋谱上的平均绝对误差比 v3 低 2.55%。两版按每步 1 秒实际选着时，v4 的平均裁判分略低。正式对局继续默认使用手工评估，v4 供显式加载和后续实验。
+
+| 实战静态评分，红方视角 | 局面数 | v3 平均绝对误差（cp） | v4 平均绝对误差（cp） |
+| --- | ---: | ---: | ---: |
+| 开局 | 60 | 48.00 | 43.95 |
+| 中局 | 60 | 145.43 | 142.92 |
+| 残局 | 60 | 166.43 | 163.83 |
+| 总计 | 180 | 119.96 | 116.90 |
+
+每份棋谱取一个局面，各阶段红黑行棋方各半。数据来自 Yu-Han Tseng 和 Bo-Nian Chen 的 CCPD 实战谱（CC BY 4.0），抽样范围是此前筛到含防守题材的对局。按来源、整盘着法及局面的镜像与换色排除了既有训练样本。参考引擎为 Fairy-Stockfish 14.0.1 XQ，启用内置象棋网络，单线程每局 65,536 节点，保留可逆历史，取与最终首选吻合的普通分。180 个局面中，96 个误差下降，83 个上升，1 个持平。文件记录了每个原谱路径、盘面、行棋方和三个红方视角分数。[逐局数据](nnue-v4-holdout.jsonl) · [原始棋谱版本](https://github.com/Yvonne761/Chinese-Chess-Practical-Dataset/tree/368a47a947773dd8692c026e286dd19b6277b993) · [授权](https://creativecommons.org/licenses/by/4.0/)
+
+限时选着从同一批预选棋谱按另一固定哈希顺序选 48 题，开中残各 16。三种评估使用同一 Windows x64 程序、实战搜索设置、单线程和 1,000 毫秒预算，每题冷启动。v3 和 v4 逐题交替先后顺序，双方的中位搜索耗时均为 1,004 毫秒、深度均为 10 层。两版 36 题同着，另外 12 题交给同一教师从同一父局分别限定候选着评分。每着 131,072 节点时，v4 有 6 着更好、6 着更差，全组平均比 v3 低 2.19 cp，比手工评估低 7.42 cp。将 v4 与 v3 的 12 处分歧加深到 524,288 节点，两处优劣反转，全组平均仍低 3.21 cp。这里比较的是走法分差，未测整盘胜率。
+
+**训练方法。** 取 v3 原训练集的 694 个候选子局与 5,486 个回放局面。每局生成原盘、左右镜像、旋转换色及二者组合，将 v3 的实战静评分统一到同一方后取平均，再用该目标重新拟合 128 个输出权重与偏置。新文件使用 `XQNNUE3` 格式，比 v3 增加一个 260 字节的输出层。双方车、马、炮、兵卒合计至多 3 枚时选用原 v3 输出，其余局面选用新输出，每次估值计算一次点积。这样保留了原本能防住的第 12 层飞将牵制变化。
+
+在仓库根目录，用冻结的 v3 训练文件和支持 `--search-score` 的新构建复现权重。导出的 SHA-256 为 `b98b389c4b7dc56c065aaed5473091f5b4e33242f0ed87e35c8041da7fa9167a`。
+
+```powershell
+$engine = ".\modules\xiangqi-engine\build\release\chess-cpp.exe"
+python -B scripts/learning/nnue_distill_symmetry.py --engine $engine --output play/learning/nnue-v4/reproduction.nnue
+```
+
+静态验收可直接使用仓库内的逐局数据和新构建。在同一 PowerShell 中执行以下命令，输出每版的平均绝对误差。CLI 同时返回基础分、手工评估分和用于实战的 NNUE 静态分。
+
+```powershell
+$rows = @(Get-Content -Encoding utf8 docs/nnue-v4-holdout.jsonl | ForEach-Object { $_ | ConvertFrom-Json })
+foreach ($version in 3, 4) {
+    $model = "modules/xiangqi-engine/models/xiangqi-v$version.nnue"
+    $scores = @($rows | ForEach-Object { "$($_.board) $($_.turn)" } | & $engine nnue-features --nnue $model --search-score)
+    if ($LASTEXITCODE -ne 0 -or $scores.Count -ne $rows.Count) { throw "评分未完成" }
+    $errors = for ($i=0; $i -lt $rows.Count; $i++) {
+        $cp = [int](($scores[$i] -split '\s+')[2])
+        [Math]::Abs($cp - $rows[$i].teacherCpRed)
+    }
+    "v$version MAE = {0:F2} cp" -f ($errors | Measure-Object -Average).Average
+}
+```
+
 ### 实验用的将帅列与车炮特征
 
 `nnue_train_pairs.py --king-files` 保留原有 1,261 行，另加 2,160 行。红帅和黑将分别按九宫中的 D、E、F 列分桶。每个桶包含红车、红炮、黑车、黑炮各 90 格。棋子落点使用全盘绝对坐标。将帅在同列内进退仍由原有棋子位置行编码。炮与将之间的隔子数须由网络从盘面学习。
@@ -16,11 +105,12 @@ C++ 的 `search` 命令通过 `--nnue FILE` 显式载入实验权重。加载时
 
 ```powershell
 $env:CHESS_CPP_PORT = "8790"
-$env:CHESS_CPP_NNUE = (Resolve-Path "modules/xiangqi-engine/models/xiangqi-v2.nnue").Path
+npm run engine:build
+$env:CHESS_CPP_NNUE = (Resolve-Path "modules/xiangqi-engine/models/xiangqi-v4.nnue").Path
 npm run engine:serve
 ```
 
-在另一个 PowerShell 窗口运行以下命令启动测试网页。手机浏览器测试时，将地址中的 `localhost` 换成电脑的局域网 IP。访问该地址的 `/health` 可确认 `evaluator` 为 `nnue`、`model` 为 `xiangqi-v2.nnue`。同一设置也可传入第一版权重，切换路径后重启实验服务。
+在另一个 PowerShell 窗口运行以下命令启动测试网页。手机浏览器测试时，将地址中的 `localhost` 换成电脑的局域网 IP。访问该地址的 `/health` 可确认 `evaluator` 为 `nnue`、`model` 为 `xiangqi-v4.nnue`。在棋盘设置的「AI 每步用时」中输入 1 秒即可试下。
 
 ```powershell
 $env:EXPO_PUBLIC_CHESS_CPP_URL = "http://localhost:8790"

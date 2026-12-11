@@ -1,0 +1,54 @@
+diff --git a/modules/xiangqi-engine/src/search.cpp b/modules/xiangqi-engine/src/search.cpp
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -1,4 +1,5 @@
+ #include "xiangqi.hpp"
++#include "attack_geometry.hpp"
+ #include "nnue.hpp"
+ #include "eval_fingerprint.hpp"
+ #include "search_history.hpp"
+@@ -667,6 +668,35 @@
+         if(depth<6 && own<5) return false;
+         return true;
+     }
++    // A quiet move onto an open cannon line can supply the screen for mate.
++    // Only call this after the capture-only razor probe would discard the last ply.
++    bool hasCannonScreenMate(int ply) {
++        const int king=pos.king[1-pos.turn];
++        const auto kingLines=attack::lineReach(king,pos.ranks[king/9],pos.files[king%9]).direct;
++        auto cannons=kingLines & pos.pieces[6+7*pos.turn];
++        Bitboard screens;
++        while(cannons.any()) {
++            const int cannon=cannons.pop();
++            const auto cannonLines=attack::lineReach(cannon,pos.ranks[cannon/9],pos.files[cannon%9]).direct;
++            screens|=kingLines & cannonLines;
++        }
++        if(!screens.any()) return false;
++
++        auto& moves=movesAtPly[ply];
++        pos.legal(moves,false,false);
++        const auto mover=pos.turn?Repetition::blackResponsible:Repetition::redResponsible;
++        for(Move move:moves) {
++            if(!screens.has(move.to)) continue;
++            repetition.push(pos,move);
++            pos.make(move);
++            const bool wins=pos.check(pos.turn) && !pos.hasLegalMove(true) &&
++                            repetition.classify(pos)!=mover;
++            pos.undo(move,0);
++            repetition.pop();
++            if(wins) return true;
++        }
++        return false;
++    }
+     int visit(int depth,int alpha,int beta,int ply,int quietPly,bool checked) {
+         if(shared.nodeLimit && nodes>=shared.nodeLimit) {
+             shared.stop.store(true,std::memory_order_relaxed);
+@@ -774,6 +804,8 @@
+                 const int razor=visit(0,alpha,beta,ply,quietPly,checked);
+                 if constexpr(lite) { ++counters.razorAttempts; counters.razorNodes+=nodes-before; }
+                 if(razor<=alpha) {
++                    if(shared.stop.load(std::memory_order_relaxed)) return 0;
++                    if(hasCannonScreenMate(ply)) return fastestWin;
+                     if constexpr(lite) ++counters.razorCuts;
+                     if constexpr(detailed) recordPrune(counters.razorCutDepth,counters.razorCutAlphaGap,depth,alpha-futilityBase);
+                     if constexpr(profile) ++stats.razorCuts;

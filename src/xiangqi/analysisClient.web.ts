@@ -1,6 +1,7 @@
 import { forcedWinDistance } from './engine/chess-ai';
 import { compute } from './analysisJobs';
 import type { Input, Jobs, OnIteration } from './analysisJobs';
+import { searchTimedJsMove } from './timedJsMove';
 
 export const usesCpp = true;
 // Web book access is handled by the configured C++ service.
@@ -18,11 +19,17 @@ export async function requestReviewSearch(input: Input, signal: AbortSignal): Pr
 }
 
 export async function requestCpp(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
+  const shortDeadline = (input.timeMs ?? Infinity) <= 1000 ? input.moveDeadline : undefined;
   try {
-    return await timedServiceSearch(input, signal);
+    if (input.gameplaySearch) return await searchService(serviceEndpoint(), input, signal);
+    return await timedServiceSearch(input, signal, shortDeadline);
   } catch (error) {
     if (signal.aborted) throw error;
-    return requestAnalysis('move', { ...input, moveDeadline: Math.max(input.moveDeadline ?? 0, Date.now() + 200) }, undefined, signal);
+    if (input.gameplaySearch) return requestAnalysis('move', input, undefined, signal);
+    const moveDeadline = shortDeadline ?? Math.max(input.moveDeadline ?? 0, Date.now() + 200);
+    const fallback = { ...input, moveDeadline };
+    if (moveDeadline - Date.now() < 50) return compute('move', fallback);
+    return requestAnalysis('move', fallback, undefined, signal);
   }
 }
 
@@ -35,14 +42,22 @@ export async function requestPonder(input: Input, signal: AbortSignal): Promise<
   }
 }
 
-async function timedServiceSearch(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
+async function timedServiceSearch(input: Input, signal: AbortSignal, shortDeadline?: number): Promise<Jobs['move']> {
   const endpoint = serviceEndpoint();
   const remote = new AbortController();
   const cancel = () => remote.abort();
   if (signal.aborted) throw Error('Search cancelled');
   signal.addEventListener('abort', cancel, { once: true });
-  let timeout = setTimeout(cancel, 750);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
+    if (shortDeadline !== undefined) {
+      const left = shortDeadline - Date.now();
+      const timeMs = Math.min(input.timeMs ?? left, left);
+      if (timeMs < 50) throw Error('Insufficient search time');
+      timeout = setTimeout(cancel, left);
+      return await searchService(endpoint, { ...input, timeMs }, remote.signal);
+    }
+    timeout = setTimeout(cancel, 750);
     const health = await fetch(endpoint + '/health', { signal: remote.signal });
     if (!health.ok || (await health.json()).engine !== 'chess-cpp') throw Error('Engine unavailable');
     clearTimeout(timeout);
@@ -101,7 +116,7 @@ async function searchService(endpoint: string, input: Input, signal: AbortSignal
     signal, body:JSON.stringify({board:input.board, turn:input.red ? 'red' : 'black', banned:input.banned,
       ply:input.ply, reversible:input.reversible, quietPlies:input.reversible?.moves.length,
       history:input.history?.slice(-128).map(h => h.toString(16)), threads:workers,
-      book:cloudBook !== undefined, cloudBook, ...(hintDepth === undefined ? {timeMs:budget} : {hintDepth})})});
+      book:cloudBook !== undefined, cloudBook, ...(hintDepth === undefined ? {timeMs:budget, gameplaySearch:input.gameplaySearch} : {hintDepth})})});
   const data = await response.json();
   if (!response.ok) throw Error(data.error || `HTTP ${response.status}`);
   if (data.engine !== 'chess-cpp' || typeof data.move !== 'string' || !/^[0-8][0-9][0-8][0-9]$/.test(data.move))
@@ -143,9 +158,15 @@ function fallback() {
 
 export function requestAnalysis<K extends keyof Jobs>(kind: K, input: Input, onIteration?: OnIteration, signal?: AbortSignal): Promise<Jobs[K]> {
   return new Promise(resolve => {
-    const retry = () => resolve(compute(kind, input, false, onIteration));
+    const retry = () => {
+      if (kind === 'move' && input.gameplaySearch) {
+        resolve(searchTimedJsMove(input, signal, onIteration) as Promise<Jobs[K]>);
+      } else {
+        resolve(compute(kind, input, false, onIteration));
+      }
+    };
     if (unavailable) { retry(); return; }
-    if (kind === 'move' && input.moveDeadline !== undefined) {
+    if (kind === 'move' && (input.gameplaySearch || input.moveDeadline !== undefined)) {
       const count = input.parallel && navigator.hardwareConcurrency >= 4 ? 2 : 1;
       type Best = NonNullable<Jobs['move']['best']>;
       const pool: Worker[] = [];
@@ -154,7 +175,7 @@ export function requestAnalysis<K extends keyof Jobs>(kind: K, input: Input, onI
       let common: Best | undefined;
       let stopped = false;
       const started = performance.now();
-      const budget = Math.max(0, Math.min(60000, (input.moveDeadline ?? Date.now()) - Date.now()));
+      const budget = input.gameplaySearch ? input.timeMs ?? 5000 : Math.max(0, Math.min(60000, (input.moveDeadline ?? Date.now()) - Date.now()));
       let sixthMs: number | undefined;
       const stop = () => {
         stopped = true;

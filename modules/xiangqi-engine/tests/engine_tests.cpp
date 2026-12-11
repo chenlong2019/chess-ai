@@ -117,6 +117,24 @@ void requireAttackScore(const Position& p,const AttackState& attacks,const std::
             label+" incremental model features");
 }
 
+void checkEvaluationEdgeCases() {
+    auto check=[](const char* board,int expected,const char* description) {
+        auto position=Position::parse(board,1);
+        require(position.evaluate()==expected,description);
+        requireAttackScore(position,AttackState(position),description);
+    };
+    check("0001c0000/000000000/000000000/000010000/000000000/000000000/000000000/000000000/000000000/000005000",
+          1994,"two rooks of the same color both attack the general");
+    // At phase one the blocked red pawn's -7.5 term rounds to -7.
+    check("000c00000/000000000/000000000/000000000/000000000/00e000000/007000000/000000000/000000000/020050000",
+          289,"negative half-point pawn term");
+    const auto cannon=Position::parse("000c80000/000000000/0000e0000/000000000/107060e09/000000000/000000000/000000000/000000000/000050000",0);
+    const auto sample=cannon.evalSample();
+    require(sample.features[cannonRookTarget]==1 && sample.features[cannonMinorTarget]==2,
+            "screened cannon threatens a defended enemy rook and an undefended enemy horse");
+    requireAttackScore(cannon,AttackState(cannon),"mixed cannon targets");
+}
+
 void checkAttackLine(const char* board,const std::vector<Move>& line) {
     auto p=Position::parse(board,0);
     AttackState attacks(p);
@@ -297,6 +315,7 @@ int main(int argc,char** argv) {
         checkFlyingGeneralPins();
         checkLooseRookThreats();
         checkPalaceCongestion();
+        checkEvaluationEdgeCases();
         checkTranspositionPersistence();
         checkHistoryReload();
         {

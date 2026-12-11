@@ -1,0 +1,1514 @@
+{
+  "engineSha256": "23d4c9ba37bed6c7716de2bb8cfde1df6a0d6062458c3784e0df090cfde97b1f",
+  "teacherSha256": "3e95f29fc5ce4d8f7fb3df433bc8323f4ff0386cfa1bd8195316e7db35d3d503",
+  "parent": "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44",
+  "evaluator": "classical / Fairy-Stockfish NNUE",
+  "teacherNetwork": "xiangqi-83f16c17fe26.nnue",
+  "perspective": "red for the two branch positions, black for the reply comparison",
+  "branches": {
+    "6242": {
+      "position": {
+        "id": "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44-6242-8525",
+        "board": "080c0ba00/0000b1000/009010000/e068e000e/000000e00/72d000700/000070000/0d2000000/000000000/003454300",
+        "turn": "red",
+        "move": "8525",
+        "quietPlies": 0,
+        "reversible": {
+          "origin": "080c0ba00/0000b1000/009010000/e068e000e/000000e00/72d000700/000070000/0d2000000/000000000/003454300",
+          "first": "red",
+          "moves": []
+        }
+      },
+      "moves": [
+        {
+          "move": "6242",
+          "mover": 1,
+          "capture": 10
+        },
+        {
+          "move": "8525",
+          "mover": 13,
+          "capture": 7
+        }
+      ],
+      "classicalStatic": 162,
+      "localIterations": [
+        {
+          "depth": 1,
+          "bestMove": "6564",
+          "score": 296,
+          "pv": [
+            "6564"
+          ]
+        },
+        {
+          "depth": 2,
+          "bestMove": "6564",
+          "score": 180,
+          "pv": [
+            "6564",
+            "1014"
+          ]
+        },
+        {
+          "depth": 3,
+          "bestMove": "2947",
+          "score": 172,
+          "pv": [
+            "2947",
+            "2526",
+            "2313"
+          ]
+        },
+        {
+          "depth": 4,
+          "bestMove": "6564",
+          "score": 79,
+          "pv": [
+            "6564",
+            "1014",
+            "0504",
+            "0304"
+          ]
+        },
+        {
+          "depth": 5,
+          "bestMove": "6947",
+          "score": 145,
+          "pv": [
+            "6947",
+            "2526",
+            "6564",
+            "1015",
+            "4222"
+          ]
+        },
+        {
+          "depth": 6,
+          "bestMove": "6947",
+          "score": 103,
+          "pv": [
+            "6947",
+            "2526",
+            "6564",
+            "1014",
+            "2313",
+            "1415"
+          ]
+        },
+        {
+          "depth": 7,
+          "bestMove": "6947",
+          "score": 61,
+          "pv": [
+            "6947",
+            "2526",
+            "2313",
+            "1013",
+            "4222",
+            "1315",
+            "2220"
+          ]
+        },
+        {
+          "depth": 8,
+          "bestMove": "6947",
+          "score": 61,
+          "pv": [
+            "6947",
+            "2526",
+            "2313",
+            "1013",
+            "4222",
+            "1315",
+            "2220",
+            "3031"
+          ]
+        },
+        {
+          "depth": 9,
+          "bestMove": "6947",
+          "score": 81,
+          "pv": [
+            "6947",
+            "2526",
+            "6564",
+            "3338",
+            "1507",
+            "1712",
+            "4241",
+            "5041",
+            "0726"
+          ]
+        },
+        {
+          "depth": 10,
+          "bestMove": "6947",
+          "score": -93,
+          "pv": [
+            "6947",
+            "1015",
+            "4725",
+            "1525",
+            "4222",
+            "3323",
+            "2223",
+            "2523"
+          ]
+        },
+        {
+          "depth": 11,
+          "bestMove": "6947",
+          "score": -93,
+          "pv": [
+            "6947",
+            "1015",
+            "4725",
+            "1525",
+            "4222",
+            "3323",
+            "2223",
+            "2523"
+          ]
+        }
+      ],
+      "teacherFree": {
+        "9": {
+          "unit": "cp",
+          "value": -93,
+          "depth": 9,
+          "nodes": 10504,
+          "pv": [
+            "4262",
+            "2526",
+            "5155",
+            "1014",
+            "6264"
+          ],
+          "move": "4262"
+        },
+        "11": {
+          "unit": "cp",
+          "value": -87,
+          "depth": 11,
+          "nodes": 33831,
+          "pv": [
+            "4262",
+            "1014",
+            "6947",
+            "2526",
+            "5155",
+            "3323",
+            "6264",
+            "2324",
+            "6424",
+            "1424",
+            "5545",
+            "3040",
+            "4535"
+          ],
+          "move": "4262"
+        },
+        "15": {
+          "unit": "cp",
+          "value": -134,
+          "depth": 15,
+          "nodes": 397480,
+          "pv": [
+            "5948",
+            "1014",
+            "6947",
+            "3323",
+            "2735",
+            "2324",
+            "4725",
+            "1415",
+            "4232",
+            "3040",
+            "3543",
+            "2425",
+            "3222",
+            "1719",
+            "2225",
+            "1525",
+            "5155"
+          ],
+          "move": "5948"
+        },
+        "19": {
+          "unit": "cp",
+          "value": -171,
+          "depth": 19,
+          "nodes": 1107378,
+          "pv": [
+            "5948",
+            "3323",
+            "2735",
+            "2324",
+            "4232",
+            "4132",
+            "1503",
+            "1013",
+            "5150",
+            "3031",
+            "3543",
+            "6042",
+            "5051",
+            "3130",
+            "4324",
+            "4224",
+            "5155",
+            "2203",
+            "0504",
+            "2526",
+            "5525",
+            "6465",
+            "0403"
+          ],
+          "move": "5948"
+        },
+        "23": {
+          "unit": "cp",
+          "value": -170,
+          "depth": 23,
+          "nodes": 4427886,
+          "pv": [
+            "5948",
+            "3323",
+            "2735",
+            "2324",
+            "4232",
+            "3040",
+            "3543",
+            "1727",
+            "2947",
+            "4132",
+            "1527",
+            "2444",
+            "4322",
+            "1012",
+            "4725",
+            "1222",
+            "6947",
+            "6465",
+            "5153",
+            "4484",
+            "5303",
+            "2220",
+            "0313",
+            "6566",
+            "2735",
+            "6667",
+            "1363"
+          ],
+          "move": "5948"
+        }
+      }
+    },
+    "6947": {
+      "position": {
+        "id": "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44-6947-1014",
+        "board": "000c0ba00/0000b1000/0090a0100/e068e000e/080000e00/72700070d/000070000/0d2030000/000000000/003454000",
+        "turn": "red",
+        "move": "1014",
+        "quietPlies": 6,
+        "reversible": {
+          "origin": "080c0ba00/0000b1000/0090a0100/e060e000e/000000e00/707000000/00007070d/2d2800000/000000000/003454300",
+          "first": "red",
+          "moves": [
+            "6665",
+            "3733",
+            "0715",
+            "8685",
+            "6947",
+            "1014"
+          ]
+        }
+      },
+      "moves": [
+        {
+          "move": "6947",
+          "mover": 3,
+          "capture": 0
+        },
+        {
+          "move": "1014",
+          "mover": 8,
+          "capture": 0
+        }
+      ],
+      "classicalStatic": -20,
+      "localIterations": [
+        {
+          "depth": 1,
+          "bestMove": "2524",
+          "score": 75,
+          "pv": [
+            "2524"
+          ]
+        },
+        {
+          "depth": 2,
+          "bestMove": "2524",
+          "score": 3,
+          "pv": [
+            "2524",
+            "1415"
+          ]
+        },
+        {
+          "depth": 3,
+          "bestMove": "2524",
+          "score": 75,
+          "pv": [
+            "2524",
+            "1424",
+            "6564"
+          ]
+        },
+        {
+          "depth": 4,
+          "bestMove": "2524",
+          "score": 35,
+          "pv": [
+            "2524",
+            "1424",
+            "6564",
+            "2414"
+          ]
+        },
+        {
+          "depth": 5,
+          "bestMove": "2324",
+          "score": 5,
+          "pv": [
+            "2324",
+            "8525",
+            "4725",
+            "1424",
+            "6564"
+          ]
+        },
+        {
+          "depth": 6,
+          "bestMove": "2524",
+          "score": 4,
+          "pv": [
+            "2524",
+            "1424",
+            "6242",
+            "8515",
+            "2715",
+            "3339"
+          ]
+        },
+        {
+          "depth": 7,
+          "bestMove": "2524",
+          "score": 4,
+          "pv": [
+            "2524",
+            "1424",
+            "6242",
+            "8515",
+            "2715",
+            "3339",
+            "4948"
+          ]
+        },
+        {
+          "depth": 8,
+          "bestMove": "2524",
+          "score": -42,
+          "pv": [
+            "2524",
+            "1424",
+            "6564",
+            "3338",
+            "6242",
+            "1747",
+            "4272",
+            "8525"
+          ]
+        },
+        {
+          "depth": 9,
+          "bestMove": "2524",
+          "score": -49,
+          "pv": [
+            "2524",
+            "1424",
+            "6564",
+            "3338",
+            "6242",
+            "1747",
+            "4272",
+            "8525",
+            "2907"
+          ]
+        },
+        {
+          "depth": 10,
+          "bestMove": "6260",
+          "score": -26,
+          "pv": [
+            "6260"
+          ]
+        },
+        {
+          "depth": 11,
+          "bestMove": "6260",
+          "score": -30,
+          "pv": [
+            "6260",
+            "3323",
+            "6062",
+            "1716",
+            "6242",
+            "1626",
+            "1507",
+            "1417",
+            "0719",
+            "6465",
+            "3948"
+          ]
+        }
+      ],
+      "teacherFree": {
+        "9": {
+          "unit": "cp",
+          "value": -127,
+          "depth": 9,
+          "nodes": 10322,
+          "pv": [
+            "6260",
+            "3323",
+            "6062",
+            "1716",
+            "6242",
+            "1626",
+            "4262"
+          ],
+          "move": "6260"
+        },
+        "11": {
+          "unit": "cp",
+          "value": -90,
+          "depth": 11,
+          "nodes": 21108,
+          "pv": [
+            "6242",
+            "3323",
+            "4262",
+            "1716",
+            "6264",
+            "2333",
+            "6414",
+            "8589",
+            "5948",
+            "2214",
+            "5154"
+          ],
+          "move": "6242"
+        },
+        "15": {
+          "unit": "cp",
+          "value": -86,
+          "depth": 15,
+          "nodes": 224368,
+          "pv": [
+            "6242",
+            "3323",
+            "4262",
+            "8525",
+            "2735",
+            "2324",
+            "6260",
+            "2434",
+            "3527",
+            "1716",
+            "5155",
+            "1415",
+            "2715",
+            "3439",
+            "4948"
+          ],
+          "move": "6242"
+        },
+        "19": {
+          "unit": "cp",
+          "value": -93,
+          "depth": 19,
+          "nodes": 906898,
+          "pv": [
+            "2524",
+            "1424",
+            "6564",
+            "1716",
+            "6242",
+            "2427",
+            "5948",
+            "2210",
+            "2343",
+            "1022",
+            "4363",
+            "3338",
+            "4959",
+            "2729",
+            "4262",
+            "6082",
+            "5153",
+            "1619",
+            "5958",
+            "1918",
+            "1523",
+            "3832",
+            "5859",
+            "3262",
+            "4729"
+          ],
+          "move": "2524"
+        },
+        "23": {
+          "unit": "cp",
+          "value": -92,
+          "depth": 23,
+          "nodes": 2925264,
+          "pv": [
+            "2524",
+            "1424",
+            "6564",
+            "1716",
+            "6242",
+            "2427",
+            "5948",
+            "2210",
+            "2343",
+            "1022",
+            "4363",
+            "2726",
+            "4262",
+            "6082",
+            "6474",
+            "1646",
+            "4959",
+            "3335",
+            "1503",
+            "2203",
+            "6202",
+            "0322",
+            "0200",
+            "3031",
+            "5153",
+            "3575",
+            "5333",
+            "4132",
+            "0020",
+            "7579",
+            "6369",
+            "7974"
+          ],
+          "move": "2524"
+        }
+      }
+    }
+  },
+  "blackReply": {
+    "position": {
+      "id": "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44-6242-8525-6947",
+      "board": "080c0ba00/0000b1000/009010000/e068e000e/000000e00/72d000700/000070000/0d2030000/000000000/003454000",
+      "turn": "black",
+      "move": "6947",
+      "quietPlies": 1,
+      "reversible": {
+        "origin": "080c0ba00/0000b1000/009010000/e068e000e/000000e00/72d000700/000070000/0d2000000/000000000/003454300",
+        "first": "red",
+        "moves": [
+          "6947"
+        ]
+      }
+    },
+    "prefix": [
+      {
+        "move": "6947",
+        "mover": 3,
+        "capture": 0
+      }
+    ],
+    "config": {
+      "depth": 9,
+      "threads": 1,
+      "milliseconds": 0,
+      "remainingMillisecondsAfterRootGraph": 0,
+      "nodeLimit": 0,
+      "fixedDepth": true,
+      "limitMode": "depth",
+      "ttEnabled": true,
+      "pvsEnabled": true,
+      "lmrEnabled": true,
+      "nmpEnabled": true,
+      "aspiration": true,
+      "rootVerification": true,
+      "forwardPruning": true,
+      "singularExtension": true,
+      "rootHeuristics": true,
+      "exchangeProbe": false,
+      "rootGraph": false,
+      "quietPlies": 1,
+      "completeHistory": true,
+      "banned": [],
+      "historyHashes": 0,
+      "reversiblePlies": 1,
+      "historyFingerprintFnv1a64": "7d1ef92cff3699d2",
+      "ttLifecycle": "fresh-process",
+      "evaluator": "classical",
+      "modelPath": null
+    },
+    "naturalIterations": [
+      {
+        "depth": 1,
+        "publishedDepth": 1,
+        "completed": true,
+        "bestMove": "1014",
+        "score": -175,
+        "pv": [
+          "1014"
+        ],
+        "aspiration": {
+          "attempts": 1,
+          "failHigh": 0,
+          "failLow": 0
+        },
+        "verification": {
+          "attempts": 0,
+          "completed": 0,
+          "skipped": 0,
+          "nodes": 0
+        }
+      },
+      {
+        "depth": 2,
+        "publishedDepth": 2,
+        "completed": true,
+        "bestMove": "2526",
+        "score": -172,
+        "pv": [
+          "2526",
+          "2313"
+        ],
+        "aspiration": {
+          "attempts": 1,
+          "failHigh": 0,
+          "failLow": 0
+        },
+        "verification": {
+          "attempts": 1,
+          "completed": 1,
+          "skipped": 0,
+          "nodes": 999
+        }
+      },
+      {
+        "depth": 3,
+        "publishedDepth": 3,
+        "completed": true,
+        "bestMove": "2526",
+        "score": -49,
+        "pv": [
+          "2526",
+          "2313",
+          "1013"
+        ],
+        "aspiration": {
+          "attempts": 1,
+          "failHigh": 0,
+          "failLow": 0
+        },
+        "verification": {
+          "attempts": 0,
+          "completed": 0,
+          "skipped": 0,
+          "nodes": 0
+        }
+      },
+      {
+        "depth": 4,
+        "publishedDepth": 4,
+        "completed": true,
+        "bestMove": "2526",
+        "score": -145,
+        "pv": [
+          "2526",
+          "6564",
+          "1015",
+          "4222"
+        ],
+        "aspiration": {
+          "attempts": 1,
+          "failHigh": 0,
+          "failLow": 0
+        },
+        "verification": {
+          "attempts": 0,
+          "completed": 0,
+          "skipped": 0,
+          "nodes": 0
+        }
+      },
+      {
+        "depth": 5,
+        "publishedDepth": 5,
+        "completed": true,
+        "bestMove": "2526",
+        "score": -111,
+        "pv": [
+          "2526",
+          "6564",
+          "1015",
+          "4222",
+          "2622"
+        ],
+        "aspiration": {
+          "attempts": 1,
+          "failHigh": 0,
+          "failLow": 0
+        },
+        "verification": {
+          "attempts": 0,
+          "completed": 0,
+          "skipped": 0,
+          "nodes": 0
+        }
+      },
+      {
+        "depth": 6,
+        "publishedDepth": 6,
+        "completed": true,
+        "bestMove": "2526",
+        "score": -61,
+        "pv": [
+          "2526",
+          "2313",
+          "1013",
+          "4222",
+          "1315",
+          "2220"
+        ],
+        "aspiration": {
+          "attempts": 1,
+          "failHigh": 0,
+          "failLow": 0
+        },
+        "verification": {
+          "attempts": 0,
+          "completed": 0,
+          "skipped": 0,
+          "nodes": 0
+        }
+      },
+      {
+        "depth": 7,
+        "publishedDepth": 7,
+        "completed": true,
+        "bestMove": "2526",
+        "score": -33,
+        "pv": [
+          "2526",
+          "2313",
+          "3338",
+          "1317",
+          "1015",
+          "1719",
+          "2234"
+        ],
+        "aspiration": {
+          "attempts": 1,
+          "failHigh": 0,
+          "failLow": 0
+        },
+        "verification": {
+          "attempts": 0,
+          "completed": 0,
+          "skipped": 0,
+          "nodes": 0
+        }
+      },
+      {
+        "depth": 8,
+        "publishedDepth": 8,
+        "completed": true,
+        "bestMove": "2526",
+        "score": -81,
+        "pv": [
+          "2526",
+          "6564",
+          "3338",
+          "1507",
+          "1712",
+          "4241",
+          "5041",
+          "0726"
+        ],
+        "aspiration": {
+          "attempts": 1,
+          "failHigh": 0,
+          "failLow": 0
+        },
+        "verification": {
+          "attempts": 0,
+          "completed": 0,
+          "skipped": 0,
+          "nodes": 0
+        }
+      },
+      {
+        "depth": 9,
+        "publishedDepth": 9,
+        "completed": true,
+        "bestMove": "1015",
+        "score": 93,
+        "pv": [
+          "1015"
+        ],
+        "aspiration": {
+          "attempts": 2,
+          "failHigh": 1,
+          "failLow": 0
+        },
+        "verification": {
+          "attempts": 1,
+          "completed": 1,
+          "skipped": 0,
+          "nodes": 277941
+        }
+      }
+    ],
+    "selectedRootAttempts": [
+      {
+        "depth": 8,
+        "attempt": 1,
+        "rank": 1,
+        "move": "2526",
+        "alpha": -161,
+        "beta": 95,
+        "score": -81,
+        "nodes": 55629,
+        "completed": true
+      },
+      {
+        "depth": 8,
+        "attempt": 1,
+        "rank": 35,
+        "move": "1015",
+        "alpha": -81,
+        "beta": 95,
+        "score": -337,
+        "nodes": 918,
+        "completed": true
+      },
+      {
+        "depth": 9,
+        "attempt": 1,
+        "rank": 1,
+        "move": "2526",
+        "alpha": -221,
+        "beta": 59,
+        "score": 59,
+        "nodes": 67980,
+        "completed": true
+      },
+      {
+        "depth": 9,
+        "attempt": 2,
+        "rank": 1,
+        "move": "2526",
+        "alpha": -361,
+        "beta": 199,
+        "score": 71,
+        "nodes": 62830,
+        "completed": true
+      },
+      {
+        "depth": 9,
+        "attempt": 2,
+        "rank": 35,
+        "move": "1015",
+        "alpha": 71,
+        "beta": 199,
+        "score": 93,
+        "nodes": 64773,
+        "completed": true
+      }
+    ],
+    "equalDepthForced": [
+      {
+        "move": "1015",
+        "depth": 6,
+        "local": {
+          "bestMove": "1015",
+          "score": -513,
+          "completedDepth": 6,
+          "nodes": 5424,
+          "pv": [
+            "1015",
+            "2715",
+            "3339",
+            "4948",
+            "3938",
+            "4849"
+          ]
+        },
+        "teacher": {
+          "unit": "cp",
+          "value": -116,
+          "depth": 6,
+          "nodes": 120,
+          "pv": [
+            "1015",
+            "2715",
+            "3339",
+            "4948",
+            "3938",
+            "4849"
+          ],
+          "move": "1015",
+          "historyRisk": null
+        }
+      },
+      {
+        "move": "2526",
+        "depth": 6,
+        "local": {
+          "bestMove": "2526",
+          "score": -61,
+          "completedDepth": 6,
+          "nodes": 14585,
+          "pv": [
+            "2526",
+            "2313",
+            "1013",
+            "4222",
+            "1315",
+            "2220"
+          ]
+        },
+        "teacher": {
+          "unit": "cp",
+          "value": 252,
+          "depth": 6,
+          "nodes": 497,
+          "pv": [
+            "2526",
+            "1503",
+            "2203",
+            "2343",
+            "6465",
+            "4341"
+          ],
+          "move": "2526",
+          "historyRisk": null
+        }
+      },
+      {
+        "move": "1015",
+        "depth": 8,
+        "local": {
+          "bestMove": "1015",
+          "score": 83,
+          "completedDepth": 8,
+          "nodes": 90600,
+          "pv": [
+            "1015",
+            "4222",
+            "2522",
+            "2715",
+            "3339",
+            "4948",
+            "6465",
+            "2383"
+          ]
+        },
+        "teacher": {
+          "unit": "cp",
+          "value": 120,
+          "depth": 8,
+          "nodes": 472,
+          "pv": [
+            "1015",
+            "4222",
+            "2522",
+            "2715",
+            "3339",
+            "4948"
+          ],
+          "move": "1015",
+          "historyRisk": null
+        }
+      },
+      {
+        "move": "2526",
+        "depth": 8,
+        "local": {
+          "bestMove": "2526",
+          "score": -81,
+          "completedDepth": 8,
+          "nodes": 125609,
+          "pv": [
+            "2526",
+            "6564",
+            "3338",
+            "1507",
+            "1712",
+            "4241",
+            "5041",
+            "0726"
+          ]
+        },
+        "teacher": {
+          "unit": "cp",
+          "value": 273,
+          "depth": 8,
+          "nodes": 2020,
+          "pv": [
+            "2526",
+            "1503",
+            "2203",
+            "0504",
+            "3323",
+            "0403",
+            "2629",
+            "4729",
+            "2327"
+          ],
+          "move": "2526",
+          "historyRisk": null
+        }
+      },
+      {
+        "move": "1015",
+        "depth": 10,
+        "local": {
+          "bestMove": "1015",
+          "score": 93,
+          "completedDepth": 10,
+          "nodes": 199240,
+          "pv": [
+            "1015",
+            "4725",
+            "1525",
+            "4222",
+            "2523",
+            "2223",
+            "3323"
+          ]
+        },
+        "teacher": {
+          "unit": "cp",
+          "value": 328,
+          "depth": 10,
+          "nodes": 2363,
+          "pv": [
+            "1015",
+            "4222",
+            "2522",
+            "2715",
+            "3339",
+            "4948"
+          ],
+          "move": "1015",
+          "historyRisk": null
+        }
+      },
+      {
+        "move": "2526",
+        "depth": 10,
+        "local": {
+          "bestMove": "2526",
+          "score": 40,
+          "completedDepth": 10,
+          "nodes": 381005,
+          "pv": [
+            "2526",
+            "6564",
+            "1015",
+            "4222",
+            "2622",
+            "2715",
+            "3339",
+            "4948",
+            "3938",
+            "4849"
+          ]
+        },
+        "teacher": {
+          "unit": "cp",
+          "value": 222,
+          "depth": 10,
+          "nodes": 11952,
+          "pv": [
+            "2526",
+            "1503",
+            "2203",
+            "0504",
+            "3323",
+            "0403",
+            "2629",
+            "4729"
+          ],
+          "move": "2526",
+          "historyRisk": null
+        }
+      },
+      {
+        "move": "1015",
+        "depth": 12,
+        "local": {
+          "bestMove": "1015",
+          "score": 146,
+          "completedDepth": 12,
+          "nodes": 778729,
+          "pv": [
+            "1015",
+            "4725",
+            "1525",
+            "4222",
+            "2523",
+            "2223",
+            "3323"
+          ]
+        },
+        "teacher": {
+          "unit": "cp",
+          "value": 226,
+          "depth": 12,
+          "nodes": 33175,
+          "pv": [
+            "1015",
+            "4725",
+            "1525",
+            "4222",
+            "2527",
+            "2220",
+            "3031",
+            "5948",
+            "1719",
+            "4959",
+            "2729",
+            "2050",
+            "2939",
+            "5958",
+            "3989",
+            "5010"
+          ],
+          "move": "1015",
+          "historyRisk": null
+        }
+      },
+      {
+        "move": "2526",
+        "depth": 12,
+        "local": {
+          "bestMove": "2526",
+          "score": 105,
+          "completedDepth": 12,
+          "nodes": 1495589,
+          "pv": [
+            "2526",
+            "6564",
+            "1014",
+            "2325",
+            "3338",
+            "1507",
+            "1464",
+            "4272"
+          ]
+        },
+        "teacher": {
+          "unit": "cp",
+          "value": 120,
+          "depth": 12,
+          "nodes": 63028,
+          "pv": [
+            "2526",
+            "5948",
+            "3338",
+            "4959",
+            "6465",
+            "4765",
+            "1718",
+            "1503",
+            "2203",
+            "0504",
+            "0322",
+            "4262",
+            "3833"
+          ],
+          "move": "2526",
+          "historyRisk": null
+        }
+      }
+    ],
+    "captures": [
+      {
+        "move": "1015",
+        "mover": 8,
+        "capture": 2
+      },
+      {
+        "move": "4725",
+        "mover": 3,
+        "capture": 13
+      },
+      {
+        "move": "1525",
+        "mover": 8,
+        "capture": 3
+      }
+    ],
+    "depth8Arms": {
+      "both": {
+        "result": {
+          "bestMove": "2526",
+          "score": -81,
+          "completedDepth": 8,
+          "nodes": 150609,
+          "pv": [
+            "2526",
+            "6564",
+            "3338",
+            "1507",
+            "1712",
+            "4241",
+            "5041",
+            "0726"
+          ]
+        },
+        "attempts": [
+          {
+            "depth": 8,
+            "attempt": 1,
+            "rank": 1,
+            "move": "2526",
+            "alpha": -161,
+            "beta": 95,
+            "score": -81,
+            "nodes": 55629,
+            "completed": true
+          },
+          {
+            "depth": 8,
+            "attempt": 1,
+            "rank": 35,
+            "move": "1015",
+            "alpha": -81,
+            "beta": 95,
+            "score": -337,
+            "nodes": 918,
+            "completed": true
+          }
+        ],
+        "verification": {
+          "attempts": 0,
+          "completed": 0,
+          "skipped": 0,
+          "nodes": 0
+        }
+      },
+      "no-lmr": {
+        "result": {
+          "bestMove": "2526",
+          "score": 113,
+          "completedDepth": 8,
+          "nodes": 503086,
+          "pv": [
+            "2526",
+            "2324",
+            "1014",
+            "2444",
+            "3323",
+            "1536",
+            "4344",
+            "0504"
+          ]
+        },
+        "attempts": [
+          {
+            "depth": 8,
+            "attempt": 1,
+            "rank": 1,
+            "move": "2526",
+            "alpha": -161,
+            "beta": 95,
+            "score": 95,
+            "nodes": 166847,
+            "completed": true
+          },
+          {
+            "depth": 8,
+            "attempt": 2,
+            "rank": 1,
+            "move": "2526",
+            "alpha": -289,
+            "beta": 223,
+            "score": 113,
+            "nodes": 191806,
+            "completed": true
+          },
+          {
+            "depth": 8,
+            "attempt": 2,
+            "rank": 35,
+            "move": "1015",
+            "alpha": 113,
+            "beta": 223,
+            "score": 87,
+            "nodes": 3524,
+            "completed": true
+          }
+        ],
+        "verification": {
+          "attempts": 0,
+          "completed": 0,
+          "skipped": 0,
+          "nodes": 0
+        }
+      },
+      "no-pvs": {
+        "result": {
+          "bestMove": "1015",
+          "score": 83,
+          "completedDepth": 8,
+          "nodes": 1074912,
+          "pv": [
+            "1015",
+            "4222",
+            "2522",
+            "2715",
+            "3339",
+            "4948",
+            "6465"
+          ]
+        },
+        "attempts": [
+          {
+            "depth": 8,
+            "attempt": 1,
+            "rank": 1,
+            "move": "2526",
+            "alpha": -189,
+            "beta": 67,
+            "score": -67,
+            "nodes": 164967,
+            "completed": true
+          },
+          {
+            "depth": 8,
+            "attempt": 1,
+            "rank": 35,
+            "move": "1015",
+            "alpha": -67,
+            "beta": 67,
+            "score": 67,
+            "nodes": 108607,
+            "completed": true
+          },
+          {
+            "depth": 8,
+            "attempt": 2,
+            "rank": 1,
+            "move": "2526",
+            "alpha": -317,
+            "beta": 195,
+            "score": -67,
+            "nodes": 40401,
+            "completed": true
+          },
+          {
+            "depth": 8,
+            "attempt": 2,
+            "rank": 35,
+            "move": "1015",
+            "alpha": -67,
+            "beta": 195,
+            "score": 83,
+            "nodes": 56371,
+            "completed": true
+          }
+        ],
+        "verification": {
+          "attempts": 1,
+          "completed": 1,
+          "skipped": 0,
+          "nodes": 471047
+        }
+      },
+      "neither": {
+        "result": {
+          "bestMove": "1015",
+          "score": 83,
+          "completedDepth": 8,
+          "nodes": 3859099,
+          "pv": [
+            "1015"
+          ]
+        },
+        "attempts": [
+          {
+            "depth": 8,
+            "attempt": 1,
+            "rank": 1,
+            "move": "2526",
+            "alpha": -114,
+            "beta": 142,
+            "score": -10,
+            "nodes": 540617,
+            "completed": true
+          },
+          {
+            "depth": 8,
+            "attempt": 1,
+            "rank": 35,
+            "move": "1015",
+            "alpha": -10,
+            "beta": 142,
+            "score": 83,
+            "nodes": 1074980,
+            "completed": true
+          }
+        ],
+        "verification": {
+          "attempts": 1,
+          "completed": 1,
+          "skipped": 0,
+          "nodes": 1680461
+        }
+      }
+    },
+    "fixed650k": {
+      "both": {
+        "bestMove": "1015",
+        "score": 93,
+        "completedDepth": 9,
+        "nodes": 650000,
+        "pv": [
+          "1015"
+        ]
+      },
+      "no-pvs": {
+        "bestMove": "2526",
+        "score": -61,
+        "completedDepth": 7,
+        "nodes": 650000,
+        "pv": [
+          "2526",
+          "2313",
+          "1013",
+          "4222",
+          "1315",
+          "2220",
+          "3031"
+        ]
+      }
+    }
+  }
+}

@@ -6,6 +6,7 @@ import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, Scro
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usesCpp } from './src/xiangqi/analysisClient';
 import { advanceStudyReview, readGameRecord, restoreGameRecord, reviewCheckNotice, useGame, type Settings } from './src/xiangqi/useGame';
+import { defaultAILevel, editMoveTime, levelMoveTimesMs, moveTimePresets, newGameMoveTime, sampleSummary, selectedMoveTime, type MoveTimeDraft } from './src/xiangqi/moveTime';
 import { deleteFolder, listFolders, listRecords, loadRecord, saveRecord, deleteRecord, insertRecordIfAbsent } from './src/xiangqi/recordLibrary';
 import type { RecordFolder, RecordSummary, SavedRecord } from './src/xiangqi/recordLibrary.types';
 import { moveToString } from './src/xiangqi/engine/chess-ai';
@@ -70,12 +71,6 @@ function Choice({ label, options, value, change }: {
       </Pressable>;
     })}
   </View>;
-}
-
-function sampleSummary(samples: ReturnType<typeof useGame>['samples']) {
-  const elapsed = samples.map(s => s.totalMs).sort((a, b) => a - b);
-  const percentile = (p: number) => elapsed[Math.ceil(elapsed.length * p) - 1];
-  return `达 6 层 ${samples.filter(s => s.depth >= 6).length}/${samples.filter(s => !s.timing?.graph).length} · 超 5 秒 ${elapsed.filter(ms => ms > 5000).length} 次 · P50 ${percentile(0.5)} ms · P95 ${percentile(0.95)} ms · 最慢 ${elapsed.at(-1)} ms`;
 }
 
 type Session = { reviewFromStart: () => void; game: ReturnType<typeof useGame>; hold:boolean; setHold:(v:boolean)=>void;
@@ -161,7 +156,6 @@ function BoardScreen({children,bar}:{children:ReactNode;bar:ReactNode}) {
   </View>;
 }
 const levels = ['入门','初级','中级','高级','大师'];
-const budgets = [750,5000,10000,20000,60000];
 function BoardAction({label,icon,onPress,disabled=false}:{label:string;icon:ComponentProps<typeof AppIcon>['name'];onPress:()=>void;disabled?:boolean}) {
   const styles=useStyles();
   const palette=useAppearance();
@@ -174,34 +168,29 @@ function durationText(ms:number) {
   const seconds=Math.max(0,Math.floor(ms/1000));
   return seconds>=60 ? Math.floor(seconds/60)+' 分 '+seconds%60+' 秒' : seconds+' 秒';
 }
-function TimeSetting({value,change}:{value:number;change:(ms:number)=>void}) {
+function TimeSetting({draft,change}:{draft:MoveTimeDraft;change:(draft:MoveTimeDraft)=>void}) {
   const styles=useStyles();
-  const [text,setText]=useState(()=>String(value/1000));
-  useEffect(()=>setText(String(value/1000)),[value]);
-  function update(raw:string) {
-    if(!/^\d{0,2}(?:\.\d{0,2})?$/.test(raw)) return;
-    setText(raw);
-    const seconds=Number(raw);
-    if(seconds>0) change(Math.round(Math.min(60,Math.max(0.05,seconds))*1000));
-  }
+  const options = [...moveTimePresets, 'custom'] as const;
   return <View style={styles.settingBlock}>
-    <Text style={styles.label}>AI 每步用时</Text>
-    <View style={styles.options}>
-      {[5000,60000].map(preset => {
-        const active=value===preset;
-        return <Pressable key={preset} accessibilityRole="radio" accessibilityLabel={preset===5000?'AI 每步用时 5 秒':'AI 每步用时 1 分钟'}
-          aria-checked={active} accessibilityState={{checked:active}} onPress={()=>change(preset)}
+    <Text style={styles.label}>AI 每步搜索时间</Text>
+    <View accessibilityRole="radiogroup" accessibilityLabel="AI 每步搜索时间" style={styles.options}>
+      {options.map(choice => {
+        const active=draft.choice===choice;
+        const label=choice==='custom' ? '自定义' : choice/1000+' 秒';
+        return <Pressable key={choice} accessibilityRole="radio" accessibilityLabel={'AI 每步搜索时间 '+label}
+          aria-checked={active} accessibilityState={{checked:active}} onPress={()=>change({...draft,choice})}
           style={[styles.option,active&&styles.active]}>
-          <Text style={active&&styles.activeText}>{preset/1000} 秒</Text>
+          <Text style={active&&styles.activeText}>{label}</Text>
         </Pressable>;
       })}
     </View>
-    <View style={styles.timeField}>
-      <TextInput accessibilityLabel="自定义 AI 每步秒数" value={text} onChangeText={update}
-        onBlur={()=>setText(String(value/1000))} keyboardType="decimal-pad" inputMode="decimal"
+    {draft.choice==='custom' && <View style={styles.timeField}>
+      <TextInput accessibilityLabel="自定义 AI 每步搜索秒数" value={draft.seconds} onChangeText={seconds=>change({...draft,seconds})}
+        selectTextOnFocus keyboardType="decimal-pad" inputMode="decimal"
         style={styles.timeInput}/>
       <Text style={styles.secondaryLabel}>秒（0.05–60）</Text>
-    </View>
+    </View>}
+    {!selectedMoveTime(draft) && <Text accessibilityRole="alert" style={styles.secondaryLabel}>请输入 0.05–60 之间的秒数，最多三位小数。</Text>}
   </View>;
 }
 function makeRecord(game: ReturnType<typeof useGame>): SavedRecord {
@@ -261,9 +250,10 @@ function Navigation() {
     </Pressable>;
   })}</View>;
 }
-function Primary({label,onPress}:{label:string;onPress:()=>void}) {
+function Primary({label,onPress,disabled=false}:{label:string;onPress:()=>void;disabled?:boolean}) {
   const styles=useStyles();
-  return <Pressable accessibilityRole="button" onPress={onPress} style={styles.saveAction}><Text style={styles.confirmText}>{label}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{disabled}} onPress={onPress}
+    style={[styles.saveAction,disabled&&styles.disabled]}><Text style={styles.confirmText}>{label}</Text></Pressable>;
 }
 function Page({title,children,nav=false}:{title:string;children:ReactNode;nav?:boolean}) {
   const styles=useStyles();
@@ -292,7 +282,7 @@ function useRecords() {
   return {rows,error};
 }
 type MatchOptions =
-  | { mode: 'ai'; level: number; side: '红方' | '黑方' | '随机' }
+  | ({ mode: 'ai'; level: number; side: '红方' | '黑方' | '随机' } & Pick<Settings, 'moveTimeMs' | 'customMoveTime'>)
   | { mode: 'local' };
 
 function useMatchEntry() {
@@ -321,7 +311,8 @@ function useMatchEntry() {
       settings.red = red ? 'human' : 'ai';
       settings.black = red ? 'ai' : 'human';
       settings.level = settings.defaultLevel = options.level;
-      settings.moveTimeMs = budgets[options.level];
+      settings.moveTimeMs = options.moveTimeMs;
+      settings.customMoveTime = options.customMoveTime;
     }
     game.apply(settings, 'red', true);
     enterBoard();
@@ -394,7 +385,7 @@ export function HomeScreen() {
   const colors = useAppearance();
   const {rows,error} = useRecords();
   const {active, currentMode, game} = entry;
-  const level = game.settings.defaultLevel ?? game.settings.level ?? 1;
+  const level = game.settings.defaultLevel ?? game.settings.level ?? defaultAILevel;
   const resumeAI = active && currentMode === 'ai';
   const resumeLocal = active && currentMode === 'local';
   const aiLevel = resumeAI ? (game.settings.level ?? level) : level;
@@ -402,7 +393,7 @@ export function HomeScreen() {
   return <Page title="中国象棋" nav>
     <Pressable accessibilityRole="button" accessibilityLabel="人机对弈"
       accessibilityHint={resumeAI?'继续上一局人机对弈':'立即开始人机对弈'}
-      onPress={()=>entry.choose({mode:'ai',level,side:'红方'},true)}
+      onPress={()=>entry.choose({mode:'ai',level,...newGameMoveTime(game.settings,level),side:'红方'},true)}
       style={({pressed})=>[entryStyles.hero,{backgroundColor:colors.hero,opacity:pressed?0.9:1}]}>
       <View style={entryStyles.heroCopy}>
         <Text style={[entryStyles.heroTitle,{color:colors.heroText}]}>人机对弈</Text>
@@ -443,20 +434,27 @@ export function HomeScreen() {
 export function ConfigureScreen() {
   const entry=useMatchEntry();
   const colors=useAppearance();
-  const [level,setLevel]=useState(entry.game.settings.defaultLevel??entry.game.settings.level??1);
+  const [level,setLevel]=useState(entry.game.settings.defaultLevel??entry.game.settings.level??defaultAILevel);
+  const [timeDraft,setTimeDraft]=useState(()=>editMoveTime(newGameMoveTime(entry.game.settings,level)));
+  const time=selectedMoveTime(timeDraft);
   const [side,setSide]=useState<'红方'|'黑方'|'随机'>('红方');
+  function selectLevel(next: number) {
+    if (next === level) return;
+    setLevel(next);
+    setTimeDraft(editMoveTime({moveTimeMs:levelMoveTimesMs[next]}));
+  }
   return <Page title="自定义人机对弈">
     <Text style={[entryStyles.sectionTitle,{color:colors.text}]}>AI 难度</Text>
     <View style={[entryStyles.configGroup,{backgroundColor:colors.surface}]}>
       <View style={entryStyles.options}>{levels.map((label,i)=>
-        <Chip key={label} label={label} selected={i===level} press={()=>setLevel(i)}/>)}</View>
-      <Text style={[entryStyles.rowDetail,{color:colors.secondaryText}]}>{['适合熟悉棋子走法','适合日常休闲对弈','适合练习战术计算','适合耐心推演变化','使用最长搜索时间'][level]} · 每步最多 {budgets[level]/1000} 秒</Text>
+        <Chip key={label} label={label} selected={i===level} press={()=>selectLevel(i)}/>)}</View>
+      <TimeSetting draft={timeDraft} change={setTimeDraft}/>
     </View>
     <Text style={[entryStyles.sectionTitle,{color:colors.text}]}>执棋方</Text>
     <View style={[entryStyles.configGroup,{backgroundColor:colors.surface}]}><View style={entryStyles.options}>
       {(['红方','黑方','随机'] as const).map(label=><Chip key={label} label={label} selected={label===side} press={()=>setSide(label)}/>)}
     </View></View>
-    <Primary label="开始对弈" onPress={()=>entry.choose({mode:'ai',level,side})}/>
+    <Primary label="开始对弈" disabled={!time} onPress={()=>{if(time) entry.choose({mode:'ai',level,...time,side});}}/>
     <ReplaceMatchDialog show={!!entry.pending} cancel={entry.cancel} confirm={entry.confirm}/>
   </Page>;
 }
@@ -571,7 +569,7 @@ export function PreferencesScreen(){
     })}</View>
     <PonderSetting enabled={game.settings.ponder===true} change={ponder=>change({ponder})}/>
     <CloudBookSettings settings={game.settings} change={change}/>
-    <Text style={styles.sectionTitle}>默认 AI 难度</Text><View style={styles.actions}>{levels.map((label,i)=><Chip key={label} label={label} selected={(game.settings.defaultLevel??game.settings.level??1)===i} press={()=>change({defaultLevel:i})}/>)}</View></Page>;
+    <Text style={styles.sectionTitle}>默认 AI 难度</Text><View style={styles.actions}>{levels.map((label,i)=><Chip key={label} label={label} selected={(game.settings.defaultLevel??game.settings.level??defaultAILevel)===i} press={()=>change({defaultLevel:i})}/>)}</View></Page>;
 }
 export function ResultScreen(){
   return <Redirect href="/game"/>;
@@ -1226,6 +1224,8 @@ export default function App() {
     openResultId===game.id;
   const [showSamples,setShowSamples]=useState(false);
   const [draft, setDraft] = useState<Settings>(game.settings);
+  const [timeDraft,setTimeDraft] = useState(()=>editMoveTime(game.settings));
+  const time = selectedMoveTime(timeDraft);
   const [opening, setOpening] = useState<PieceColor>('red');
   const [side, setSide] = useState<PieceColor>('red');
   function undo() {
@@ -1241,13 +1241,15 @@ export default function App() {
     reviewFromStart();
   }
   function open(mode: 'new' | 'settings') {
-    setDraft(mode === 'new' ? {...game.settings, moveTimeMs:5000} : game.settings);
+    setDraft(game.settings);
+    setTimeDraft(editMoveTime(game.settings));
     setSide(mode === 'new' ? opening : game.turn);
     setDialog(mode);
   }
   function confirm() {
+    if (!time) return;
     if (dialog === 'new') setOpening(side);
-    game.apply(draft, side, dialog === 'new');
+    game.apply({...draft,...time}, side, dialog === 'new');
     setDialog(null);
     setHold(false);
   }
@@ -1350,7 +1352,7 @@ export default function App() {
                 <Text style={draft.cppThreads === n && styles.activeText}>{n === 'auto' ? '自动' : n + ' 线程'}</Text>
               </Pressable>)}
             </View>}
-            {usesCpp && <TimeSetting value={draft.moveTimeMs} change={moveTimeMs=>setDraft({...draft,moveTimeMs})}/>}
+            <TimeSetting draft={timeDraft} change={setTimeDraft}/>
             {dialog === 'settings' && <View>
               <Text style={styles.heading}>AI 性能采样（{game.samples.length}/30）</Text>
               <Text>记录最近的 AI 搜索和备用着法。整步耗时从本次思考开始计至提交落子。</Text>
@@ -1366,7 +1368,8 @@ export default function App() {
             <Pressable accessibilityRole="button" style={styles.cancelButton} onPress={()=>setDialog(null)}>
               <Text style={styles.cancelText}>取消</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" style={styles.confirmButton} onPress={confirm}>
+            <Pressable accessibilityRole="button" disabled={!time} accessibilityState={{disabled:!time}}
+              style={[styles.confirmButton,!time && styles.disabled]} onPress={confirm}>
               <Text style={styles.confirmText}>确定</Text>
             </Pressable>
           </View>

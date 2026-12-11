@@ -25,7 +25,7 @@ Pod::Spec.new do |s|
     'OTHER_LDFLAGS' => '$(inherited) -flto'
   }
   model_version = ENV['XQ_EXPERIMENTAL_NNUE']
-  if %w[1 2].include?(model_version)
+  if %w[1 2 3 4].include?(model_version)
     s.resources = "models/xiangqi-v#{model_version}.nnue"
     config['GCC_PREPROCESSOR_DEFINITIONS'] = "$(inherited) XQ_BUNDLED_NNUE=#{model_version}"
   end

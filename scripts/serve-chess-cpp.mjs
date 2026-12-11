@@ -138,11 +138,12 @@ async function searchEngine(args, id, signal) {
   }
 }
 
-function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], history = [], reversible, quietPlies, ply, book, cloudBook, hintDepth }) {
+function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], history = [], reversible, quietPlies, ply, book, cloudBook, hintDepth, gameplaySearch }) {
   if (!Array.isArray(board) || board.length !== 10 || !board.every(row =>
     Array.isArray(row) && row.length === 9 && row.every(p => Number.isInteger(p) && p >= 0 && p <= 14))) throw Error('棋盘必须是 10×9 的棋子编码数组');
   if (!['red', 'black'].includes(turn)) throw Error('turn 必须是 red 或 black');
   if (book !== undefined && typeof book !== 'boolean') throw Error('book 须为布尔值');
+  if (gameplaySearch !== undefined && typeof gameplaySearch !== 'boolean') throw Error('gameplaySearch 须为布尔值');
   if (cloudBook !== undefined && cloudBook !== 'opening' && cloudBook !== 'endgame') throw Error('cloudBook 须为 opening 或 endgame');
   if (ply !== undefined && (!Number.isSafeInteger(ply) || ply < 0)) throw Error('ply 须为非负整数');
   if (hintDepth !== undefined && (!Number.isInteger(hintDepth) || hintDepth < 1 || hintDepth > 64))
@@ -215,6 +216,7 @@ const server = createServer(async (req, res) => {
       const knownHistory = !!suffix || (!input.history?.length && !input.quietPlies);
       const budget = Number(args[4]);
       let bookElapsed = 0;
+      let graphElapsed = 0;
       // Without a server override, only an explicit request for a phase enables network access.
       const bookRequested = input.book !== false && (input.cloudBook !== undefined || configuredBookTransport !== undefined);
       if (!fixedDepth && bookAvailable && !small && knownHistory && bookRequested) {
@@ -228,7 +230,7 @@ const server = createServer(async (req, res) => {
           return reply(200, {engine:'chess-cpp', ...hit, score:null, depth:0, nodes:0, threads:0});
         }
         bookElapsed = Math.floor(performance.now() - started);
-        args[4] = String(Math.max(1, budget-bookElapsed));
+        if (!input.gameplaySearch) args[4] = String(Math.max(1, budget-bookElapsed));
       }
       // Legacy hash-only history cannot reconstruct check/chase responsibility.
       if(!fixedDepth && small && knownHistory) {
@@ -250,7 +252,8 @@ const server = createServer(async (req, res) => {
           return reply(200,{engine:'chess-cpp',move:move==='none'?null:move,score:outcome*(998999-Math.min(distance,95)),
             depth:0,nodes:0,elapsedMs,threads:1,graph});
         }
-        args[4]=String(Math.max(1,budget-(Date.now()-started)));
+        graphElapsed=Date.now()-started;
+        args[4]=String(Math.max(1,budget-graphElapsed));
         log(`#${id} graph incomplete, searching with ${args[4]} ms remaining`);
       }
       const line = await searchEngine(args, id, controller.signal);
@@ -261,7 +264,7 @@ const server = createServer(async (req, res) => {
           (Number(m[3]) < input.hintDepth && m[7] !== '1')))
         return reply(502, {error:'引擎未完成指定深度'});
       return reply(200, {engine:'chess-cpp', move:m[1]==='none'?null:m[1], score:Number(m[2]), depth:Number(m[3]),
-        nodes:Number(m[4]), elapsedMs:bookElapsed+Number(m[5]), threads:Number(m[6] ?? workers),
+        nodes:Number(m[4]), elapsedMs:(input.gameplaySearch ? graphElapsed : bookElapsed)+Number(m[5]), threads:Number(m[6] ?? workers),
         ...(fixedDepth ? {hintDepth:input.hintDepth, proven:m[7]==='1'} : {})});
     } catch (err) {
       log(`#${id} stop ${err.message}`);

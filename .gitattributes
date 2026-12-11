@@ -1,0 +1,5 @@
+# Preserve the byte-level hashes in the frozen benchmark records.
+/play/benchmarks/**/*.json -text
+/play/benchmarks/**/*.pgn text eol=lf
+/play/benchmarks/**/*.patch text eol=lf
+/scripts/learning/arena.mjs text eol=lf

@@ -1,0 +1,141 @@
+{
+  "engineSha256": "23d4c9ba37bed6c7716de2bb8cfde1df6a0d6062458c3784e0df090cfde97b1f",
+  "rootId": "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44-6242-8525-6947",
+  "method": "Frozen engine and JS rule implementation agree on every complete legal move list. The horse recapture resets the reversible suffix; no board/turn repeats in the line. The four checks exhaust all red defences after that recapture.",
+  "steps": [
+    {
+      "code": "1015",
+      "iccs": "B9-B4",
+      "name": "车2进5",
+      "capturedPiece": 2,
+      "givesCheck": false,
+      "legalReplies": 36,
+      "terminal": null
+    },
+    {
+      "code": "2715",
+      "iccs": "C2-B4",
+      "name": "马七进八",
+      "capturedPiece": 8,
+      "givesCheck": false,
+      "legalReplies": 34,
+      "terminal": null
+    },
+    {
+      "code": "3339",
+      "iccs": "D6-D0",
+      "name": "车4进6",
+      "capturedPiece": 4,
+      "givesCheck": true,
+      "legalReplies": 1,
+      "terminal": null,
+      "allDefences": [
+        "4948"
+      ]
+    },
+    {
+      "code": "4948",
+      "iccs": "E0-E1",
+      "name": "帅五进一",
+      "capturedPiece": 0,
+      "givesCheck": false,
+      "legalReplies": 36,
+      "terminal": null
+    },
+    {
+      "code": "3938",
+      "iccs": "D0-D1",
+      "name": "车4退1",
+      "capturedPiece": 0,
+      "givesCheck": true,
+      "legalReplies": 1,
+      "terminal": null,
+      "allDefences": [
+        "4849"
+      ]
+    },
+    {
+      "code": "4849",
+      "iccs": "E1-E0",
+      "name": "帅五退一",
+      "capturedPiece": 0,
+      "givesCheck": false,
+      "legalReplies": 41,
+      "terminal": null
+    },
+    {
+      "code": "1719",
+      "iccs": "B2-B0",
+      "name": "炮2进2",
+      "capturedPiece": 0,
+      "givesCheck": true,
+      "legalReplies": 1,
+      "terminal": null,
+      "allDefences": [
+        "2907"
+      ]
+    },
+    {
+      "code": "2907",
+      "iccs": "C0-A2",
+      "name": "相七进九",
+      "capturedPiece": 0,
+      "givesCheck": false,
+      "legalReplies": 43,
+      "terminal": null
+    },
+    {
+      "code": "2529",
+      "iccs": "C4-C0",
+      "name": "炮3进4",
+      "capturedPiece": 0,
+      "givesCheck": true,
+      "legalReplies": 0,
+      "terminal": {
+        "result": "0-1",
+        "reason": "将死"
+      },
+      "allDefences": []
+    }
+  ],
+  "depthEightAlternative": {
+    "line": [
+      "1015",
+      "2715",
+      "3339",
+      "4948",
+      "3938",
+      "4849",
+      "3839",
+      "4948",
+      "3959"
+    ],
+    "legalRedReplies": 34,
+    "redInCheck": false,
+    "staticRed": 337,
+    "rerootedRedScores": [
+      {
+        "bestMove": "5159",
+        "score": 678,
+        "completedDepth": 9,
+        "pv": [
+          "5159",
+          "6042",
+          "4725",
+          "6465"
+        ]
+      },
+      {
+        "bestMove": "5159",
+        "score": 822,
+        "completedDepth": 13,
+        "pv": [
+          "5159",
+          "6042",
+          "4725",
+          "6465"
+        ]
+      }
+    ]
+  }
+}

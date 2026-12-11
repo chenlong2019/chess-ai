@@ -159,7 +159,9 @@ function* iterations(input, publish) {
 }
 
 /** Search every allowed root move in each iteration, cooperatively on a single JS thread. */
-export async function searchDeepHint(input, signal, onUpdate) {
+export async function searchDeepHint(input, signal, onUpdate, timeLimit = Infinity) {
+    const deadline = performance.now() + timeLimit
+    let completed = null
     function checkAbort() {
         if (signal?.aborted) {
             const error = Error('Hint search cancelled')
@@ -171,10 +173,12 @@ export async function searchDeepHint(input, signal, onUpdate) {
     // A caller may request a hint from an ordinary search's onIteration callback.
     // Let that synchronous search finish using the engine's scratch state first.
     await new Promise(resolve => setTimeout(resolve, 0))
-    const search = iterations(input, result => { checkAbort(); onUpdate?.(result) })
+    const search = iterations(input, result => { checkAbort(); completed = result; onUpdate?.(result) })
     for (;;) {
         checkAbort()
-        const until = performance.now() + SLICE_MS
+        const now = performance.now()
+        if (now >= deadline) return completed
+        const until = Math.min(deadline, now + SLICE_MS)
         let count = 0
         do {
             const step = search.next()

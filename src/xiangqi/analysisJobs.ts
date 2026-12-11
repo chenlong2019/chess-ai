@@ -4,7 +4,7 @@ export interface SearchEvaluation { score: number; depth: number }
 export type OnIteration = (evaluation: SearchEvaluation) => void;
 
 export interface SearchTiming {
-  path: 'worker' | 'sync' | 'cpp' | 'cloud';
+  path: 'worker' | 'sync' | 'js' | 'cpp' | 'cloud';
   budget: number;
   searchMs?: number;
   nodes?: number;
@@ -23,18 +23,20 @@ export interface Input {
   reversible?: { origin: string; first: 'red'|'black'; moves: string[] };
   board: number[][]; red: boolean; ply?: number; history?: bigint[]; banned?: number[];
   book?: boolean; cloudBook?: 'opening' | 'endgame';
+  /** In a human match, timeMs measures engine search independently of request latency. */
+  gameplaySearch?: boolean;
   moveDeadline?: number; deepSearch?: boolean; timeMs?: number; parallel?: boolean; rootHalf?: number; cppThreads?: 'auto' | 1 | 2 | 4;
 }
 
-export function compute<K extends keyof Jobs>(kind: K, { board, red, history, banned, book, moveDeadline, deepSearch, timeMs, rootHalf }: Input, background = false, onIteration?: OnIteration): Jobs[K] {
+export function compute<K extends keyof Jobs>(kind: K, { board, red, history, banned, book, moveDeadline, deepSearch, timeMs, rootHalf, gameplaySearch }: Input, background = false, onIteration?: OnIteration): Jobs[K] {
   if (kind === 'hints') {
     const candidateBudget = Math.max(50, Math.min(2000, timeMs ?? 800));
     return rankMoves(board, red, candidateBudget, banned) as Jobs[K];
   }
-  const timeLeft = moveDeadline === undefined ? 200 : moveDeadline - Date.now();
+  const timeLeft = moveDeadline === undefined ? (gameplaySearch ? timeMs ?? 5000 : 200) : moveDeadline - Date.now();
 
   // Long searches belong on the worker. Synchronous fallback shares the input thread.
-  const timeLimit = Math.max(0, Math.min(timeLeft, background ? (timeMs ?? 5000) : 200));
+  const timeLimit = Math.max(0, Math.min(timeLeft, timeMs ?? 5000, background ? Infinity : 200));
   const start = performance.now();
   let sixthMs: number | undefined;
   const best = timeLimit < 50 ? null : chineseChessAI(board, red, { maxDepth: 32, timeLimit, nullMove: true,

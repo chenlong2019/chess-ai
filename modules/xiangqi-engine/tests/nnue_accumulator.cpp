@@ -41,6 +41,25 @@ void compareKingChanges(const NnueModel& net) {
         compare(deferred, net, pos);
     }
 }
+
+void compareSparseCapture(const NnueModel& net) {
+    Position pos = Position::parse(
+        "000c00000/080000000/000000000/000000000/000000000/000000000/000000000/000000060/000000000/10005d000", 0);
+    NnueAccumulator incremental(net, pos);
+    const int parentScore = incremental.evaluate(pos);
+    const Move move{85,86}; // Red king captures the black cannon, leaving three attackers.
+    const auto legal = pos.legal();
+    if (pos.attackingPieces != 4 || std::find(legal.begin(), legal.end(), move) == legal.end())
+        throw std::runtime_error("invalid sparse-capture fixture");
+    const int captured = pos.make(move);
+    incremental.afterMake(pos, move, captured);
+    if (pos.attackingPieces != 3) throw std::runtime_error("capture missed sparse transition");
+    compare(incremental, net, pos);
+    pos.undo(move, captured);
+    incremental.afterUndo();
+    if (pos.attackingPieces != 4 || incremental.evaluate(pos) != parentScore)
+        throw std::runtime_error("undo missed sparse transition");
+}
 }
 
 int main(int argc, char** argv) {
@@ -48,6 +67,7 @@ int main(int argc, char** argv) {
         if (argc != 2) throw std::invalid_argument("expected model file");
         const auto net = NnueModel::load(argv[1]);
         compareKingChanges(*net);
+        compareSparseCapture(*net);
         std::mt19937 rng(42);
         int plies = 0, captures = 0;
         std::array<int, 2> kingMoves{};

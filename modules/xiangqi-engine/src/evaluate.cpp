@@ -4,70 +4,128 @@ namespace xiangqi {
 namespace {
 // Standalone evaluations also provide a full-board reference for the search cache.
 struct FullAttackMap {
-    int attacks[2][90]{}, cheapest[2][90]{}, moves[90]{}, counts[2][8]{};
+    // Low seven bits identify the attacking kinds. The high bit means that
+    // at least two pieces attack the square, even if they are of the same kind.
+    std::uint8_t attacks[2][90]{}, moves[90]{}, cannonTargets[90][4]{};
     bool screens[2][90]{};
-    int cannonTargets[90][4]{};
-    int phase=0, placement=0;
+    int counts[2][8]{}, phase=0, placement=0;
 
     explicit FullAttackMap(const Position& pos) {
         const auto& g=geometry();
         const auto& cells=pos.cells;
         const auto& king=pos.king;
-        for(int s=0;s<90;++s) {
+        (pos.own[0]|pos.own[1]).forEach([&](int s) {
             int p=cells[s];
-            if(!p) continue;
             int k=kind(p),c=side(p);
-            placement+=(c?-1:1)*detail::placementBonus(p,s);
+            placement+=detail::signedPlacement(p,s);
             ++counts[c][k];
             phase+=k==1?2:(k==2||k==6);
+            const auto kindBit=1u<<(k-1);
             auto mark=[&](int to) {
-                ++attacks[c][to];
-                auto& v=cheapest[c][to];
-                if(!v || value[k]<v) v=value[k];
+                auto& mask=attacks[c][to];
+                mask |= kindBit | (unsigned(mask!=0)<<7);
             };
-            if(k==1 || k==6) for(int d=0;d<4;++d) {
-                bool screen=false;
-                for(int to:g.rays[s][d]) {
-                    int target=cells[to];
-                    if(k==6 && screen && !target) { screens[c][to]=true; continue; }
-                    if(k==1 || screen) mark(to);
-                    if(!target) { ++moves[s]; continue; }
-                    if(k==6 && !screen) { screen=true; continue; }
-                    moves[s]+=side(target)!=c;
-                    if(k==6) cannonTargets[s][d]=to+1;
-                    break;
+            if(k==1) {
+                int mobile=0;
+                for(const auto& ray:g.rays[s]) for(int to:ray) {
+                    mark(to);
+                    const int target=cells[to];
+                    if(target) {
+                        mobile+=side(target)!=c;
+                        break;
+                    }
+                    ++mobile;
                 }
+                moves[s]=mobile;
+                return;
+            }
+            if(k==6) {
+                for(int d=0;d<4;++d) {
+                    bool screen=false;
+                    for(int to:g.rays[s][d]) {
+                        if(!screen) { screen=cells[to]!=0; continue; }
+                        if(!cells[to]) { screens[c][to]=true; continue; }
+                        mark(to);
+                        cannonTargets[s][d]=to+1;
+                        break;
+                    }
+                }
+                return;
             }
             if(k==5 && s%9==king[1-c]%9 && detail::blockers(pos,s,king[1-c])==0) mark(king[1-c]);
             for(auto st:g.steps[p][s]) {
                 if(st.block>=0 && cells[st.block]) continue;
                 mark(st.to);
-                moves[s]+=!cells[st.to] || side(cells[st.to])!=c;
+                if(k==2) moves[s]+=!cells[st.to] || side(cells[st.to])!=c;
             }
-        }
+        });
     }
     bool attacked(int c,int s) const { return attacks[c][s]!=0; }
-    bool cheaper(int c,int s,int k) const { return cheapest[c][s]<value[k]; }
-    int pressure(const Position&,int c,int s) const { return std::min(2,attacks[c][s]); }
+    bool cheaper(int c,int s,int k) const {
+        static constexpr auto cheaperKinds=[] {
+            std::array<unsigned,8> masks{};
+            for(int victim=1;victim<=7;++victim) for(int attacker=1;attacker<=7;++attacker)
+                if(value[attacker]<value[victim]) masks[victim] |= 1u<<(attacker-1);
+            return masks;
+        }();
+        return (attacks[c][s]&cheaperKinds[k])!=0;
+    }
+    bool linked(const Position& pos,int from,int to) const {
+        const int piece=pos.cells[from];
+        if(kind(piece)==1) return detail::blockers(pos,from,to)==0;
+        for(auto step:geometry().steps[piece][from])
+            if(step.to==to && !pos.cells[step.block]) return true;
+        return false;
+    }
+    int enemyPalaceControl(int c) const {
+        int covered=0;
+        for(int row=c?7:0;row<(c?10:3);++row) for(int x=3;x<=5;++x)
+            covered+=attacked(c,row*9+x);
+        return covered;
+    }
+    int pressure(const Position&,int c,int s) const { return (attacks[c][s]!=0)+(attacks[c][s]>>7); }
     bool screened(int c,int s) const { return screens[c][s]; }
+    int kingExitBonus(const Position& pos,int c,int s,int eg) const {
+        int unsafe=0,free=0;
+        for(auto step:geometry().steps[5+7*c][s]) {
+            if(attacked(1-c,step.to) || screened(1-c,step.to)) ++unsafe;
+            else if(!pos.cells[step.to]) ++free;
+        }
+        return -5*unsafe+(eg*free+4)/8;
+    }
     int mobility(const Position&,int,int s) const { return moves[s]; }
-    template<class F> void forCannonTarget(int s,F visit) const {
-        for(int to:cannonTargets[s]) if(to) visit(to-1);
+    int endgameHorse(const Position& pos,int c,int s,int eg) const {
+        const int king=pos.king[1-c];
+        int bonus=0;
+        for(auto step:geometry().steps[2][s]) {
+            if(pos.cells[step.block]) continue;
+            const int x=step.to%9,y=step.to/9;
+            if(std::abs(x-king%9)+std::abs(y-king/9)<=1 && x>=3 && x<=5 && (c?y>=7:y<=2))
+                bonus+=eg;
+            if(!pos.cells[step.to] && !attacked(1-c,step.to)) bonus+=2;
+        }
+        return bonus;
+    }
+    template<class F> void forCannonThreat(const Position& pos,int enemy,int s,F visit) const {
+        for(int target:cannonTargets[s]) if(target) {
+            const int p=pos.cells[target-1], k=kind(p);
+            if(side(p)==enemy && (k==1 || k==2 || k==6)) visit(target-1,k==1);
+        }
     }
     int exposure(const Position& pos) const {
         int total=0;
-        for(int s=0;s<90;++s) {
+        (pos.own[0]|pos.own[1]).forEach([&](int s) {
             const int p=pos.cells[s], k=kind(p), c=side(p);
-            if(p && k!=5 && attacked(1-c,s))
+            if(k!=5 && attacked(1-c,s))
                 total+=(c?1:-1)*detail::exposurePenalty(k,attacked(c,s),cheaper(1-c,s,k));
-        }
+        });
         return total;
     }
     template<class F> void forActivePiece(const Position& pos,int eg,F visit) const {
-        for(int s=0;s<90;++s) {
-            const int p=pos.cells[s], k=kind(p);
-            if(p && k!=3 && k!=4 && (k!=7 || eg)) visit(s,p);
-        }
+        auto active=pos.pieces[1]|pos.pieces[8]|pos.pieces[2]|pos.pieces[9]|
+                    pos.pieces[5]|pos.pieces[12]|pos.pieces[6]|pos.pieces[13];
+        if(eg) active|=pos.pieces[7]|pos.pieces[14];
+        active.forEach([&](int s) { visit(s,pos.cells[s]); });
     }
 };
 }

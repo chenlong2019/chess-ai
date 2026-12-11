@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "search": {
+    "timeMs": 1000,
+    "depth": 32,
+    "threads": 1
+  },
+  "players": {
+    "a": {
+      "name": "candidate",
+      "weights": null,
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\candidate.exe"
+    },
+    "b": {
+      "name": "baseline",
+      "weights": null,
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\control.exe"
+    }
+  },
+  "games": [
+    {
+      "file": "pair-00001-red-a.json",
+      "pairId": "08df13b77c5514d8823e7b99f98ecf934f481835c7cdc9b993c4b14d10f24e54-p110",
+      "group": "08df13b77c5514d8823e7b99f98ecf934f481835c7cdc9b993c4b14d10f24e54",
+      "openingId": "08df13b77c5514d8823e7b99f98ecf934f481835c7cdc9b993c4b14d10f24e54-p110",
+      "red": "a",
+      "result": "1-0",
+      "reason": "checkmate"
+    },
+    {
+      "file": "pair-00001-red-b.json",
+      "pairId": "08df13b77c5514d8823e7b99f98ecf934f481835c7cdc9b993c4b14d10f24e54-p110",
+      "group": "08df13b77c5514d8823e7b99f98ecf934f481835c7cdc9b993c4b14d10f24e54",
+      "openingId": "08df13b77c5514d8823e7b99f98ecf934f481835c7cdc9b993c4b14d10f24e54-p110",
+      "red": "b",
+      "result": "1/2-1/2",
+      "reason": "60 non-capture plies"
+    }
+  ],
+  "totalGames": 2,
+  "complete": true
+}

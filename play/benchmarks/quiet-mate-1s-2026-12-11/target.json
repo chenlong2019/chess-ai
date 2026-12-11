@@ -1,0 +1,310 @@
+{
+  "engineSha256": {
+    "baseline": "23d4c9ba37bed6c7716de2bb8cfde1df6a0d6062458c3784e0df090cfde97b1f",
+    "control": "3091aebd27864de4a626ca1065fc346386897a1e73b0564cfd37e4b54616521c",
+    "candidate": "6344452966aab535761c09456a0cef62264cab5e3d82948d687cba5a7df5261b"
+  },
+  "environment": {
+    "cpu": 12,
+    "threads": 1,
+    "freshProcess": true,
+    "gameplayPreset": true,
+    "fixedDepthRootGraphAndExchangeProbe": false,
+    "timedRootGraphAndExchangeProbe": true,
+    "timeMs": 1000,
+    "repeatCount": 3
+  },
+  "root": {
+    "id": "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44-6242-8525-6947",
+    "board": "080c0ba00/0000b1000/009010000/e068e000e/000000e00/72d000700/000070000/0d2030000/000000000/003454000",
+    "turn": "black",
+    "move": "6947",
+    "quietPlies": 1,
+    "reversible": {
+      "origin": "080c0ba00/0000b1000/009010000/e068e000e/000000e00/72d000700/000070000/0d2000000/000000000/003454300",
+      "first": "red",
+      "moves": [
+        "6947"
+      ]
+    }
+  },
+  "preMate": {
+    "id": "01e6a27a129f2117d0293286a0481c39fe65280895b0b00f0be07e73af66ba7b-p44-6242-8525-6947-1015-2715-3339-4948-3938-4849-1719-2907",
+    "board": "000c0ba00/0000b1000/009010000/e060e000e/000000e00/72d000700/000070000/300030000/000800000/0d0054000",
+    "turn": "black",
+    "move": "2907",
+    "quietPlies": 5,
+    "reversible": {
+      "origin": "000c0ba00/0000b1000/009010000/e060e000e/000000e00/72d000700/000070000/0d0030000/000000000/003854000",
+      "first": "red",
+      "moves": [
+        "4948",
+        "3938",
+        "4849",
+        "1719",
+        "2907"
+      ]
+    }
+  },
+  "checks": [
+    {
+      "code": "1015",
+      "iccs": "B9-B4",
+      "name": "车2进5",
+      "capturedPiece": 2,
+      "givesCheck": false,
+      "legalReplies": 36,
+      "terminal": null
+    },
+    {
+      "code": "2715",
+      "iccs": "C2-B4",
+      "name": "马七进八",
+      "capturedPiece": 8,
+      "givesCheck": false,
+      "legalReplies": 34,
+      "terminal": null
+    },
+    {
+      "code": "3339",
+      "iccs": "D6-D0",
+      "name": "车4进6",
+      "capturedPiece": 4,
+      "givesCheck": true,
+      "legalReplies": 1,
+      "terminal": null,
+      "allDefences": [
+        "4948"
+      ]
+    },
+    {
+      "code": "4948",
+      "iccs": "E0-E1",
+      "name": "帅五进一",
+      "capturedPiece": 0,
+      "givesCheck": false,
+      "legalReplies": 36,
+      "terminal": null
+    },
+    {
+      "code": "3938",
+      "iccs": "D0-D1",
+      "name": "车4退1",
+      "capturedPiece": 0,
+      "givesCheck": true,
+      "legalReplies": 1,
+      "terminal": null,
+      "allDefences": [
+        "4849"
+      ]
+    },
+    {
+      "code": "4849",
+      "iccs": "E1-E0",
+      "name": "帅五退一",
+      "capturedPiece": 0,
+      "givesCheck": false,
+      "legalReplies": 41,
+      "terminal": null
+    },
+    {
+      "code": "1719",
+      "iccs": "B2-B0",
+      "name": "炮2进2",
+      "capturedPiece": 0,
+      "givesCheck": true,
+      "legalReplies": 1,
+      "terminal": null,
+      "allDefences": [
+        "2907"
+      ]
+    },
+    {
+      "code": "2907",
+      "iccs": "C0-A2",
+      "name": "相七进九",
+      "capturedPiece": 0,
+      "givesCheck": false,
+      "legalReplies": 43,
+      "terminal": null
+    },
+    {
+      "code": "2529",
+      "iccs": "C4-C0",
+      "name": "炮3进4",
+      "capturedPiece": 0,
+      "givesCheck": true,
+      "legalReplies": 0,
+      "terminal": {
+        "result": "0-1",
+        "reason": "将死"
+      },
+      "allDefences": []
+    }
+  ],
+  "previousIsolatedRazorCut": {
+    "order": 3,
+    "boardHash": 14861560207105272064,
+    "ply": 8,
+    "depth": 1,
+    "alpha": -81,
+    "beta": -80,
+    "static": -513,
+    "qScore": -377,
+    "qNodes": 3,
+    "path": [
+      "1015",
+      "2715",
+      "3339",
+      "4948",
+      "3938",
+      "4849",
+      "1719",
+      "2907"
+    ]
+  },
+  "fixedDepthBlackRoot": {
+    "baseline": {
+      "8": {
+        "bestMove": "2526",
+        "score": -81,
+        "nodes": 150609,
+        "completedDepth": 8,
+        "elapsedMs": 75,
+        "proven": false
+      },
+      "9": {
+        "bestMove": "1015",
+        "score": 93,
+        "nodes": 643535,
+        "completedDepth": 9,
+        "elapsedMs": 309,
+        "proven": false
+      }
+    },
+    "control": {
+      "8": {
+        "bestMove": "2526",
+        "score": -81,
+        "nodes": 150609,
+        "completedDepth": 8,
+        "elapsedMs": 74,
+        "proven": false
+      },
+      "9": {
+        "bestMove": "1015",
+        "score": 93,
+        "nodes": 643535,
+        "completedDepth": 9,
+        "elapsedMs": 314,
+        "proven": false
+      }
+    },
+    "candidate": {
+      "8": {
+        "bestMove": "1015",
+        "score": 83,
+        "nodes": 352965,
+        "completedDepth": 8,
+        "elapsedMs": 171,
+        "proven": false
+      },
+      "9": {
+        "bestMove": "1015",
+        "score": 93,
+        "nodes": 425446,
+        "completedDepth": 9,
+        "elapsedMs": 205,
+        "proven": false
+      }
+    }
+  },
+  "immediateMateInOne": {
+    "baseline": {
+      "bestMove": "2529",
+      "score": 998998,
+      "nodes": 252,
+      "completedDepth": 1,
+      "elapsedMs": 3,
+      "proven": true
+    },
+    "control": {
+      "bestMove": "2529",
+      "score": 998998,
+      "nodes": 252,
+      "completedDepth": 1,
+      "elapsedMs": 3,
+      "proven": true
+    },
+    "candidate": {
+      "bestMove": "2529",
+      "score": 998998,
+      "nodes": 252,
+      "completedDepth": 1,
+      "elapsedMs": 3,
+      "proven": true
+    }
+  },
+  "timedBlackRoot": [
+    {
+      "round": 1,
+      "arm": "control",
+      "bestMove": "1015",
+      "score": 146,
+      "nodes": 2140446,
+      "completedDepth": 12,
+      "elapsedMs": 1002,
+      "proven": null
+    },
+    {
+      "round": 1,
+      "arm": "candidate",
+      "bestMove": "1015",
+      "score": 204,
+      "nodes": 1629401,
+      "completedDepth": 11,
+      "elapsedMs": 1003,
+      "proven": null
+    },
+    {
+      "round": 2,
+      "arm": "candidate",
+      "bestMove": "1015",
+      "score": 146,
+      "nodes": 2020365,
+      "completedDepth": 12,
+      "elapsedMs": 1003,
+      "proven": null
+    },
+    {
+      "round": 2,
+      "arm": "control",
+      "bestMove": "1015",
+      "score": 146,
+      "nodes": 2024734,
+      "completedDepth": 12,
+      "elapsedMs": 1003,
+      "proven": null
+    },
+    {
+      "round": 3,
+      "arm": "control",
+      "bestMove": "1015",
+      "score": 146,
+      "nodes": 2010784,
+      "completedDepth": 12,
+      "elapsedMs": 1003,
+      "proven": null
+    },
+    {
+      "round": 3,
+      "arm": "candidate",
+      "bestMove": "1015",
+      "score": 146,
+      "nodes": 2072334,
+      "completedDepth": 12,
+      "elapsedMs": 1003,
+      "proven": null
+    }
+  ]
+}

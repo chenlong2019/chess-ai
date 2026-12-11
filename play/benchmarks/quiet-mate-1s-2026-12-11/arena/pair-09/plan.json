@@ -1,0 +1,96 @@
+{
+  "version": 3,
+  "search": {
+    "timeMs": 1000,
+    "depth": 32,
+    "threads": 1
+  },
+  "players": {
+    "a": {
+      "name": "baseline",
+      "weights": null,
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\control.exe"
+    },
+    "b": {
+      "name": "candidate",
+      "weights": null,
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\candidate.exe"
+    }
+  },
+  "maxPlies": 320,
+  "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\quiet-mate-ab-20261211\\control.exe",
+  "output": "D:\\games\\chess-games\\play\\benchmarks\\quiet-mate-1s-2026-12-11\\arena\\pair-09\\games",
+  "pairs": [
+    {
+      "id": "44c7531486cb38402a6cd1035851edc3b17d8e4d9fe84cb76db59d1cb670f9a8-p57",
+      "opening": {
+        "id": "44c7531486cb38402a6cd1035851edc3b17d8e4d9fe84cb76db59d1cb670f9a8-p57",
+        "group": "44c7531486cb38402a6cd1035851edc3b17d8e4d9fe84cb76db59d1cb670f9a8",
+        "board": "89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321",
+        "phase": "endgame",
+        "turn": "red",
+        "moves": [
+          "7747",
+          "7062",
+          "7967",
+          "8070",
+          "8979",
+          "2324",
+          "1907",
+          "1022",
+          "6665",
+          "0304",
+          "1727",
+          "2214",
+          "0908",
+          "2042",
+          "7973",
+          "0003",
+          "0838",
+          "7282",
+          "7363",
+          "8281",
+          "6564",
+          "3041",
+          "6353",
+          "7076",
+          "6755",
+          "7666",
+          "6463",
+          "1213",
+          "3833",
+          "6270",
+          "5343",
+          "1343",
+          "3303",
+          "4347",
+          "2947",
+          "6646",
+          "0313",
+          "1406",
+          "2728",
+          "4130",
+          "5574",
+          "5041",
+          "1315",
+          "2425",
+          "1516",
+          "0405",
+          "2825",
+          "0515",
+          "1615",
+          "0625",
+          "1525",
+          "4264",
+          "8685",
+          "4676",
+          "7462",
+          "7062",
+          "6362"
+        ]
+      }
+    }
+  ],
+  "resume": true,
+  "concurrency": 1
+}
