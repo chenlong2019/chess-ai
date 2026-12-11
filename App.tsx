@@ -864,8 +864,8 @@ type LiveStudy = {record:SavedRecord;ply:number};
 
 const boardHeightPerWidth=createBoardMetrics(1).height;
 
-function ReviewLayout({header,footer,details,renderTrend,children}:{
-  header:ReactNode; footer:ReactNode; details:ReactNode; renderTrend?:(height:number)=>ReactNode;
+function ReviewLayout({header,footer,details,renderTrend,showPredictions,children}:{
+  header:ReactNode; footer:ReactNode; details:ReactNode; renderTrend?:(height:number)=>ReactNode; showPredictions:boolean;
   children:(width:number)=>ReactNode;
 }) {
   const styles=useStyles();
@@ -876,7 +876,8 @@ function ReviewLayout({header,footer,details,renderTrend,children}:{
   // engine results share the space below it without changing its geometry.
   const minPlotHeight=104;
   const toolbarHeight=Math.max(44,Math.ceil(24*fontScale))+8;
-  const minSummary=renderTrend ? minPlotHeight+toolbarHeight : Math.max(60,Math.ceil(24*fontScale)+8);
+  const minSummary=renderTrend ? minPlotHeight+toolbarHeight : showPredictions
+    ? toolbarHeight+Math.ceil(22*fontScale)+52 : Math.max(60,Math.ceil(24*fontScale)+8);
   const boardHeightLimit=Math.max(0,frame.height-(wide ? 0 : minSummary));
   const boardWidth=Math.floor(Math.min(frame.width,boardHeightLimit/boardHeightPerWidth));
   const spareHeight=frame.height-boardWidth*boardHeightPerWidth;
@@ -1077,6 +1078,8 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     if(!ok) throw Error('请重新载入棋谱后保存注解');
   }
   const best=analysis.result?.move;
+  const reply=analysis.result?.reply;
+  const showPrediction=page==='analysis' && showAnalysisArrow && !selected;
   function reanalyze() {
     stop();
     analysis.reanalyze();
@@ -1100,7 +1103,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
       onSelect={select} error={analysis.error} onRetry={analysis.retry}
       refreshing={analysis.refreshing} onReanalyze={reanalyze}/> : undefined;
   const details=<>
-    {review && page==='analysis' && <SelfAnalysisPanel result={analysis.result} busy={analysis.busy}
+    {review && page==='analysis' && <SelfAnalysisPanel result={analysis.result} turn={position?.turn??review.turn} busy={analysis.busy}
       error={analysis.error} onRetry={analysis.retry} refreshing={analysis.refreshing} onReanalyze={reanalyze}
       onPlayMove={best && !saving && !conflict ? ()=>studyPress(best.to,best.from) : undefined}/>}
     {page==='record' && !!note && <Pressable accessibilityRole="button" accessibilityLabel={'当前着法注解：'+note}
@@ -1138,11 +1141,12 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     </>}</ReviewMenu>
   </View>;
   return <>
-    <ReviewLayout header={header} details={details} renderTrend={renderTrend} footer={footer}>{boardWidth=>review && position &&
+    <ReviewLayout header={header} details={details} renderTrend={renderTrend} showPredictions={page==='analysis'} footer={footer}>{boardWidth=>review && position &&
       <View style={styles.boardShadow}><Board maxWidth={boardWidth} darkAppearance={palette.darkBoard} flipped={game.settings.flipped}
         variationArrows={page==='record' && !selected ? boardArrows : undefined}
         onSelectVariation={page==='record' && upcomingFork?index=>selectLine(index,upcomingFork.ply):undefined}
-        prediction={page==='analysis' && showAnalysisArrow && !selected ? best : undefined}
+        prediction={showPrediction ? best : undefined}
+        predictedReply={showPrediction && reply && 'move' in reply ? reply.move : undefined}
         onPressPoint={page==='trend' ? undefined : studyPress} showTargets={game.settings.showTargets!==false}
         state={{pieces:position.pieces,turn:position.turn,selected,legalTargets:studyInput?.legalTargets??[],lastMove:lastStep?.move}}/>
         {notice && <CheckNotice label={notice} key={lineIndex+':'+cursor+':'+notice}/>}

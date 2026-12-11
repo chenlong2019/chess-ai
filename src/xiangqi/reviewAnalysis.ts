@@ -10,6 +10,8 @@ import type { GridPoint } from './types';
 import { advancePosition, findMove, type restoreGameRecord } from './useGame';
 
 type Review = ReturnType<typeof restoreGameRecord>['restored'];
+type ReviewPosition = Pick<Review,'pieces'|'turn'|'history'> & {board:number[][]};
+type Prediction = { from: GridPoint; to: GridPoint; name: string };
 const budgets = {normal:1000, deep:5000, precise:60000};
 export type ReviewAnalysisMode = keyof typeof budgets;
 export interface ReviewAnalysisResult {
@@ -18,7 +20,8 @@ export interface ReviewAnalysisResult {
   terminal?: string;
   forced?: boolean;
   depth: number;
-  move?: { from: GridPoint; to: GridPoint; name: string };
+  move?: Prediction;
+  reply?: {move:Prediction} | {terminal:string} | {error:string};
   elapsedMs?: number;
   nodes?: number;
   proven?: boolean;
@@ -54,23 +57,31 @@ function namedMove(board: number[][], {from,to}: {from:GridPoint; to:GridPoint})
 const cancelled = () => Object.assign(Error('分析已取消'), {name:'AbortError'});
 const timedOut = () => Error('分析超时，引擎未及时返回结果');
 
-export async function analyzeReviewPosition(review: Review, ply: number, mode: ReviewAnalysisMode,
+function positionAt(review: Review, ply: number): ReviewPosition {
+  if (!Number.isInteger(ply) || ply < 0 || ply > review.history.length) throw Error('分析手数无效');
+  const history = review.history.slice(0, ply);
+  const {pieces,turn} = review.history[ply] ?? review;
+  return {pieces,turn,history,board:review.history[ply]?.before ?? history.at(-1)?.after ?? encode(pieces)};
+}
+
+function afterPrediction(position: ReviewPosition, move: Prediction): ReviewPosition {
+  const {pieces,snapshot} = advancePosition(position, move.from, move.to, false);
+  return {pieces,turn:position.turn==='red' ? 'black' : 'red',board:snapshot.after,history:[...position.history,snapshot]};
+}
+
+async function analyzePosition(position: ReviewPosition, deadline: number, budget: number,
   signal: AbortSignal): Promise<ReviewAnalysisResult> {
   if (signal.aborted) throw cancelled();
-  if (!Number.isInteger(ply) || ply < 0 || ply > review.history.length) throw Error('分析手数无效');
-  const budget = budgets[mode];
-  const deadline = performance.now() + budget;
-  const history = review.history.slice(0, ply);
-  const position = review.history[ply] ?? review;
-  const board = review.history[ply]?.before ?? history.at(-1)?.after ?? encode(position.pieces);
+  const {history,board}=position;
+  const ply=history.length;
   const {first,bans,outcome} = inspect(position, board, history);
   if (outcome) return {ply, ...outcome, depth:0, proven:true};
   if (!first) throw Error('当前局面没有可用着法');
   const red = position.turn === 'red';
   if (first.only) {
     const move = namedMove(board, first);
-    const {pieces,snapshot} = advancePosition(position, move.from, move.to, false);
-    const child = inspect({pieces, turn:red ? 'black' : 'red'}, snapshot.after, [...history,snapshot]);
+    const next = afterPrediction(position, move);
+    const child = inspect(next, next.board, next.history);
     const score = child.outcome?.redScore;
     return {ply, move, forced:true, depth:0, proven:!!child.outcome,
       redScore:score === undefined ? null : score - Math.sign(score)};
@@ -104,5 +115,33 @@ export async function analyzeReviewPosition(review: Review, ply: number, mode: R
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', cancel);
+  }
+}
+
+export async function analyzeReviewPosition(review: Review, ply: number, mode: ReviewAnalysisMode, signal: AbortSignal) {
+  const budget=budgets[mode];
+  return analyzePosition(positionAt(review,ply), performance.now()+budget, budget, signal);
+}
+
+// The chosen move and its conditional reply share one analysis budget. Unused
+// time after a forced or early first move can all be used for the reply.
+export async function analyzeReviewLine(review: Review, ply: number, mode: ReviewAnalysisMode,
+  signal: AbortSignal, onFirst: (point: ReviewAnalysisResult) => void): Promise<ReviewAnalysisResult> {
+  const start=performance.now(), budget=budgets[mode], deadline=start+budget;
+  const position=positionAt(review,ply);
+  const firstBudget=Math.floor(budget*2/3);
+  const first=await analyzePosition(position,start+firstBudget,firstBudget,signal);
+  if (signal.aborted) throw cancelled();
+  if (!first.move) return first;
+  onFirst(first);
+  const child=afterPrediction(position,first.move);
+  try {
+    const answer=await analyzePosition(child,deadline,Math.max(0,deadline-performance.now()),signal);
+    if (signal.aborted) throw cancelled();
+    if (answer.move) return {...first,reply:{move:answer.move}};
+    return {...first,reply:{terminal:answer.terminal!}};
+  } catch (error) {
+    if (signal.aborted) throw cancelled();
+    return {...first,reply:{error:error instanceof Error ? error.message : '应对搜索中断'}};
   }
 }

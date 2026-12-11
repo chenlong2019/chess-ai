@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Board } from './render/BoardSurface';
+import { BoardPhotoImport } from './BoardPhotoImport';
+import { createBoardMetrics } from './layout';
 import { getPieceImage } from './render/PieceLayer';
 import { facingKings, placementError } from './setup';
 import { INITIAL_PIECES } from './initialPosition';
@@ -26,10 +28,14 @@ export function SetupEditor({initial,side,onSave,onCancel}:{initial:Piece[];side
   const [selected,select]=useState<Piece|null>(null);
   const [flipped,flip]=useState(false);
   const [error,setError]=useState('');
+  const [takingPhoto,setTakingPhoto]=useState(false);
+  const [photoDraft,setPhotoDraft]=useState(false);
+  const [uncertain,setUncertain]=useState<GridPoint[]>([]);
   const nextId=useRef(0);
   const palette=useAppearance();
   const {width,height}=useWindowDimensions();
   const boardWidth=Math.min(560,width-32,Math.max(250,(height-300)*0.90));
+  const metrics=createBoardMetrics(boardWidth);
   const clearTools=()=>{setBrush(null);select(null);setError('');};
   function press(point:GridPoint) {
     const at=flipped?rotate(point):point;
@@ -38,7 +44,7 @@ export function SetupEditor({initial,side,onSave,onCancel}:{initial:Piece[];side
     if ((!brush && !selected) || (selected && selected===target)) {
       select(target===selected?null:target??null);return;
     }
-    if (target?.kind==='king') {setError('将帅所在的位置不能被覆盖');return;}
+    if (!photoDraft && target?.kind==='king') {setError('将帅所在的位置不能被覆盖');return;}
     const moving=selected??brush;
     if (!moving) return;
     const rest=pieces.filter(p=>p!==target && p!==selected);
@@ -49,15 +55,18 @@ export function SetupEditor({initial,side,onSave,onCancel}:{initial:Piece[];side
       do {id='placed-'+nextId.current++;} while(pieces.some(p=>p.id===id));
     }
     const next=[...rest,{...moving,at,id}];
-    if(facingKings(next)) {setError('将帅之间需要隔子');return;}
+    if(!photoDraft && facingKings(next)) {setError('将帅之间需要隔子');return;}
     setPieces(next);
+    if(photoDraft) setUncertain(points=>points.filter(p=>!(p.col===at.col && p.row===at.row) &&
+      !(p.col===selected?.at.col && p.row===selected.at.row)));
     select(null);
-    if(brush && next.filter(p=>p.kind===brush.kind && p.color===brush.color).length >= (brush.kind==='pawn'?5:2)) setBrush(null);
+    if(brush && next.filter(p=>p.kind===brush.kind && p.color===brush.color).length >= (brush.kind==='pawn'?5:brush.kind==='king'?1:2)) setBrush(null);
   }
   function tray(color:PieceColor) {
     const sideName=color==='red'?'红':'黑';
-    return <View style={[styles.tray,{backgroundColor:palette.surface}]}>{trayKinds.map(kind=>{
-      const count=(kind==='pawn'?5:2)-pieces.filter(p=>p.kind===kind && p.color===color).length;
+    const kinds:readonly PieceKind[]=photoDraft && !pieces.some(p=>p.color===color && p.kind==='king') ? ['king',...trayKinds] : trayKinds;
+    return <View style={[styles.tray,{backgroundColor:palette.surface}]}>{kinds.map(kind=>{
+      const count=Math.max(0,(kind==='pawn'?5:kind==='king'?1:2)-pieces.filter(p=>p.kind===kind && p.color===color).length);
       const active=brush?.color===color && brush.kind===kind;
       return <Pressable key={kind} disabled={!count} accessibilityRole="button"
         accessibilityLabel={sideName+PIECE_LABEL[color][kind]+' 剩余'+count} accessibilityState={{disabled:!count,selected:active}}
@@ -70,6 +79,7 @@ export function SetupEditor({initial,side,onSave,onCancel}:{initial:Piece[];side
   }
   function reset() {
     clearTools();
+    setPhotoDraft(false);setUncertain([]);
     // Offset the kings inside their palaces to keep the empty setup legal.
     setPieces(pieces.length===2?INITIAL_PIECES:INITIAL_PIECES.filter(p=>p.kind==='king').map(p=>
       p.color==='black'?{...p,at:{col:3,row:0}}:p));
@@ -83,14 +93,34 @@ export function SetupEditor({initial,side,onSave,onCancel}:{initial:Piece[];side
     </View>
     <ScrollView contentContainerStyle={styles.content}>
       <View style={{width:Math.min(width-24,Math.max(boardWidth,288))}}>
+        <View style={styles.photoActions}>
+          <Control label="拍照识谱" onPress={()=>setTakingPhoto(true)}/>
+          {photoDraft && <Control label="旋转识别局面" hint="将所有识别棋子旋转一百八十度，校正照片朝向" onPress={()=>{
+            clearTools();setPieces(old=>old.map(p=>({...p,at:rotate(p.at)})));setUncertain(old=>old.map(rotate));
+          }}/>}
+        </View>
         {tray(top)}
-        <Board darkAppearance={palette.darkBoard} maxWidth={boardWidth} state={{pieces:flipped?pieces.map(p=>({...p,at:rotate(p.at)})):pieces,turn,
-          selected:selected?(flipped?rotate(selected.at):selected.at):null,legalTargets:[]}} onPressPoint={press} exactHit />
+        <View style={{width:boardWidth,alignSelf:'center'}}>
+          <Board darkAppearance={palette.darkBoard} maxWidth={boardWidth} state={{pieces:flipped?pieces.map(p=>({...p,at:rotate(p.at)})):pieces,turn,
+            selected:selected?(flipped?rotate(selected.at):selected.at):null,legalTargets:[]}} onPressPoint={press} exactHit />
+          {uncertain.length>0 && <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            {uncertain.map(square=>{
+              const {x,y}=metrics.point(flipped?rotate(square):square);
+              return <View key={square.row+'-'+square.col} style={[styles.photoMarker,{
+                left:x+metrics.pieceRadius*.58-4,top:y-metrics.pieceRadius*.65-4,
+              }]}/>;
+            })}
+          </View>}
+        </View>
         {tray(flipped?'black':'red')}
         <View style={styles.message}><Text accessibilityLiveRegion="polite" style={[styles.hint,{color:error?palette.danger:palette.secondaryText}]}>
-          {error || (selected?'点目标位置移子':brush?'点棋盘交叉点摆子':'点备选棋子摆子，点盘上棋子移子')}</Text>
-          {selected && selected.kind!=='king' && <Control label="移除" danger onPress={()=>{const rest=pieces.filter(p=>p!==selected);if(facingKings(rest)){setError('将帅之间需要隔子');return;}setPieces(rest);clearTools();}}/>}
+          {error || (selected?'点目标位置移子':brush?'点棋盘交叉点摆子':photoDraft?'请核对棋子、朝向和先行方，再点完成。':'点备选棋子摆子，点盘上棋子移子')}</Text>
+          {selected && (photoDraft || selected.kind!=='king') && <Control label="移除" danger onPress={()=>{const rest=pieces.filter(p=>p!==selected);if(!photoDraft && facingKings(rest)){setError('将帅之间需要隔子');return;}setPieces(rest);
+            setUncertain(old=>old.filter(p=>p.row!==selected.at.row || p.col!==selected.at.col));clearTools();}}/>}
         </View>
+        {photoDraft && uncertain.length>0 && <Text style={[styles.hint,{color:palette.secondaryText}]}>
+          请核对橙点标记的格位（红方在下，左起 A–I）：{uncertain.map(p=>'ABCDEFGHI'[p.col]+(9-p.row)).join('、')}
+        </Text>}
       </View>
     </ScrollView>
     <View style={[styles.bar,{backgroundColor:palette.surface,borderColor:palette.separator}]}>
@@ -98,12 +128,17 @@ export function SetupEditor({initial,side,onSave,onCancel}:{initial:Piece[];side
       <Control label="翻转棋盘" onPress={()=>flip(!flipped)}/>
       <Control label={turn==='red'?'红方先行':'黑方先行'} hint="切换先行方" onPress={()=>{setTurn(turn==='red'?'black':'red');setError('');}}/>
     </View>
+    {takingPhoto && <BoardPhotoImport onClose={()=>setTakingPhoto(false)} onApply={(draft,points)=>{
+      setPieces(draft);setPhotoDraft(true);setUncertain(points);flip(false);clearTools();setTakingPhoto(false);
+    }}/>}
   </View>;
 }
 const styles=StyleSheet.create({
   page:{flex:1},header:{flexDirection:'row',minHeight:58,alignItems:'center',justifyContent:'space-between',paddingHorizontal:12,borderBottomWidth:StyleSheet.hairlineWidth},
   title:{fontSize:17,fontWeight:'600'},content:{flexGrow:1,alignItems:'center',justifyContent:'center',paddingVertical:8},
-  tray:{flexDirection:'row',justifyContent:'space-between',padding:4,marginVertical:8,borderRadius:14},
+  photoActions:{flexDirection:'row',justifyContent:'center',flexWrap:'wrap'},
+  photoMarker:{position:'absolute',width:9,height:9,borderRadius:5,borderWidth:1,borderColor:'#4d2d07',backgroundColor:'#ffb238'},
+  tray:{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',padding:4,marginVertical:8,borderRadius:14},
   slot:{minHeight:46,minWidth:44,alignItems:'center',justifyContent:'center',borderRadius:10,borderWidth:1,borderColor:'transparent'},
   stone:{width:44,height:44},empty:{opacity:.32},count:{position:'absolute',right:0,top:0,fontSize:11,fontWeight:'600',minWidth:16,textAlign:'center',borderRadius:8,overflow:'hidden'},
   message:{minHeight:48,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8},hint:{fontSize:14,flexShrink:1,textAlign:'center'},

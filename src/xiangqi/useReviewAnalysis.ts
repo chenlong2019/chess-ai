@@ -2,7 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { moveKey } from './engine/repetition';
-import { analyzeReviewPosition, type ReviewAnalysisMode, type ReviewAnalysisResult } from './reviewAnalysis';
+import { analyzeReviewLine, analyzeReviewPosition, type ReviewAnalysisMode, type ReviewAnalysisResult } from './reviewAnalysis';
 import { encode } from './setup';
 import type { restoreGameRecord } from './useGame';
 
@@ -31,7 +31,9 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
   }, []));
 
   const line = useMemo(() => review && lineKey(review), [review]);
-  const key = mode + '/' + line;
+  // Trend points use the full budget for one position. Self-analysis shares
+  // its budget between two moves, so its scores belong in a separate cache.
+  const key = (page==='analysis' ? 'line/' : 'score/') + mode + '/' + line;
   const count = review ? review.history.length + 1 : 0;
   const empty = useMemo<LineAnalysis>(() => ({points: new Array(count), errors:{}}), [count]);
   const [cache, setCache] = useState(() => new Map<string, LineAnalysis>());
@@ -41,6 +43,8 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
   const [manual, setManual] = useState<{selection: typeof selection; pending: boolean}>();
   const currentOnly = manual?.selection === selection ? manual : undefined;
   const request = currentOnly?.pending ? currentOnly : undefined;
+  const [progress,setProgress] = useState<{selection:typeof selection;request:typeof request;point:ReviewAnalysisResult}>();
+  const first = active && progress?.selection===selection && progress.request===request ? progress.point : undefined;
   const running = useRef<AbortController | null>(null);
   let target = -1;
   if (active && page !== 'record' && ply >= 0 && ply < count) {
@@ -51,13 +55,16 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
   }
   const error = request ? undefined : errors[currentOnly ? ply : target];
 
-  // Only the next required position drives this effect. Switching between the
-  // two panels can keep a search for the selected ply running.
   useEffect(() => {
     if (!review || target < 0 || error) return;
     const controller = new AbortController();
     running.current = controller;
-    analyzeReviewPosition(review, target, mode, controller.signal).then(point => {
+    const task = page==='analysis'
+      ? analyzeReviewLine(review,target,mode,controller.signal,point => {
+          if (!controller.signal.aborted) setProgress({selection,request,point});
+        })
+      : analyzeReviewPosition(review,target,mode,controller.signal);
+    task.then(point => {
       if (controller.signal.aborted) return;
       setCache(previous => {
         const entry = previous.get(key) ?? empty;
@@ -78,7 +85,7 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
       }
     });
     return () => { controller.abort(); running.current = null; };
-  }, [review, target, mode, key, empty, error, request]);
+  }, [review, target, mode, key, empty, error, request, page, selection]);
 
   function reanalyze() {
     if (!active || !review || page === 'record' || ply < 0 || ply >= count || request) return;
@@ -95,7 +102,7 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
     });
   }
 
-  return {points, result, error, reanalyze, refreshing:!!request,
+  return {points, result:(request && first) || result || first, error, reanalyze, refreshing:!!request,
     retry:target >= 0 && target !== ply ? retry : undefined,
     busy:active && page === 'analysis' && !result && !error};
 }

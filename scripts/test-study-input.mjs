@@ -33,7 +33,7 @@ const { restoreGameRecord, restoreGameSession, advanceStudyReview, reviewCheckNo
   await import('../src/xiangqi/useGame.ts');
 const { recordLine } = await import('../src/xiangqi/recordFormat.ts');
 const { setSearch } = await import('data:text/javascript,' + encodeURIComponent(nativeImports['./analysisClient']));
-const { analyzeReviewPosition } = await import('../src/xiangqi/reviewAnalysis.ts');
+const { analyzeReviewLine, analyzeReviewPosition } = await import('../src/xiangqi/reviewAnalysis.ts');
 hooks.deregister();
 
 const point = (col, row) => ({col, row});
@@ -54,6 +54,71 @@ function mateFixture(human) {
 
 const searched = (fx,fy,tx,ty,score=38,depth=9) =>
   ({best:{fx,fy,tx,ty,score,depth}, timing:{path:'cpp',searchMs:312,nodes:5698}});
+
+test('self analysis predicts a reply to the suggested move, preserving only the displayed branch history', async t => {
+  const pieces=[...kings,piece('rook','red',1,7),piece('rook','black',7,2)];
+  const setup=encode(pieces).map(row=>row.map(n=>n.toString(16)).join('')).join('/');
+  const {restored}=restoreGameRecord({format:'xiangqi-record',version:1,setup,initialTurn:'red',turn:'red',cursor:2,
+    moves:[['red',1,7,1,6],['black',7,2,7,3]]},{},'replay');
+  const original=structuredClone(restored);
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const events=[];
+  setSearch(async input=>{
+    if(input.red) {
+      events.push('reply');
+      assert.equal(input.ply,2);
+      assert.deepEqual(input.history,restored.history.map(step=>step.hash));
+      assert.deepEqual(input.reversible.moves,['1716','7262']);
+      assert.equal(input.board[2][7],0);
+      assert.equal(input.board[2][6],encode(pieces)[2][7]);
+      assert.equal(input.board[3][7],0);
+      assert.ok(input.timeMs>0 && input.timeMs<=1000-now);
+      return searched(1,6,1,5,-51);
+    }
+    events.push('root');
+    assert.deepEqual(input.reversible.moves,['1716']);
+    assert.ok(input.timeMs>0 && input.timeMs<1000);
+    now+=input.timeMs;
+    return searched(7,2,6,2,38);
+  });
+  const line=await analyzeReviewLine(restored,1,'normal',new AbortController().signal,
+    first=>{ events.push('first');assert.equal(first.reply,undefined); });
+  assert.deepEqual(events,['root','first','reply']);
+  assert.deepEqual(line.move.to,point(6,2));
+  assert.deepEqual(line.reply.move.from,point(1,6));
+  assert.equal(line.redScore,-38);
+  assert.deepEqual(restored,original);
+});
+
+test('self analysis reports terminal children without searching for a reply', async () => {
+  for(const human of ['red','black']) {
+    const {record,settings}=mateFixture(human);
+    const {restored}=restoreGameRecord(record,settings,'replay');
+    let calls=0;
+    setSearch(async ()=>{ calls++;return searched(...record.moves[1].slice(1),MATE_SCORE-1); });
+    const line=await analyzeReviewLine(restored,1,'normal',new AbortController().signal,()=>{});
+    assert.equal(calls,1);
+    assert.match(line.reply.terminal,/绝杀/);
+    const end=await analyzeReviewLine(restored,2,'normal',new AbortController().signal,()=>assert.fail('no move'));
+    assert.equal(calls,1);
+    assert.match(end.terminal,/绝杀/);
+    assert.equal(end.reply,undefined);
+  }
+});
+
+test('an illegal reply preserves the first prediction, and cancellation between plies stops the child search', async () => {
+  const root={pieces:[...kings,piece('rook','red',1,7),piece('rook','black',7,2)],turn:'red',history:[]};
+  let calls=0;
+  setSearch(async input=>{ calls++;return input.red ? searched(1,7,1,6) : searched(7,2,6,3); });
+  const line=await analyzeReviewLine(root,0,'normal',new AbortController().signal,()=>{});
+  assert.equal(calls,2);
+  assert.deepEqual(line.move.to,point(1,6));
+  assert.match(line.reply.error,/合法着法/);
+  const request=new AbortController();
+  await assert.rejects(analyzeReviewLine(root,0,'normal',request.signal,()=>request.abort()),{name:'AbortError'});
+  assert.equal(calls,3);
+});
 
 test('each analysis level requests one timed C++ search with this ply’s history and returns a Red-oriented score', async () => {
   const {signal} = new AbortController();

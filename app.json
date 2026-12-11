@@ -34,6 +34,14 @@
       "expo-sharing",
       "expo-router",
       [
+        "expo-image-picker",
+        {
+          "cameraPermission": "拍摄象棋棋盘，在本机识别并摆设棋局。",
+          "photosPermission": "选择棋盘照片，在本机识别并摆设棋局。",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-audio",
         {
           "microphonePermission": false,
