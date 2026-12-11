@@ -866,8 +866,9 @@ type LiveStudy = {record:SavedRecord;ply:number};
 
 const boardHeightPerWidth=createBoardMetrics(1).height;
 
-function ReviewLayout({header,footer,details,children}:{
-  header:ReactNode; footer:ReactNode; details:ReactNode; children:(width:number)=>ReactNode;
+function ReviewLayout({header,footer,details,renderTrend,children}:{
+  header:ReactNode; footer:ReactNode; details:ReactNode; renderTrend?:(height:number)=>ReactNode;
+  children:(width:number)=>ReactNode;
 }) {
   const styles=useStyles();
   const {width,height,fontScale}=useWindowDimensions();
@@ -875,11 +876,16 @@ function ReviewLayout({header,footer,details,children}:{
   const [frame,setFrame]=useState({width:0,height:0});
   // Anchor the board to the viewport. Menu content, longer notes and incoming
   // engine results share the space below it without changing its geometry.
-  const summarySpace=wide ? 0 : Math.max(60,Math.ceil(24*fontScale)+8);
-  const boardHeightLimit=Math.max(0,frame.height-summarySpace);
+  const minPlotHeight=104;
+  const toolbarHeight=Math.max(44,Math.ceil(24*fontScale))+8;
+  const minSummary=renderTrend ? minPlotHeight+toolbarHeight : Math.max(60,Math.ceil(24*fontScale)+8);
+  const boardHeightLimit=Math.max(0,frame.height-(wide ? 0 : minSummary));
   const boardWidth=Math.floor(Math.min(frame.width,boardHeightLimit/boardHeightPerWidth));
-  const boardTop=Math.max(0,(boardHeightLimit-boardWidth*boardHeightPerWidth)/2);
-  const summary=<View style={styles.reviewSummary}>{details}</View>;
+  const spareHeight=frame.height-boardWidth*boardHeightPerWidth;
+  const plotHeight=Math.floor(Math.max(minPlotHeight,Math.min(240,wide ? frame.height/2 : spareHeight-toolbarHeight)));
+  const summarySpace=wide ? 0 : renderTrend ? plotHeight+toolbarHeight : minSummary;
+  const boardTop=Math.max(0,(spareHeight-summarySpace)/2);
+  const summary=<View style={styles.reviewSummary}>{renderTrend?.(plotHeight)}{details}</View>;
   return <View style={[styles.screen,wide && styles.reviewSplit]}>
     {!wide && header}
     <View style={[styles.boardStage,{paddingTop:boardTop}]} onLayout={e=>{
@@ -1091,10 +1097,11 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
       <AppIcon name="pause" color={palette.accent} size={20}/>
     </Pressable>}
   </View>;
-  const details=<>
-    {review && page==='trend' && <TrendPanel points={analysis.points} cursor={cursor} length={review.history.length}
+  const renderTrend=review && page==='trend' ? (height:number)=>
+    <TrendPanel height={height} points={analysis.points} cursor={cursor} length={review.history.length}
       onSelect={select} error={analysis.error} onRetry={analysis.retry}
-      refreshing={analysis.refreshing} onReanalyze={reanalyze}/>}
+      refreshing={analysis.refreshing} onReanalyze={reanalyze}/> : undefined;
+  const details=<>
     {review && page==='analysis' && <SelfAnalysisPanel result={analysis.result} busy={analysis.busy}
       error={analysis.error} onRetry={analysis.retry} refreshing={analysis.refreshing} onReanalyze={reanalyze}
       onPlayMove={best && !saving && !conflict ? ()=>studyPress(best.to,best.from) : undefined}/>}
@@ -1133,7 +1140,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     </>}</ReviewMenu>
   </View>;
   return <>
-    <ReviewLayout header={header} details={details} footer={footer}>{boardWidth=>review && position &&
+    <ReviewLayout header={header} details={details} renderTrend={renderTrend} footer={footer}>{boardWidth=>review && position &&
       <View style={styles.boardShadow}><Board maxWidth={boardWidth} darkAppearance={palette.darkBoard} flipped={game.settings.flipped}
         variationArrows={page==='record' && !selected ? boardArrows : undefined}
         onSelectVariation={page==='record' && upcomingFork?index=>selectLine(index,upcomingFork.ply):undefined}

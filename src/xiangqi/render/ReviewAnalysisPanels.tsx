@@ -26,7 +26,7 @@ function scaleFor(points: TrendPoints) {
   return Math.ceil(peak / unit) * unit;
 }
 
-const chartHeight = 52, chartInset = 5;
+const chartInset = 8;
 
 interface RefreshProps {
   refreshing: boolean;
@@ -56,6 +56,7 @@ function SearchError({error, onRetry}: {error: string; onRetry?: () => void}) {
 }
 
 interface TrendProps extends RefreshProps {
+  height: number;
   points: TrendPoints;
   cursor: number;
   length: number;
@@ -64,7 +65,7 @@ interface TrendProps extends RefreshProps {
   onRetry?: () => void;
 }
 
-export function TrendPanel({points, cursor, length, onSelect, error, onRetry, refreshing, onReanalyze}: TrendProps) {
+export function TrendPanel({height, points, cursor, length, onSelect, error, onRetry, refreshing, onReanalyze}: TrendProps) {
   const colors = useAppearance();
   const red = colors.dark ? colors.danger : COLORS.red;
   const [width, setWidth] = useState(0);
@@ -72,7 +73,7 @@ export function TrendPanel({points, cursor, length, onSelect, error, onRetry, re
   const {xAt, yAt, paths} = useMemo(() => {
     const limit = scaleFor(points);
     const xAt = (ply: number) => chartInset + (length ? ply / length : 0.5) * plotWidth;
-    const yAt = (score: number) => chartInset + (1 - Math.max(-1, Math.min(1, score / limit))) * (chartHeight / 2 - chartInset);
+    const yAt = (score: number) => chartInset + (1 - Math.max(-1, Math.min(1, score / limit))) * (height / 2 - chartInset);
     const runs: {x: number; y: number}[][] = [];
     let run: {x: number; y: number}[] | undefined;
     for (const point of points) {
@@ -89,7 +90,7 @@ export function TrendPanel({points, cursor, length, onSelect, error, onRetry, re
       return {path, area, single: run.length === 1 ? run[0] : null};
     });
     return {xAt, yAt, paths};
-  }, [points, plotWidth, length]);
+  }, [points, plotWidth, length, height]);
   const current = points[cursor];
   const label = cursor === 0 ? '起始局面' : '第 ' + cursor + ' 手';
   const status = current ? scoreText(current) : error ? '暂无评分' : '分析中…';
@@ -116,29 +117,29 @@ export function TrendPanel({points, cursor, length, onSelect, error, onRetry, re
   }
   return <View style={[styles.panel, {backgroundColor: colors.surface}]}>
     <View style={styles.row}>
-      <Text style={[styles.value, styles.trendScore, {color: (current?.redScore ?? 0) > 0 ? red : colors.text}]}>{status}</Text>
-      <Pressable accessible accessibilityRole="adjustable" accessibilityLabel="局势图手数"
+      <Text style={[styles.value, {color: (current?.redScore ?? 0) > 0 ? red : colors.text}]}>{status}</Text>
+      <RefreshButton refreshing={refreshing} onReanalyze={onReanalyze}/>
+    </View>
+    <Pressable accessible accessibilityRole="adjustable" accessibilityLabel="局势图手数"
         accessibilityValue={{min: 0, max: length, now: cursor, text: label + '，' + status}}
         aria-valuemin={0} aria-valuemax={length} aria-valuenow={cursor} aria-valuetext={label + '，' + status}
         accessibilityHint="选择手数查看棋盘" accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]}
         onAccessibilityAction={({nativeEvent}) => {
           if (nativeEvent.actionName === 'increment') onSelect(Math.min(length, cursor + 1));
           if (nativeEvent.actionName === 'decrement') onSelect(Math.max(0, cursor - 1));
-        }} onKeyDown={selectWithKey} onLayout={e => setWidth(e.nativeEvent.layout.width)} onPress={selectAt} style={styles.plot}>
+        }} onKeyDown={selectWithKey} onLayout={e => setWidth(e.nativeEvent.layout.width)} onPress={selectAt} style={{height}}>
         {width > chartInset * 2 && <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Svg width={width} height={chartHeight} accessible={Platform.OS === 'web' ? undefined : false} aria-hidden>
-            <Line x1={chartInset} x2={width - chartInset} y1={yAt(0)} y2={yAt(0)} stroke={colors.separator}/>
+          <Svg width={width} height={height} accessible={Platform.OS === 'web' ? undefined : false} aria-hidden>
+            <Line x1={chartInset} x2={width - chartInset} y1={yAt(0)} y2={yAt(0)} stroke={colors.secondaryText} strokeOpacity={0.65}/>
             {paths.map(({path, area, single}, i) => single ? <Circle key={i} cx={single.x} cy={single.y} r={2.5} fill={red}/> :
               <G key={i}><Path d={area} fill={red} fillOpacity={0.09}/>
-                <Path d={path} fill="none" stroke={red} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"/>
+                <Path d={path} fill="none" stroke={red} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round"/>
               </G>)}
-            <Line x1={cursorX} x2={cursorX} y1={chartInset} y2={chartHeight - chartInset} stroke={colors.secondaryText} strokeDasharray="3 3"/>
+            <Line x1={cursorX} x2={cursorX} y1={chartInset} y2={height - chartInset} stroke={colors.secondaryText} strokeDasharray="3 3"/>
             {current?.redScore != null && <Circle cx={cursorX} cy={yAt(current.redScore)} r={4.5} fill={red} stroke={colors.surface} strokeWidth={2}/>}
           </Svg>
         </View>}
-      </Pressable>
-      <RefreshButton refreshing={refreshing} onReanalyze={onReanalyze}/>
-    </View>
+    </Pressable>
     {!!error && <SearchError error={error} onRetry={onRetry}/>}
   </View>;
 }
@@ -174,9 +175,7 @@ const styles = StyleSheet.create({
   panel: {borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4},
   row: {minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8},
   value: {fontSize: 17, fontWeight: '600', flexShrink: 1, fontVariant: ['tabular-nums']},
-  trendScore: {width: '34%', maxWidth: 112},
   caption: {fontSize: 13, flexShrink: 1},
-  plot: {height: chartHeight, flex: 1},
   actionText: {fontSize: 15, fontWeight: '600'},
   refreshButton: {minHeight:44, minWidth:64, alignItems:'center', justifyContent:'center'},
   playButton: {minHeight: 44, minWidth: 44, maxWidth: '62%', borderRadius: 8, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center'},
