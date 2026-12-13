@@ -1,4 +1,5 @@
 """Exercise NNUE file formats, Red-score convention and search integration."""
+import json
 from pathlib import Path
 import random
 import struct
@@ -86,6 +87,9 @@ def test_sparse_head(model):
     body = bytes(1260 * ROW.size) + tempo + hidden_bias + regular
     data = SPARSE_HEADER + body + sparse
     model.write_bytes(data)
+    report = json.loads(run("search", "start", "red", 1, 0, 1, "--fixed-depth", "--nnue", model,
+                            "--diagnostics", "lite"))
+    assert "classicalPhase" not in report["position"]
     for turn, activation in (("red", 40), ("black", 47)):
         for board, correction in ((parent, 2 * activation - 17), (child, 23 - 3 * activation)):
             row = run("nnue-features", "--nnue", model, stdin=f"{board} {turn}\n")

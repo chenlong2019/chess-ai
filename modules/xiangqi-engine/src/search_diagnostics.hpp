@@ -29,6 +29,7 @@ struct DiagnosticWorker {
     std::vector<DiagnosticRoot> roots;
     DiagnosticOrdering ordering;
 };
+enum class Verification { none, shallow, time, budget, completed, partial, timeout, aborted };
 struct DiagnosticIteration {
     int depth=0, score=0, publishedDepth=0;
     Move bestMove;
@@ -39,9 +40,21 @@ struct DiagnosticIteration {
     int initialAlpha=0, initialBeta=0, finalAlpha=0, finalBeta=0;
     std::uint64_t researchNodes=0, researchUs=0;
     int verifyAttempts=0, verifyCompleted=0, verifySkipped=0;
-    std::uint64_t verifyNodes=0, verifyUs=0;
+    Verification verification=Verification::none;
+    std::uint64_t verifyNodes=0, verifyUs=0, verifyBudgetUs=0;
+    bool verifyTimeout=false, deferred=false, parallelVerification=false, forcingChallenge=false;
+    bool pairedEndgame=false, checkingIncumbent=false, rookExchange=false, confirmCheckingLine=false;
+    int mainLead=0, captureUpperGap=-1;
+    Move previousMove,challenger,protectedReply;
+    int oldDepth=0,newDepth=0,previousScore=0,challengerScore=0;
+};
+struct StrategyReport {
+    Move previousPv, focus, taken;
+    std::vector<Move> opportunities, retained, lost, atRisk, exchanges, restrictions, advances;
+    bool linked=false, ahead=false, pvPriority=false;
 };
 struct SearchDiagnostics {
+    StrategyReport strategy;
     bool deep=false;
     SearchCounters total{};
     std::vector<DiagnosticWorker> workers;

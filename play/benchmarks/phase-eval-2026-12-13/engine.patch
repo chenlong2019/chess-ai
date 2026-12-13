@@ -1,0 +1,495 @@
+--- a/modules/xiangqi-engine/src/attack_state.cpp
++++ b/modules/xiangqi-engine/src/attack_state.cpp
+@@ -7,21 +7,6 @@
+
+ namespace xiangqi {
+ using attack::Squares;
+-namespace {
+-struct PieceChange {
+-    unsigned group;
+-    int phase;
+-};
+-constexpr auto changeByPiece=[] {
+-    std::array<PieceChange,15> table{};
+-    for(int color=0;color<2;++color) for(int k=1;k<=7;++k) {
+-        const int p=7*color+k;
+-        table[p]={1u<<p,k==1?2:(k==2 || k==6)};
+-    }
+-    return table;
+-}();
+-}
+-
+ struct AttackState::Impl {
+     // Record touched squares between evaluations. If a move was undone before
+     // the next cache miss, the comparison against previous discards it.
+@@ -30,7 +15,7 @@
+     Squares targets[90], screens[90];
+     Squares groups[15], controlled[2], cannonScreen[2];
+     Squares cheaperThan[2][8];
+-    int counts[2][8]{}, phase=0, placement=0;
++    int counts[2][8]{}, placement=0;
+
+     void refresh(const Position& pos) {
+         const auto& pieces=pos.pieces;
+@@ -41,10 +26,7 @@
+             const int s=pending.pop(), old=previous[s], p=pos.cells[s];
+             if(old==p) continue;
+             previous[s]=p;
+-            const auto& before=changeByPiece[old];
+-            const auto& after=changeByPiece[p];
+-            dirtyGroups |= before.group | after.group;
+-            phase+=after.phase-before.phase;
++            dirtyGroups |= ((1u<<old)|(1u<<p)) & ~1u; // Exclude empty squares.
+             placement+=detail::signedPlacement(p,s)-detail::signedPlacement(old,s);
+             kingMoved |= old==5 || old==12 || p==5 || p==12;
+             if(old) --counts[side(old)][kind(old)];
+--- /dev/null
++++ b/modules/xiangqi-engine/src/eval_phase.hpp
+@@ -0,0 +1,48 @@
++#pragma once
++#include "xiangqi.hpp"
++#include <algorithm>
++#include <cstdlib>
++
++namespace xiangqi {
++// Weights for the classical evaluator. Keep them a function of the board so
++// the same position reached by transposition always has the same score.
++struct EvalPhase {
++    static constexpr int full=16;
++    int opening, endgame;
++    int middlegame() const { return full-opening-endgame; }
++    // Middlegame is the baseline. Round the combined adjustment once,
++    // symmetrically for swapped colours.
++    int adjustment(int early,int late) const {
++        const int delta=early*opening+late*endgame;
++        return (delta<0?-1:1)*((std::abs(delta)+full/2)/full);
++    }
++};
++
++inline EvalPhase classicalPhase(const Position& pos,int material,int pawns,int guards) {
++    int opening=0;
++    if(material>8) {
++        int home=0;
++        for(int c=0;c<2;++c) for(int x:{1,7}) {
++            const int rank=c?0:81, offset=7*c;
++            home+=pos.cells[rank+(x==1?0:8)]==1+offset;
++            home+=pos.cells[rank+x]==2+offset;
++            home+=pos.cells[(c?18:63)+x]==6+offset;
++        }
++        // Early exchanges cap the opening weight. Without exchanges the
++        // last three undeveloped pieces taper the development penalty.
++        opening=std::min({EvalPhase::full,2*(material-8),5*home});
++    }
++    // Below eight units, each missing horse/cannon adds six steps, a rook
++    // twelve. Pawns and pairs of guards delay the transition on busy boards.
++    const int endgame=std::clamp(6*(8-material)-pawns-(guards+1)/2,0,EvalPhase::full);
++    return {opening,endgame};
++}
++
++// Diagnostics have no attack map. Search reuses its incremental counts.
++inline EvalPhase classicalPhase(const Position& pos) {
++    const int guards=(pos.own[0]|pos.own[1]).count()-pos.attackingPieces-2;
++    const int pawns=(pos.pieces[7]|pos.pieces[14]).count();
++    const int rooks=(pos.pieces[1]|pos.pieces[8]).count();
++    return classicalPhase(pos,pos.attackingPieces+rooks-pawns,pawns,guards);
++}
++}
+--- a/modules/xiangqi-engine/src/evaluate.cpp
++++ b/modules/xiangqi-engine/src/evaluate.cpp
+@@ -8,7 +8,7 @@
+     // at least two pieces attack the square, even if they are of the same kind.
+     std::uint8_t attacks[2][90]{}, moves[90]{}, cannonTargets[90][4]{};
+     bool screens[2][90]{};
+-    int counts[2][8]{}, phase=0, placement=0;
++    int counts[2][8]{}, placement=0;
+
+     explicit FullAttackMap(const Position& pos) {
+         const auto& g=geometry();
+@@ -19,7 +19,6 @@
+             int k=kind(p),c=side(p);
+             placement+=detail::signedPlacement(p,s);
+             ++counts[c][k];
+-            phase+=k==1?2:(k==2||k==6);
+             const auto kindBit=1u<<(k-1);
+             auto mark=[&](int to) {
+                 auto& mask=attacks[c][to];
+--- a/modules/xiangqi-engine/src/score.hpp
++++ b/modules/xiangqi-engine/src/score.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "attack_geometry.hpp"
++#include "eval_phase.hpp"
+ #include <algorithm>
+ #include <cstdlib>
+
+@@ -74,7 +75,16 @@
+     const auto& cells=pos.cells;
+     const auto& king=pos.king;
+     const auto& counts=data.counts;
+-    const int phase=data.phase;
++    const int pawns=counts[0][7]+counts[1][7],rooks=counts[0][1]+counts[1][1];
++    // A rook counts twice. The attack count already includes it once.
++    const int phase=pos.attackingPieces+rooks-pawns;
++    const auto weights=[&] {
++        if constexpr(calibrated)
++            return classicalPhase(pos,phase,pawns,counts[0][3]+counts[0][4]+counts[1][3]+counts[1][4]);
++        // The v1 model and JS use the original material-only thresholds.
++        return EvalPhase{2*std::max(0,phase-8),phase<=5?EvalPhase::full:0};
++    }();
++    int ending=0, opening=0;
+     const int eg=16-std::min(16,phase);
+     int total=pos.base+data.placement+data.exposure(pos);
+     // Only the classical search uses the Fairy-Stockfish calibration. Apply
+@@ -83,12 +93,12 @@
+         const auto& n=counts[c];
+         const int change=100*n[1]-40*n[2]-40*n[6]-90*n[3]-70*n[4];
+         total+=(c?-1:1)*change;
+-    }
+-    int development=0;
+-    if(phase>8) for(int c=0;c<2;++c) for(int x:{1,7}) {
++        ending-=(c?-1:1)*32*(n[3]+n[4]);
++    }
++    if(weights.opening) for(int c=0;c<2;++c) for(int x:{1,7}) {
+         const int rank=c?0:81;
+         if(cells[rank+x]==2+7*c)
+-            development+=(c?1:-1)*(14+(cells[rank+(x==1?0:8)]==1+7*c?18:0));
++            opening+=(c?1:-1)*(14+(cells[rank+(x==1?0:8)]==1+7*c?18:0));
+     }
+     // The baseline pawn terms vanish at eg==0, but learned pawn features can
+     // already apply to a crossed pawn while all major pieces are still present.
+@@ -111,17 +121,21 @@
+         if(k==2) {
+             const int mobile=data.mobility(pos,c,s);
+             if constexpr(collect) sample->features[horseMobility]+=sign*mobile;
+-            int bonus=5*mobile;
+-            if(phase<=5) bonus+=data.endgameHorse(pos,c,s,eg);
+-            total+=sign*bonus;
++            if(weights.endgame) ending+=sign*data.endgameHorse(pos,c,s,eg);
++            total+=sign*5*mobile;
+             return;
+         }
+         if(k==5) {
+             int bonus=-data.pressure(pos,e,s)*18;
+-            if constexpr(calibrated) if(x!=4 || advance>0) bonus-=30;
++            if constexpr(calibrated) if(x!=4 || advance>0) {
++                bonus-=30;
++                // Keep both generals' safety penalties while there is still
++                // a rook on the board, even if the material is sparse.
++                if(!rooks) ending+=sign*24;
++            }
+             int exit=ky*9+x;
+-            if(phase<=5 && std::abs(x-kx)==1 && !cells[exit] && blockers(pos,s,exit)==0) {
+-                bonus+=3*eg;
++            if(weights.endgame && std::abs(x-kx)==1 && !cells[exit] && blockers(pos,s,exit)==0) {
++                ending+=sign*3*eg;
+                 if constexpr(collect) sample->features[kingSupport]+=sign;
+             }
+             total+=sign*(bonus+data.kingExitBonus(pos,c,s,eg));
+@@ -135,8 +149,9 @@
+                 if(file.beyond&general) bonus+=55;
+                 else if((file.direct&general) && std::abs(y-ky)>1) bonus+=24;
+             }
+-            if(phase<=2) for(auto st:g.steps[5+7*e][other])
+-                if(!cells[st.to] && data.screened(c,st.to) && blockers(pos,s,st.to,other)==1) bonus+=14;
++            const int screen=calibrated?7*std::clamp(4-phase,0,2):(phase<=2?14:0);
++            if(screen) for(auto st:g.steps[5+7*e][other])
++                if(!cells[st.to] && data.screened(c,st.to) && blockers(pos,s,st.to,other)==1) bonus+=screen;
+             data.forCannonThreat(pos,e,s,[&](int to,bool rook) {
+                 const int weight=data.attacked(e,to)?1:2;
+                 bonus+=(rook?9:5)*weight;
+@@ -158,7 +173,7 @@
+             return;
+         }
+         if(k==7) {
+-            int quarters=0;
++            int quarters=0,late=0;
+             if(advance>=5) {
+                 const bool defended=data.attacked(c,s);
+                 if constexpr(collect) {
+@@ -166,19 +181,24 @@
+                     if(defended) sample->features[protectedPawn]+=sign;
+                 }
+                 quarters+=defended?6:3;
+-                if(phase<=5) {
++                if(weights.endgame) {
+                     bool active=advance<9 && (c?y<=ky:y>=ky);
+-                    quarters+=active?5:-2;
+-                    if(active && std::abs(x-kx)<=2) quarters+=8;
++                    late+=active?5:-2;
++                    if(active && std::abs(x-kx)<=2) late+=8;
+                 }
+             }
+             int ahead=s+(c?9:-9);
+             if(ahead>=0 && ahead<90 && cells[ahead]) quarters-=2;
+             if((x && cells[s-1]==p)||(x<8 && cells[s+1]==p)) quarters+=2;
+-            total+=sign*roundedQuarters(quarters*eg);
++            // Interpolate the rounded endpoints so that v1 pawn scores, including
++            // negative half-points, stay identical on both evaluation paths.
++            const int normal=roundedQuarters(quarters*eg);
++            total+=sign*normal;
++            if(late) ending+=sign*(roundedQuarters((quarters+late)*eg)-normal);
+         }
+     });
+-    if(phase<=2 && !counts[0][1] && !counts[1][1]) for(int c=0;c<2;++c) {
++    // These are specific material configurations, independent of the taper.
++    if(phase<=2 && !rooks) for(int c=0;c<2;++c) {
+         int guards=counts[1-c][3]+counts[1-c][4];
+         if(counts[c][2]+counts[c][6]==1 && !counts[c][7] && guards>=3) total+=(c?1:-1)*24*guards;
+     }
+@@ -191,11 +211,16 @@
+             if(counts[c][kind(piece)]<2) continue;
+             auto squares=pos.pieces[piece];
+             const int first=squares.pop(),second=squares.pop();
+-            if(data.linked(pos,first,second)) coordination+=piece==rook?16:12;
++            // The two horse legs can be blocked independently. Counting only
++            // the lower square first made this bonus depend on orientation.
++            if(calibrated && piece==horse) {
++                coordination+=6*(data.linked(pos,first,second)+data.linked(pos,second,first));
++            } else if(data.linked(pos,first,second)) coordination+=piece==rook?16:12;
+         }
+         coordination+=2*std::min(6,data.enemyPalaceControl(c));
+         total+=(c?-1:1)*coordination;
+     }
++    total+=weights.adjustment(opening,ending);
+     if(phase==1 && pos.attackingPieces<=2) {
+         const int attacker=counts[0][6]?0:1, defender=1-attacker;
+         if(counts[attacker][6] && !counts[defender][7] &&
+@@ -208,7 +233,7 @@
+             if(bareCannon || sign*total<0) total/=4;
+         }
+     }
+-    return total+(development<0?-1:1)*((std::abs(development)*std::max(0,phase-8)+4)/8);
++    return total;
+ }
+ template<class AttackMap>
+ EvalSample samplePosition(const Position& pos,const AttackMap& data) {
+--- a/modules/xiangqi-engine/cli/diagnostics_report.hpp
++++ b/modules/xiangqi-engine/cli/diagnostics_report.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ #include "search_diagnostics.hpp"
+ #include "eval_fingerprint.hpp"
++#include "eval_phase.hpp"
+ #include "nnue.hpp"
+ #include <algorithm>
+ #include <chrono>
+@@ -326,6 +327,13 @@
+         j.object("position",[&](auto& pos){
+             pos.field("id",nullableText(req.positionId)); pos.field("board",boardString(p));
+             pos.field("sideToMove",p.turn?"black":"red");
++            if(!o.nnue && !o.explicitWeights) pos.object("classicalPhase",[&](auto& phase) {
++                const auto weights=classicalPhase(p);
++                phase.field("opening",weights.opening);
++                phase.field("middlegame",weights.middlegame());
++                phase.field("endgame",weights.endgame);
++                phase.field("scale",EvalPhase::full);
++            });
+         });
+         j.object("config",[&](auto& config){writeConfig(config,req,o);});
+         j.object("result",[&](auto& res) {
+--- a/modules/xiangqi-engine/tests/engine_tests.cpp
++++ b/modules/xiangqi-engine/tests/engine_tests.cpp
+@@ -297,6 +297,87 @@
+     const auto full=p.evalSample(),incremental=attacks.evalSample(p);
+     require(full.base==expected && incremental.base==expected && full.features==incremental.features,
+             label+" incremental model features");
++}
++
++void checkEvaluationPhases() {
++    auto expect=[](const Position& p,int opening,int middle,int ending) {
++        const auto phase=classicalPhase(p);
++        require(phase.opening==opening && phase.middlegame()==middle && phase.endgame==ending,
++                "classical phase weights");
++        requireAttackScore(p,AttackState(p),"phase parity");
++    };
++    auto start=Position::parse(initial,0);
++    expect(start,16,0,0);
++    // CCPD 33f3f88. Develop a rook with all twelve major pieces still on
++    // the board. Four are at home before the move, three afterwards.
++    auto startOfTurn=Position::parse("08abcba08/000000000/0090dd900/e0e0e000e/000000e00/007200000/700070707/000630260/000000000/103454001",0);
++    expect(startOfTurn,16,0,0);
++    const Move develop{81,72};
++    require(startOfTurn.isLegal(develop),"opening rook development");
++    const int prior=startOfTurn.searchScore(),captured=startOfTurn.make(develop);
++    expect(startOfTurn,15,1,0);
++    startOfTurn.undo(develop,captured);
++    expect(startOfTurn,16,0,0);
++    require(startOfTurn.searchScore()==prior,"restored opening evaluation");
++    // Both sides still have all six major pieces but none is at home.
++    auto developed=Position::parse("00abcba00/0000d0000/089000900/e010e0e0e/0d0000800/007000600/700070707/002060200/000000000/013454300",1);
++    expect(developed,0,16,0);
++    // Early exchange caps development even with eleven pieces at home.
++    std::string early=initial;
++    early[0]='0';
++    expect(Position::parse(early,0),12,4,0);
++
++    // CCPD f328586. Capturing the cannon crosses the former 6 to 5 switch.
++    const char* board="00abc0a00/0000b0000/0000d0000/e0000000e/007000000/000000e07/700010780/000030006/000040000/003054000";
++    auto p=Position::parse(board,0);
++    expect(p,0,15,1);
++    AttackState attacks(p);
++    const Move capture{58,22};
++    require(p.isLegal(capture),"phase transition capture");
++    const int score=p.searchScore(),victim=p.make(capture);
++    attacks.markChanged(capture);
++    expect(p,0,9,7);
++    requireAttackScore(p,attacks,"transition after capture");
++    p.undo(capture,victim);
++    attacks.markChanged(capture);
++    requireAttackScore(p,attacks,"transition after undo");
++    require(p.searchScore()==score,"transition score restored");
++    // Hold major pieces constant and thin out the remaining material.
++    std::string thin=board;
++    for(char& piece:thin) if(piece=='7' || piece=='e') piece='0';
++    expect(Position::parse(thin,0),0,8,8);
++    for(char& piece:thin) if(piece=='3' || piece=='4' || piece=='a' || piece=='b') piece='0';
++    expect(Position::parse(thin,0),0,4,12);
++    expect(Position::parse("0000c0000/000000000/000000000/0000e0000/000000000/000000000/000070000/000000000/000000000/000050000",0),0,0,16);
++    auto swapColours=[](std::string opposite) {
++        std::reverse(opposite.begin(),opposite.end());
++        for(char& piece:opposite) if(piece!='/' && piece!='0') {
++            const int code=piece<='9'?piece-'0':piece-'a'+10;
++            piece="0123456789abcde"[code<=7?code+7:code-7];
++        }
++        return Position::parse(opposite,1);
++    };
++    const auto swapped=swapColours(board);
++    expect(swapped,0,15,1);
++    require(swapped.searchScore()==-score,"phase colour symmetry");
++    // A pawn blocks only the leg from 49 to 66.
++    const char* horses="000c00000/000000000/000000000/000000000/000000000/000020000/000070000/000200000/000000000/000050000";
++    const auto pair=Position::parse(horses,0),oppositePair=swapColours(horses);
++    require(pair.searchScore()==-oppositePair.searchScore(),"one-way horse protection colour symmetry");
++    requireAttackScore(pair,AttackState(pair),"one-way horse protection parity");
++    // Isolate the calibrated offsets against the unchanged v1 endpoints.
++    // The black general is off-centre in both positions. Only the horse
++    // ending permits the 24-point reduction in its 30-point penalty.
++    const auto rookEnd=Position::parse("000c00000/000000000/000000000/000000000/000000000/000000000/100000000/000000000/000000000/000050000",0);
++    const auto horseEnd=Position::parse("000c00000/000000000/000000000/000000000/000000000/000000000/000000000/002000000/000000000/000050000",0);
++    expect(rookEnd,0,0,16);
++    expect(horseEnd,0,0,16);
++    require(rookEnd.searchScore()-rookEnd.evaluate()==100+30,"rook keeps full king safety penalty");
++    require(horseEnd.searchScore()-horseEnd.evaluate()==-40+6,"king mobility in rookless ending");
++    const auto guardEnd=Position::parse("0000c0000/000000000/000000000/000000000/000000000/000000000/000070000/000000000/000000000/003050000",0);
++    require(guardEnd.searchScore()-guardEnd.evaluate()==-90-32,"reduced elephant value in pawn ending");
++    const EvalPhase half{0,8};
++    require(half.adjustment(0,-1)==-1 && half.adjustment(0,1)==1,"symmetric phase rounding");
+ }
+
+ void checkEvaluationEdgeCases() {
+@@ -523,6 +604,7 @@
+         checkRootPublication();
+         checkPalaceCongestion();
+         checkEvaluationEdgeCases();
++        checkEvaluationPhases();
+         checkTranspositionPersistence();
+         checkHistoryReload();
+         {
+--- a/modules/xiangqi-engine/tests/eval_model.py
++++ b/modules/xiangqi-engine/tests/eval_model.py
+@@ -1,4 +1,5 @@
+ """Check the model interchange and that search uses the same features as the trainer."""
++import json
+ import math
+ from pathlib import Path
+ import subprocess
+@@ -36,6 +37,9 @@
+         # The classical search has a different score for a lone rook.
+         weights.write_text(model.replace("1.5", "0.0"), encoding="ascii")
+         raw = run("search", parent, "red", 1, 5000, 1, "--no-root-graph", *flags, "--weights", weights).split()
++        diag = json.loads(run("search", parent, "red", 1, 5000, 1, "--no-root-graph",
++                              "--diagnostics", "lite", "--weights", weights))
++        assert "classicalPhase" not in diag["position"]
+         calibrated = int(run("eval", child, "black", "--search-score"))
+         plain = run("search", parent, "red", 1, 5000, 1, "--no-root-graph", *flags).split()
+         assert calibrated == base + 100 and int(plain[3]) == calibrated and int(raw[3]) == base
+--- a/modules/xiangqi-engine/tests/nnue_model.py
++++ b/modules/xiangqi-engine/tests/nnue_model.py
+@@ -1,4 +1,5 @@
+ """Exercise NNUE file formats, Red-score convention and search integration."""
++import json
+ from pathlib import Path
+ import random
+ import struct
+@@ -86,6 +87,9 @@
+     body = bytes(1260 * ROW.size) + tempo + hidden_bias + regular
+     data = SPARSE_HEADER + body + sparse
+     model.write_bytes(data)
++    report = json.loads(run("search", "start", "red", 1, 0, 1, "--fixed-depth", "--nnue", model,
++                            "--diagnostics", "lite"))
++    assert "classicalPhase" not in report["position"]
+     for turn, activation in (("red", 40), ("black", 47)):
+         for board, correction in ((parent, 2 * activation - 17), (child, 23 - 3 * activation)):
+             row = run("nnue-features", "--nnue", model, stdin=f"{board} {turn}\n")
+--- a/modules/xiangqi-engine/tests/search_diagnostics.py
++++ b/modules/xiangqi-engine/tests/search_diagnostics.py
+@@ -41,6 +41,8 @@
+     assert str(lite["result"][name]) == ordinary[legacy]
+     assert lite["result"][name] == deep["result"][name]
+ assert lite["result"]["pv"] == deep["result"]["pv"]
++assert lite["position"]["classicalPhase"] == deep["position"]["classicalPhase"]
++assert lite["position"]["classicalPhase"] == {"opening": 16, "middlegame": 0, "endgame": 0, "scale": 16}
+ assert lite["research"]["rootVerificationNodes"] > 0
+ assert 0 < lite["counters"]["ttLowerCutoffs"] <= lite["counters"]["ttCutoffs"]
+ # The pawn ending still uses TT bounds, but a cached lower bound may not
+@@ -48,7 +50,16 @@
+ pawns = "0000c0000/000000000/a00000000/0000e0000/000000000/000000000/000070000/000030000/000000000/000050000"
+ endgame = [exe, "search", pawns, "red", "8", "0", "1", "--fixed-depth", "--no-root-graph",
+            "--no-exchange-probe", "--diagnostics", "lite"]
+-sparse = json.loads(subprocess.check_output(endgame, env=env, text=True, timeout=15))["counters"]
++ending = json.loads(subprocess.check_output(endgame, env=env, text=True, timeout=15))
++assert ending["position"]["classicalPhase"] == {"opening": 0, "middlegame": 0, "endgame": 16, "scale": 16}
++# CCPD f328586 retains seven pawns and all eight guards after a cannon trade.
++transition = "00abc0a00/0000b0000/0000d0000/e0000000e/007000000/000000e07/700010780/000030006/000040000/003054000"
++for moves, weight in (([], 1), (["--play", "4642"], 7)):
++    args = [exe, "search", transition, "red", "1", "0", "1", "--fixed-depth", "--no-root-graph",
++            "--no-exchange-probe", "--diagnostics", "lite", *moves]
++    phase = json.loads(subprocess.check_output(args, env=env, text=True, timeout=15))["position"]["classicalPhase"]
++    assert phase == {"opening": 0, "middlegame": 16 - weight, "endgame": weight, "scale": 16}
++sparse = ending["counters"]
+ assert sparse["ttCutoffs"] > 0 and sparse["ttLowerCutoffs"] == 0
+ assert 0 < lite["counters"]["stagedFallbacks"] < lite["counters"]["stagedMoves"]
+ assert lite["counters"]["stagedMoves"] == deep["counters"]["stagedMoves"]
+@@ -112,6 +123,7 @@
+ # --nodes alone imposes a fixed visit budget even with a short wall-clock limit.
+ node_command = [exe, "search", "start", "red", "20", "1", "1", "--nodes", "4096", "--diagnostics", "lite"]
+ budget = json.loads(subprocess.check_output(node_command, env=env, text=True, timeout=30))
++assert budget["position"]["classicalPhase"] == {"opening": 16, "middlegame": 0, "endgame": 0, "scale": 16}
+ assert budget["config"]["limitMode"] == "nodes" and budget["result"]["nodes"] == 4096
+ assert budget["config"]["milliseconds"] == 1 and not budget["iterations"][-1]["completed"]
+
+@@ -283,6 +295,34 @@
+     assert data["result"]["completedDepth"] == 7 and data["counters"]["cannonReplyProtections"] == 0
+
+
++# CCPD 7cb9e42. Entering the endgame too early displaced Fairy-Stockfish's
++# mating cannon move with 1232 after a complete depth-nine recheck. Keep this
++# exact-move assertion single-threaded. With two workers the depth-nine
++# result also depends on scheduling, tracked in the paired benchmark.
++position = "0000cb000/0000b0000/0d00ad000/e0e06000e/000000000/007000100/000070007/000000000/000540000/800004300"
++suffix = "0000cb000/0000b0000/0d00ad000/e0e06000e/000000000/007000100/000070007/800000000/000040000/000504300,black,07093938"
++args = [exe, "search", position, "black", "9", "0", "1", "--fixed-depth", "--no-root-graph",
++        "--no-exchange-probe", "--reversible", suffix, "--diagnostics", "lite"]
++data = json.loads(subprocess.check_output(args, env=env, text=True, timeout=15))
++assert data["position"]["classicalPhase"] == {"opening": 0, "middlegame": 16, "endgame": 0, "scale": 16}
++assert data["result"]["completedDepth"] == 9 and data["result"]["bestMove"] == "5258", data["result"]
++
++# CCPD ea19378 and 93790df. A remaining enemy rook makes it dangerous to
++# discount king exposure. Allow scheduling differences between safe replies.
++rook_cases = [
++    ("000bcba00/000000000/0000a0000/10027008e/000000e00/00e000000/00000070d/000030000/000000000/000454300",
++     "0000cba00/0000b0000/0000a0000/10007008e/000000e00/00e200000/00000070d/000030000/000000000/000454300,red,355441305433",
++     "4", "7376"),
++    ("6000cba00/000900000/000ba0000/021000000/00000000e/0800e0000/700000007/000000000/000000000/000454000",
++     "6000cba00/002900000/000ba0000/000100000/00000000e/0080e0000/700000007/000000000/000000000/000454000,red,211325153323",
++     "8", "3152"),
++]
++for position, suffix, depth, losing in rook_cases:
++    args = [exe, "search", position, "black", depth, "0", "2", "--fixed-depth", "--no-root-graph",
++            "--no-exchange-probe", "--reversible", suffix, "--diagnostics", "lite"]
++    result = json.loads(subprocess.check_output(args, env=env, text=True, timeout=15))["result"]
++    assert result["completedDepth"] == int(depth) and result["bestMove"] != losing, result
++
+ # Reversing file order used to demote the quiet rook follow-up in this line.
+ board, history, preferred, _ = tactical_cases[0]
+ origin, side, moves = history.split(",")

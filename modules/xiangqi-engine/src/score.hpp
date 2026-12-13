@@ -1,5 +1,6 @@
 #pragma once
 #include "attack_geometry.hpp"
+#include "eval_phase.hpp"
 #include <algorithm>
 #include <cstdlib>
 
@@ -68,20 +69,36 @@ inline int blockedPalaceExits(const Position& pos,int color) {
     return blocked;
 }
 
-template<bool collect=false,class AttackMap>
+template<bool collect=false,bool calibrated=false,class AttackMap>
 int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=nullptr) {
     const auto& g=geometry();
     const auto& cells=pos.cells;
     const auto& king=pos.king;
     const auto& counts=data.counts;
-    const int phase=data.phase;
+    const int pawns=counts[0][7]+counts[1][7],rooks=counts[0][1]+counts[1][1];
+    // A rook counts twice. The attack count already includes it once.
+    const int phase=pos.attackingPieces+rooks-pawns;
+    const auto weights=[&] {
+        if constexpr(calibrated)
+            return classicalPhase(pos,phase,pawns,counts[0][3]+counts[0][4]+counts[1][3]+counts[1][4]);
+        // The v1 model and JS use the original material-only thresholds.
+        return EvalPhase{2*std::max(0,phase-8),phase<=5?EvalPhase::full:0};
+    }();
+    int ending=0, opening=0;
     const int eg=16-std::min(16,phase);
     int total=pos.base+data.placement+data.exposure(pos);
-    int development=0;
-    if(phase>8) for(int c=0;c<2;++c) for(int x:{1,7}) {
+    // Only the classical search uses the Fairy-Stockfish calibration. Apply
+    // it before fortress scaling. Keep the JS and v1 feature reference stable.
+    if constexpr(calibrated) for(int c=0;c<2;++c) {
+        const auto& n=counts[c];
+        const int change=100*n[1]-40*n[2]-40*n[6]-90*n[3]-70*n[4];
+        total+=(c?-1:1)*change;
+        ending-=(c?-1:1)*32*(n[3]+n[4]);
+    }
+    if(weights.opening) for(int c=0;c<2;++c) for(int x:{1,7}) {
         const int rank=c?0:81;
         if(cells[rank+x]==2+7*c)
-            development+=(c?1:-1)*(14+(cells[rank+(x==1?0:8)]==1+7*c?18:0));
+            opening+=(c?1:-1)*(14+(cells[rank+(x==1?0:8)]==1+7*c?18:0));
     }
     // The baseline pawn terms vanish at eg==0, but learned pawn features can
     // already apply to a crossed pawn while all major pieces are still present.
@@ -104,16 +121,21 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
         if(k==2) {
             const int mobile=data.mobility(pos,c,s);
             if constexpr(collect) sample->features[horseMobility]+=sign*mobile;
-            int bonus=5*mobile;
-            if(phase<=5) bonus+=data.endgameHorse(pos,c,s,eg);
-            total+=sign*bonus;
+            if(weights.endgame) ending+=sign*data.endgameHorse(pos,c,s,eg);
+            total+=sign*5*mobile;
             return;
         }
         if(k==5) {
             int bonus=-data.pressure(pos,e,s)*18;
+            if constexpr(calibrated) if(x!=4 || advance>0) {
+                bonus-=30;
+                // Keep both generals' safety penalties while there is still
+                // a rook on the board, even if the material is sparse.
+                if(!rooks) ending+=sign*24;
+            }
             int exit=ky*9+x;
-            if(phase<=5 && std::abs(x-kx)==1 && !cells[exit] && blockers(pos,s,exit)==0) {
-                bonus+=3*eg;
+            if(weights.endgame && std::abs(x-kx)==1 && !cells[exit] && blockers(pos,s,exit)==0) {
+                ending+=sign*3*eg;
                 if constexpr(collect) sample->features[kingSupport]+=sign;
             }
             total+=sign*(bonus+data.kingExitBonus(pos,c,s,eg));
@@ -127,8 +149,9 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
                 if(file.beyond&general) bonus+=55;
                 else if((file.direct&general) && std::abs(y-ky)>1) bonus+=24;
             }
-            if(phase<=2) for(auto st:g.steps[5+7*e][other])
-                if(!cells[st.to] && data.screened(c,st.to) && blockers(pos,s,st.to,other)==1) bonus+=14;
+            const int screen=calibrated?7*std::clamp(4-phase,0,2):(phase<=2?14:0);
+            if(screen) for(auto st:g.steps[5+7*e][other])
+                if(!cells[st.to] && data.screened(c,st.to) && blockers(pos,s,st.to,other)==1) bonus+=screen;
             data.forCannonThreat(pos,e,s,[&](int to,bool rook) {
                 const int weight=data.attacked(e,to)?1:2;
                 bonus+=(rook?9:5)*weight;
@@ -150,7 +173,7 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
             return;
         }
         if(k==7) {
-            int quarters=0;
+            int quarters=0,late=0;
             if(advance>=5) {
                 const bool defended=data.attacked(c,s);
                 if constexpr(collect) {
@@ -158,19 +181,24 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
                     if(defended) sample->features[protectedPawn]+=sign;
                 }
                 quarters+=defended?6:3;
-                if(phase<=5) {
+                if(weights.endgame) {
                     bool active=advance<9 && (c?y<=ky:y>=ky);
-                    quarters+=active?5:-2;
-                    if(active && std::abs(x-kx)<=2) quarters+=8;
+                    late+=active?5:-2;
+                    if(active && std::abs(x-kx)<=2) late+=8;
                 }
             }
             int ahead=s+(c?9:-9);
             if(ahead>=0 && ahead<90 && cells[ahead]) quarters-=2;
             if((x && cells[s-1]==p)||(x<8 && cells[s+1]==p)) quarters+=2;
-            total+=sign*roundedQuarters(quarters*eg);
+            // Interpolate the rounded endpoints so that v1 pawn scores, including
+            // negative half-points, stay identical on both evaluation paths.
+            const int normal=roundedQuarters(quarters*eg);
+            total+=sign*normal;
+            if(late) ending+=sign*(roundedQuarters((quarters+late)*eg)-normal);
         }
     });
-    if(phase<=2 && !counts[0][1] && !counts[1][1]) for(int c=0;c<2;++c) {
+    // These are specific material configurations, independent of the taper.
+    if(phase<=2 && !rooks) for(int c=0;c<2;++c) {
         int guards=counts[1-c][3]+counts[1-c][4];
         if(counts[c][2]+counts[c][6]==1 && !counts[c][7] && guards>=3) total+=(c?1:-1)*24*guards;
     }
@@ -183,11 +211,16 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
             if(counts[c][kind(piece)]<2) continue;
             auto squares=pos.pieces[piece];
             const int first=squares.pop(),second=squares.pop();
-            if(data.linked(pos,first,second)) coordination+=piece==rook?16:12;
+            // The two horse legs can be blocked independently. Counting only
+            // the lower square first made this bonus depend on orientation.
+            if(calibrated && piece==horse) {
+                coordination+=6*(data.linked(pos,first,second)+data.linked(pos,second,first));
+            } else if(data.linked(pos,first,second)) coordination+=piece==rook?16:12;
         }
         coordination+=2*std::min(6,data.enemyPalaceControl(c));
         total+=(c?-1:1)*coordination;
     }
+    total+=weights.adjustment(opening,ending);
     if(phase==1 && pos.attackingPieces<=2) {
         const int attacker=counts[0][6]?0:1, defender=1-attacker;
         if(counts[attacker][6] && !counts[defender][7] &&
@@ -200,7 +233,7 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
             if(bareCannon || sign*total<0) total/=4;
         }
     }
-    return total+(development<0?-1:1)*((std::abs(development)*std::max(0,phase-8)+4)/8);
+    return total;
 }
 template<class AttackMap>
 EvalSample samplePosition(const Position& pos,const AttackMap& data) {

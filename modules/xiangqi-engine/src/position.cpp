@@ -64,9 +64,9 @@ Geometry::Geometry() {
                 if(!inside(a,b) || ((k==4||k==5)&&!palace(a,b,c)) || (k==3 && (c?b>4:b<5))) return;
                 steps[p][s].push_back({9*b+a,k==2||k==3?s+9*(dy/2)+dx/2:-1});
             };
-            if(k==2) for(auto [dx,dy]:horses) add(dx,dy);
-            if(k==3||k==4) for(auto [dx,dy]:diagonals) add(dx*(k==3?2:1),dy*(k==3?2:1));
-            if(k==5) for(auto [dx,dy]:directions) add(dx,dy);
+            if(k==2) for(const auto& [dx,dy]:horses) add(dx,dy);
+            if(k==3||k==4) for(const auto& [dx,dy]:diagonals) add(dx*(k==3?2:1),dy*(k==3?2:1));
+            if(k==5) for(const auto& [dx,dy]:directions) add(dx,dy);
             if(k==7) {
                 add(0,c?1:-1);
                 if(c?y>=5:y<=4) { add(-1,0); add(1,0); }
@@ -262,6 +262,18 @@ Move Position::firstLegalMove(bool inCheck) const {
     visitLegal(*this,false,inCheck,[&](Move m){ first=m; return true; });
     return first;
 }
+// Validate a single hash move using the same reach tables and post-move
+// king safety as the full generator. Repetition is still checked in visit().
+bool Position::isLegal(Move m) const {
+    if(unsigned(m.from)>=90 || unsigned(m.to)>=90 || !own[turn].has(m.from) ||
+       own[turn].has(m.to) || m.to==king[1-turn]) return false;
+    const int k=kind(cells[m.from]);
+    if(k==1 || k==6) {
+        const auto reach=attack::lineReach(m.from,ranks[m.from/9],files[m.from%9]);
+        if(!(k==6 && cells[m.to]?reach.beyond:reach.direct).has(m.to)) return false;
+    } else if(!attack::stepAttacks(*this,m.from).has(m.to)) return false;
+    return !squareAttacked<true,true>(*this,k==5?m.to:king[turn],1-turn,m);
+}
 bool Position::hasLegalMove() const {
     // With unknown check status, verify the witness directly.
     return hasLegalMove(true);
@@ -302,9 +314,23 @@ void Position::legal(std::vector<Move>& out,bool capturesOnly,bool inCheck) cons
     out.clear();
     visitLegal(*this,capturesOnly,inCheck,[&](Move m){out.push_back(m); return false;});
 }
+bool Position::hasLegalCaptureTo(int target,bool inCheck) const {
+    return visitLegal(*this,true,inCheck,[&](Move m){return m.to==target;});
+}
 void Position::legalCapturesTo(std::vector<Move>& out,int target) const {
     out.clear();
-    visitLegal(*this,true,check(turn),[&](Move m){if(m.to==target) out.push_back(m); return false;});
+    if(unsigned(target)>=90 || !own[1-turn].has(target) || target==king[1-turn]) return;
+    // SEE asks about a single occupied square. Look out from that square and
+    // check the few possible sources in the same order as full generation.
+    const auto* us=pieces.data()+7*turn;
+    const auto reach=attack::lineReach(target,ranks[target/9],files[target%9]);
+    const auto sources=(reach.direct & us[1]) | (reach.beyond & us[6]) |
+        (attack::horseSources(target) & us[2]) | (attack::pawnSources(target,turn) & us[7]) |
+        (attack::palaceSources(target) & (us[3]|us[4]|us[5]));
+    sources.forEach([&](int from) {
+        const Move move{from,target};
+        if(isLegal(move)) out.push_back(move);
+    });
 }
 std::vector<Move> Position::legal(bool capturesOnly) const {
     std::vector<Move> out;

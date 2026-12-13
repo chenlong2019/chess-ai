@@ -3,7 +3,7 @@ import { JS_HINT_MAX_DEPTH, searchDeepHint } from './deepHintFallback.js';
 
 export interface HintIteration {
   fx: number; fy: number; tx: number; ty: number;
-  score: number; depth: number; proven?: boolean;
+  score: number; depth: number; proven?: boolean; solved?: boolean;
 }
 
 type DepthSearch = (input: Input, depth: number, signal: AbortSignal) => Promise<Jobs['move'] | null>;
@@ -27,7 +27,7 @@ export async function deepenHint(input: Input, signal: AbortSignal, publish: Pub
     const proven = !!(result.timing.proven || result.timing.graph);
     if (!best || !Number.isFinite(best.score) || !Number.isInteger(best.depth) ||
         (!proven && best.depth !== depth)) throw Error('引擎未完成请求的深度');
-    publish({fx:best.fx, fy:best.fy, tx:best.tx, ty:best.ty, score:best.score, depth:best.depth, proven}, cppLimit);
+    publish({fx:best.fx, fy:best.fy, tx:best.tx, ty:best.ty, score:best.score, depth:best.depth, proven, solved:!!result.timing.graph}, cppLimit);
     if (proven) return;
   }
 }

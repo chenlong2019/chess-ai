@@ -1,6 +1,7 @@
 #pragma once
 #include "search_diagnostics.hpp"
 #include "eval_fingerprint.hpp"
+#include "eval_phase.hpp"
 #include "nnue.hpp"
 #include <algorithm>
 #include <chrono>
@@ -257,7 +258,29 @@ inline void writeIteration(JsonObject& j,const DiagnosticIteration& i,const Diag
     j.object("rootVerification",[&](auto& v) {
         v.field("attempts",i.verifyAttempts); v.field("completed",i.verifyCompleted); v.field("skipped",i.verifySkipped);
         v.field("nodes",i.verifyNodes);
-        if(deep) v.field("elapsedUs",i.verifyUs); else v.field("elapsedUs",nullptr);
+        constexpr const char* status[]={"none","skippedDepth","skippedTime","skippedBudget",
+                                        "completed","partial","timeout","aborted"};
+        v.field("status",status[static_cast<int>(i.verification)]);
+        v.field("timedOut",i.verifyTimeout); v.field("parallel",i.parallelVerification);
+        v.field("elapsedUs",i.verifyUs);
+        if(i.verifyBudgetUs) v.field("budgetUs",i.verifyBudgetUs); else v.field("budgetUs",nullptr);
+        if(i.challenger.from>=0) {
+            v.field("previous",i.previousMove); v.field("challenger",i.challenger);
+            v.field("mainLead",i.mainLead); v.field("forcing",i.forcingChallenge);
+            if(i.captureUpperGap>=0) v.field("captureUpperGap",i.captureUpperGap);
+            if(i.checkingIncumbent) v.field("checkingIncumbent",true);
+            if(i.pairedEndgame) v.field("pairedEndgame",true);
+            if(i.rookExchange) v.field("rookExchange",true);
+            if(i.confirmCheckingLine) v.field("confirmCheckingLine",true);
+        }
+        if(i.verifyAttempts) {
+            if(i.protectedReply.from>=0) v.field("protectedReply",i.protectedReply);
+            v.field("previousDepth",i.oldDepth); v.field("challengerDepth",i.newDepth);
+            if(i.verifyCompleted) {
+                v.field("deferred",i.deferred);
+                v.field("previousScore",i.previousScore); v.field("challengerScore",i.challengerScore);
+            }
+        }
     });
 }
 inline void writeRoot(JsonObject& j,const DiagnosticRoot& r) {
@@ -309,8 +332,26 @@ inline void writeReport(std::ostream& out,const ReportRequest& req,const Positio
         j.object("position",[&](auto& pos){
             pos.field("id",nullableText(req.positionId)); pos.field("board",boardString(p));
             pos.field("sideToMove",p.turn?"black":"red");
+            if(!o.nnue && !o.explicitWeights) pos.object("classicalPhase",[&](auto& phase) {
+                const auto weights=classicalPhase(p);
+                phase.field("opening",weights.opening);
+                phase.field("middlegame",weights.middlegame());
+                phase.field("endgame",weights.endgame);
+                phase.field("scale",EvalPhase::full);
+            });
         });
         j.object("config",[&](auto& config){writeConfig(config,req,o);});
+        if(o.rootHeuristics && !o.nnue && !o.explicitWeights) j.object("strategy",[&](auto& s) {
+            const auto& x=d.strategy;
+            s.field("opportunitiesEnabled",o.opportunities); s.field("conversionEnabled",o.conversion);
+            s.field("carryPvEnabled",o.carryPv && o.plan!=nullptr);
+            s.field("linked",x.linked); s.field("ahead",x.ahead); s.field("pvPriority",x.pvPriority);
+            s.field("previousPv",x.previousPv); s.field("focus",x.focus); s.field("taken",x.taken);
+            s.field("opportunities",x.opportunities); s.field("retained",x.retained);
+            s.field("lost",x.lost); s.field("atRisk",x.atRisk);
+            s.field("exchanges",x.exchanges); s.field("restrictions",x.restrictions);
+            s.field("advances",x.advances);
+        });
         j.object("result",[&](auto& res) {
             res.field("bestMove",r.best); res.field("score",r.score); res.field("completedDepth",r.depth);
             res.field("seldepth",r.seldepth); res.field("workers",r.workers); res.field("nodes",r.nodes);

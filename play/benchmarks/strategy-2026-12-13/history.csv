@@ -1,0 +1,10 @@
+﻿warm,current,move,nodes,plan,focus,promoted
+off,off,5051,104843,none,none,False
+off,opportunity,5051,104843,none,none,False
+off,all,5051,104843,none,none,False
+opportunity,off,7377,58237,none,none,False
+opportunity,opportunity,7377,58308,none,2425,False
+opportunity,all,7377,58237,none,none,False
+all,off,7377,58563,none,none,False
+all,opportunity,7377,58563,none,none,False
+all,all,7377,58460,7377,2425,False

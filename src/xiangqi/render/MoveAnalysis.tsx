@@ -1,12 +1,14 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { forcedWinDistance } from '../engine/chess-ai';
 import type { PieceColor } from '../types';
+import type { CandidateRow } from '../candidateMoves';
 import { useAppearance } from '../appearance';
 
 interface Props {
-  moves: { name: string; score: number; depth: number; solved?: boolean }[];
+  moves: readonly CandidateRow[];
   turn: PieceColor;
   finished: boolean;
+  computer: boolean;
 }
 
 export function formatScore(score: number, turn: PieceColor) {
@@ -15,7 +17,7 @@ export function formatScore(score: number, turn: PieceColor) {
   return redScore > 0 ? '+' + redScore : String(redScore);
 }
 
-export function MoveAnalysis({ moves, turn, finished }: Props) {
+export function MoveAnalysis({ moves, turn, finished, computer }: Props) {
   const palette = useAppearance();
   const ink = {color:palette.text};
   const muted = {color:palette.secondaryText};
@@ -24,7 +26,8 @@ export function MoveAnalysis({ moves, turn, finished }: Props) {
       <Text accessibilityRole="header" style={[styles.title,ink]}>{turn === 'red' ? '红方' : '黑方'}候选着法</Text>
       {!!moves.length && <Text style={[styles.total,muted]}>{moves.length} 种</Text>}
     </View>
-    <Text style={[styles.caption,muted]}>按推荐顺序排列，正分红优，负分黑优</Text>
+    <Text style={[styles.caption,muted]}>正分红优，负分黑优 · {turn === 'red' ? '高分在前' : '低分在前'}</Text>
+    {computer && !finished && <Text style={[styles.caption,muted]}>AI 独立搜索，实际落子可能与快评不同</Text>}
     <View style={[styles.row,styles.columns,{borderColor:palette.separator}]}>
       <Text style={[styles.move,styles.caption,muted]}>着法</Text>
       <Text style={[styles.score,styles.caption,muted]}>评分</Text>
@@ -32,10 +35,10 @@ export function MoveAnalysis({ moves, turn, finished }: Props) {
     </View>
     <ScrollView key={turn} nestedScrollEnabled style={styles.list}>
       {moves.map((move, i) => {
-        const score=formatScore(move.score,turn);
+        const score=move.score === null ? '未证实' : formatScore(move.score,turn);
         const depth=move.solved ? '残局图' : move.depth+' 层';
         return <View accessible accessibilityLabel={`${move.name}，评分 ${score}，${move.solved ? depth : '深度 '+depth}`}
-          style={[styles.row,styles.entry,{borderColor:palette.separator}]} key={i}>
+          style={[styles.row,styles.entry,{borderColor:palette.separator}]} key={`${move.from.col}${move.from.row}${move.to.col}${move.to.row}`}>
           <Text style={[styles.move,ink,i===0 && styles.first]}>{move.name}</Text>
           <Text style={[styles.score,ink]}>{score}</Text>
           <Text style={[styles.depth,muted]}>{depth}</Text>

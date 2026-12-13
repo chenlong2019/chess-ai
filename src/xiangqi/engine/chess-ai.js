@@ -1871,6 +1871,11 @@ function runSearch(rootBoard, redTurn, options) {
 }
 
 
+// All candidate sources use the side-to-move score. Only the display flips Black's sign.
+export function compareCandidateScores(a, b) {
+    return b.score - a.score || Number(!!b.solved) - Number(!!a.solved) || b.depth - a.depth
+}
+
 // Score candidate replies from the current player's perspective.
 export function rankMoves(position, redTurn, timeLimit = 200, banned = []) {
     const board = copyBoard(position)
@@ -1890,11 +1895,10 @@ export function rankMoves(position, redTurn, timeLimit = 200, banned = []) {
         const palaceThreat = horseAttacksPalace(board, move)
         const score = won ? MATE_SCORE - 1 : terminal ? 0 : color * evaluateBoard(board)
         undoMoveSafe(board, undo)
-        return { move, name: moveToString(move), score, previousScore: score, depth: 1, won, terminal, palaceThreat }
+        return { move, name: moveToString(move), score, depth: 1, won, terminal, palaceThreat }
     })
     // Cover the whole board first. Spend the remaining time comparing a small
     // set of leaders at the same depth; an interrupted round publishes nothing.
-    const compare = (a, b) => b.score - a.score
     function scoreAt(entry, depth, end) {
         const undo = makeMoveSafe(board, entry.move)
         const childHash = updateZobristMake(hash, undo.fx, undo.fy, undo.tx, undo.ty, undo.piece, undo.capture)
@@ -1915,14 +1919,13 @@ export function rankMoves(position, redTurn, timeLimit = 200, banned = []) {
         }
         group.forEach((entry, i) => {
             if (entry.terminal) return
-            entry.previousScore = entry.score
             entry.score = scores[i]
             entry.depth = depth
         })
-        group.sort(compare)
+        group.sort(compareCandidateScores)
         return true
     }
-    entries.sort(compare)
+    entries.sort(compareCandidateScores)
     if (entries.length && !entries[0].won) {
         const broadDeadline = deadline - Math.floor(timeLimit * 0.75)
         let depth = 2
@@ -1930,14 +1933,9 @@ export function rankMoves(position, redTurn, timeLimit = 200, banned = []) {
         searchTimedOut = false
         const leaders = entries.filter((entry, i) => i < 4 || entry.palaceThreat)
         while (depth <= maxDepth && deepen(leaders, depth, deadline)) depth++
-        // For the recommendation, require a promising line to survive the reply horizon.
-        // Keep the displayed score and depth from the latest completed search.
-        const conservative = entry => entry.score < MATE_THRESHOLD && entry.previousScore < entry.score - getVal(PIECE.RED_PAWN)
-            ? entry.previousScore : entry.score
-        leaders.sort((a, b) => conservative(b) - conservative(a) || compare(a, b))
-        const leaderSet = new Set(leaders)
-        const others = entries.filter(entry => !leaderSet.has(entry))
-        entries.splice(0, entries.length, ...leaders, ...others)
+        // Deepening mutates only the shortlisted entries. Re-rank the entire
+        // legal set, including moves that can now outrank the former leaders.
+        entries.sort(compareCandidateScores)
     }
     return entries.map(({ name, score, depth, move }) => ({ name, score, depth,
         from: { col: move.fx, row: move.fy }, to: { col: move.tx, row: move.ty } }))

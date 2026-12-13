@@ -121,6 +121,20 @@ test('on a predicted move keep a deeper completed reply or a tablebase answer, w
   assert.equal(choosePonderReply(actual,solved).timing.graph,solved.timing.graph);
 });
 
+test('equal-depth C++ replies prefer the higher turn score and keep the live move on ties', () => {
+  const live = result(left,10);
+  live.best.score = -219;
+  for (const [score, selected] of [[-227,false],[-219,false],[-109,true]]) {
+    const ready = result(right,10);
+    ready.best.score = score;
+    assert.equal(choosePonderReply(live,ready).best,selected ? ready.best : live.best);
+  }
+  const shallower = result(right,5);
+  shallower.best.score = 900;
+  assert.equal(choosePonderReply(live,shallower),live);
+  assert.equal(choosePonderReply(live,result(left,10)),live);
+});
+
 test('the live engine owns book, proof, mate and fallback decisions', () => {
   const deep = result(reply,15);
   for (const special of [{book:'chessdb-opening'}, {graph:{}}, {proven:true}, {path:'sync'}]) {

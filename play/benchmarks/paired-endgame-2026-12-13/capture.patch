@@ -1,0 +1,120 @@
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -1651,6 +1651,7 @@
+             shared.pairedThrough=detail::pairedEndgameDepth;
+         std::vector<Move> order;
+         std::vector<detail::RootCandidate> candidates(moves.size());
++        Move displacedCapture;
+         for(int depth=1;depth<=options.depth;++depth) {
+             DiagnosticIteration row;
+             row.depth=depth;
+@@ -1760,7 +1761,22 @@
+                 }
+                 const bool proven=finalPly || std::abs(best.score)>=mateThreshold;
+                 // Node limits are restricted to the single-thread driver.
+-                progress.accept(root,options,shared,weights,contexts.front()->firstLine,best,proven,0,row,&pool);
++                const Move incumbent=completed.best;
++                const auto& line=contexts.front()->firstLine;
++                // A quiet replacement can mask the former capture for the rest
++                // of a sparse search. Use the last paired iteration's one
++                // comparison only when no new leader needs it. Leave the score
++                // with the incumbent so the bound contributes no main lead.
++                if(paired && depth==detail::pairedEndgameDepth && !proven && options.rootVerification &&
++                   displacedCapture.from>=0 && best.best==incumbent && line.move==incumbent &&
++                   !line.givesCheck && !root.cells[incumbent.to]) {
++                    row.captureUpperGap=detail::captureUpperGap(candidates,displacedCapture,best);
++                    if(row.captureUpperGap>=0) best.best=displacedCapture;
++                }
++                progress.accept(root,options,shared,weights,line,best,proven,0,row,&pool);
++                if(depth>=pairedRootDepth && depth<shared.pairedThrough &&
++                   row.verification==Verification::completed && !(completed.best==incumbent))
++                    displacedCapture=root.cells[incumbent.to]?incumbent:Move{};
+                 accepted=true;
+                 stopIteration=proven;
+             }
+--- a/modules/xiangqi-engine/src/search_diagnostics.hpp
++++ b/modules/xiangqi-engine/src/search_diagnostics.hpp
+@@ -44,7 +44,7 @@
+     std::uint64_t verifyNodes=0, verifyUs=0, verifyBudgetUs=0;
+     bool verifyTimeout=false, deferred=false, parallelVerification=false, forcingChallenge=false;
+     bool pairedEndgame=false, checkingIncumbent=false, rookExchange=false, confirmCheckingLine=false;
+-    int mainLead=0;
++    int mainLead=0, captureUpperGap=-1;
+     Move previousMove,challenger,protectedReply;
+     int oldDepth=0,newDepth=0,previousScore=0,challengerScore=0;
+ };
+--- a/modules/xiangqi-engine/src/search_tactics.hpp
++++ b/modules/xiangqi-engine/src/search_tactics.hpp
+@@ -67,6 +67,16 @@
+         if(!best.result.depth || candidate.result.score>best.result.score || exactTie) best=candidate;
+     }
+     return best.result;
++}
++// Only nominate the previous capture for an independent comparison. Its
++// fail-low is an upper bound, never evidence that it beats the incumbent.
++inline int captureUpperGap(const std::vector<RootCandidate>& candidates,Move displaced,const Result& leader) {
++    for(const auto& c:candidates) {
++        if(c.result.depth!=leader.depth || !(c.result.best==displaced) || c.bound!=RootBound::upper) continue;
++        const int gap=leader.score-c.result.score;
++        return gap>=0 && gap<=closeRootMargin?gap:-1;
++    }
++    return -1;
+ }
+ // A narrow win can require another consecutive, complete comparison. A
+ // repeated main-search move alone never establishes a verified change.
+--- a/modules/xiangqi-engine/cli/diagnostics_report.hpp
++++ b/modules/xiangqi-engine/cli/diagnostics_report.hpp
+@@ -267,6 +267,7 @@
+         if(i.challenger.from>=0) {
+             v.field("previous",i.previousMove); v.field("challenger",i.challenger);
+             v.field("mainLead",i.mainLead); v.field("forcing",i.forcingChallenge);
++            if(i.captureUpperGap>=0) v.field("captureUpperGap",i.captureUpperGap);
+             if(i.checkingIncumbent) v.field("checkingIncumbent",true);
+             if(i.pairedEndgame) v.field("pairedEndgame",true);
+             if(i.rookExchange) v.field("rookExchange",true);
+--- a/modules/xiangqi-engine/tests/engine_tests.cpp
++++ b/modules/xiangqi-engine/tests/engine_tests.cpp
+@@ -867,6 +867,20 @@
+                         "a fail-high at beta needs a wider root search");
+             }
+         }
++        {
++            const Result leader{{35,44},-527,9,100};
++            const Move capture{88,84};
++            auto gap=[&](int score,detail::RootBound bound,int depth=9) {
++                const Result other{capture,score,depth,80};
++                return detail::captureUpperGap({{other,bound}},capture,leader);
++            };
++            require(gap(-543,detail::RootBound::upper)==16,"495efe5: reconsider the displaced capture");
++            require(gap(-552,detail::RootBound::upper)==25 && gap(-553,detail::RootBound::upper)<0,
++                    "only a close capture upper bound qualifies");
++            require(gap(-527,detail::RootBound::exact)<0 && gap(-527,detail::RootBound::lower)<0 &&
++                    gap(-527,detail::RootBound::upper,8)<0 && detail::captureUpperGap({},capture,leader)<0,
++                    "only a current completed fail-low can nominate a capture");
++        }
+         // Removing a cannon screen also uncovers a horse leg. The rook takes
+         // the cannon and the horse recaptures; later both kings move.
+         checkAttackLine("000c00000/000000000/00a000000/000000000/000000000/607008000/002000000/000000000/000000000/000050000",
+--- a/modules/xiangqi-engine/tests/search_diagnostics.py
++++ b/modules/xiangqi-engine/tests/search_diagnostics.py
+@@ -391,6 +391,20 @@
+         assert pair["mainLead"] >= 13 and pair["challengerScore"] - pair["previousScore"] >= 19
+         assert iteration["bestMove"] == "8687" and iteration["publishedDepth"] == 8
+ 
++# 495efe5. The pawn hides the previous cannon capture behind a fail-low.
++# Nominate the capture only for a fresh comparison with the same budget.
++position = "00a000000/00020c000/000070000/00000000e/e00000000/000000000/709000007/000030000/000050060/0034040d0"
++suffix = "00a000000/00020c000/000070000/00000000e/e00000000/000090000/700000007/000030000/000500060/0034040d0,black,45263848"
++args = [exe, "search", position, "black", "9", "0", "2", "--fixed-depth", "--no-root-graph", "--no-exchange-probe",
++        "--reversible", suffix, "--diagnostics", "deep"]
++data = json.loads(subprocess.check_output(args, env=env, text=True, timeout=20))
++pair = data["iterations"][-1]["rootVerification"]
++assert pair["previous"] == "8384" and pair["challenger"] == "7939" and pair["status"] == "completed"
++assert pair["mainLead"] == 0 and pair["captureUpperGap"] == 16 and pair["challengerScore"] > pair["previousScore"]
++assert data["result"]["bestMove"] == "7939" and data["result"]["score"] == pair["challengerScore"]
++capture = next(r for worker in data["workers"] for r in worker["roots"] if r["depth"] == 9 and r["move"] == "7939")
++assert capture["completed"] and capture["score"] <= capture["alpha"]
++
+ # 3ecb6d7. A cannon that has crossed the river needs no home-side protection.
+ position = "000bc0a80/0080b0000/a000d0009/e16000e0e/00e000000/000d60000/707070007/200030000/000040000/003450001"
+ suffix = ("000bc0a80/0080b0000/a000d0009/e16060e0e/00e000000/000000d00/707070007/200000000/000040000/003450301,"

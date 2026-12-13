@@ -47,6 +47,9 @@ public:
         }
         frames.push_back(f);
     }
+    // No legal game can contain a pass. Start a new reversible segment for
+    // the speculative side, and restore the parent's segment with pop().
+    void pushNull() { frames.push_back({0,0,0,0,{},frames.size()+1}); }
     void pop() { frames.pop_back(); }
     Repetition classify(const Position& p) const {
         if(!mayRepeat(p.hash)) return Repetition::none;

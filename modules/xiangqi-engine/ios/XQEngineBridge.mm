@@ -14,6 +14,7 @@ using Clock = std::chrono::steady_clock;
     NSString *_nnuePath;
     std::shared_ptr<const NnueModel> _nnueModel;
     std::mutex _serial;
+    GamePlan _plan; // Accessed only under _serial.
     std::atomic<NSInteger> _generation;
     std::mutex _requests;
     std::shared_ptr<std::atomic<bool>> _active;
@@ -38,6 +39,7 @@ using Clock = std::chrono::steady_clock;
 - (void)clearCache {
     std::lock_guard<std::mutex> lock(_serial);
     _solver.reset();
+    _plan=GamePlan{};
 }
 - (void)cancelRequest:(NSInteger)request {
     std::lock_guard<std::mutex> lock(_requests);
@@ -64,6 +66,7 @@ using Clock = std::chrono::steady_clock;
         Position p=Position::parse([input[@"board"] UTF8String], [input[@"black"] boolValue]);
         Options o;
         o.setGameplayPreset(true);
+        if (gameplaySearch) o.plan=&_plan;
         NSNumber *hintDepth=input[@"hintDepth"];
         if (hintDepth) {
             if (![hintDepth isKindOfClass:[NSNumber class]] || hintDepth.intValue<1 || hintDepth.intValue>64 ||

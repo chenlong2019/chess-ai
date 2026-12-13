@@ -1,0 +1,291 @@
+diff --git a/modules/xiangqi-engine/src/search.cpp b/modules/xiangqi-engine/src/search.cpp
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -446,7 +446,7 @@
+         const bool classical=!weights && !options.nnue;
+         const bool deep=classical && challenger.depth>pairedRootDepth;
+         const bool paired=classical && pool && options.threads==2 &&
+-            (challenger.depth>=pairedRootDepth || row.planUpperGap>=0) && challenger.depth<=shared.pairedThrough;
++            challenger.depth>=pairedRootDepth && challenger.depth<=shared.pairedThrough;
+         row.forcingChallenge=deep && detail::forcingRootMove(root,challenger.best);
+         row.checkingIncumbent=(deep || paired) && line.move==previous.best && line.givesCheck;
+         row.pairedEndgame=paired && deep;
+@@ -463,14 +463,8 @@
+         // Use the idle helper for paired iterations. A quiet exchange offer
+         // still shares the ordinary allowance, even with both probes running.
+         row.parallelVerification=paired || (row.forcingChallenge && pool);
+-        auto remaining=row.forcingChallenge?*shared.verificationLeft:
++        const auto remaining=row.forcingChallenge?*shared.verificationLeft:
+             std::min<Clock::duration>(*shared.verificationLeft,verificationMaxTime);
+-        // An optional strategic comparison cannot consume the whole reserve
+-        // needed for an actual leader change on the following iterations.
+-        if(row.planUpperGap>=0) {
+-            remaining/=3;
+-            if(remaining<=margin) return skip(Verification::budget);
+-        }
+         cutoff=std::min(*shared.deadline,start+remaining)-margin;
+         row.verifyBudgetUs=std::chrono::duration_cast<std::chrono::microseconds>(*cutoff-start).count();
+     }
+@@ -585,28 +579,15 @@
+ 
+     void accept(const Position& root,const Options& options,Shared& shared,const EvalWeights* weights,
+                 const RootLine& line,Result iteration,bool proven,std::uint64_t ordinaryNodes,DiagnosticIteration& row,RootWorkers* pool=nullptr) {
+-        if(row.planUpperGap>=0) {
+-            // A fail-low only nominates a plan. Both independent scores must
+-            // complete and the challenger must also clear the warm leader.
+-            Result probe=iteration;
+-            probe.best=shared.strategy->report.compared;
+-            verifyLeader(root,options,shared,weights,completed,line,probe,ordinaryNodes,recheckNodes,row,pool);
+-            shared.strategy->report.verified=row.verification==Verification::completed;
+-            if(detail::planWins(row,iteration.score)) iteration=probe;
+-            else {
+-                row.keptMainLine=true;
+-                row.pv.clear(); // The outer score needs its own TT prefix.
+-            }
+-        } else if(options.rootVerification && completed.depth && !(iteration.best==completed.best) && !proven) {
++        if(options.rootVerification && completed.depth && !(iteration.best==completed.best) && !proven) {
+             verifyLeader(root,options,shared,weights,completed,line,iteration,ordinaryNodes,recheckNodes,row,pool);
+             if(options.nodeLimit) shared.nodeLimit=options.nodeLimit-recheckNodes;
+         }
+-        const bool mayDefer=!row.keptMainLine && shared.deadline && completed.depth>=shallowAnalysisDepth &&
++        const bool mayDefer=shared.deadline && completed.depth>=shallowAnalysisDepth &&
+             std::abs(iteration.score)<mateThreshold;
+         publish(options,iteration,proven,mayDefer,row);
+         if(auto* strategy=shared.strategy; strategy && completed.depth==row.depth) {
+             if(row.pv.empty()) row.pv=diagnosticPv(root,shared,options,completed);
+-            if(row.planUpperGap>=0) strategy->report.switched=!row.keptMainLine;
+             strategy->published=row.pv;
+             strategy->update(completed);
+         }
+@@ -1615,7 +1596,8 @@
+                 if constexpr(profile && lite) attemptStart=Clock::now();
+                 decayKillers(0);
+                 const auto first=scoreMoves(moves,completed.best,0);
+-                if(shared.strategy && shared.strategy->ready) shared.strategy->report.focus=shared.strategy->focus;
++                if(shared.strategy && shared.strategy->ready && moves.size()>1)
++                    shared.strategy->recordPriority(completed.best);
+                 int high=-infinity;
+                 Move leader;
+                 bool failHigh=false,interrupted=false;
+@@ -1721,8 +1703,8 @@
+                     auto best=std::find(order.begin(),order.end(),completed.best);
+                     if(best!=order.end()) std::rotate(order.begin(),best,order.end());
+                 }
+-                // Preserve the deterministic paired passes. The optional probe
+-                // below gives a close plan its own comparison on shallow runs.
++                // Preserve sibling ownership, bounds and histories throughout
++                // the paired passes. Hints only order the dynamic work queue.
+                 const bool paired=workers==2 && depth<=shared.pairedThrough;
+                 if(shared.strategy && !paired && completed.depth>=pairedRootDepth)
+                     shared.strategy->prioritize(order);
+@@ -1821,26 +1803,8 @@
+                 if(paired && depth==detail::pairedEndgameDepth && !proven && options.rootVerification &&
+                    displacedCapture.from>=0 && best.best==incumbent && line.move==incumbent &&
+                    !line.givesCheck && !root.cells[incumbent.to]) {
+-                    row.captureUpperGap=detail::rootUpperGap(candidates,displacedCapture,best);
++                    row.captureUpperGap=detail::captureUpperGap(candidates,displacedCapture,best);
+                     if(row.captureUpperGap>=0) best.best=displacedCapture;
+-                }
+-                // The paired search can rule out a quiet plan on a narrow
+-                // upper bound. Only nominate it for a fresh, symmetric probe.
+-                // An actual leader change always owns the verification slot.
+-                if(paired && depth>=shallowAnalysisDepth && depth==std::min(options.depth,pairedRootDepth) &&
+-                   !proven && options.rootVerification &&
+-                   shared.strategy && best.best==incumbent && line.move==incumbent &&
+-                   !line.givesCheck && !root.cells[incumbent.to] && !root.check(root.turn)) {
+-                    auto& strategy=*shared.strategy;
+-                    strategy.report.focus=strategy.focus;
+-                    for(Move candidate:{strategy.report.previousPv,strategy.focus}) {
+-                        if(candidate.from<0 || candidate==incumbent) continue;
+-                        const int gap=detail::rootUpperGap(candidates,candidate,best);
+-                        if(gap<0 || gap>detail::closeRootMargin/2) continue;
+-                        strategy.report.compared=candidate;
+-                        row.planUpperGap=gap;
+-                        break;
+-                    }
+                 }
+                 progress.accept(root,options,shared,weights,line,best,proven,0,row,&pool);
+                 if(depth>=pairedRootDepth && depth<shared.pairedThrough &&
+diff --git a/modules/xiangqi-engine/src/search_diagnostics.hpp b/modules/xiangqi-engine/src/search_diagnostics.hpp
+--- a/modules/xiangqi-engine/src/search_diagnostics.hpp
++++ b/modules/xiangqi-engine/src/search_diagnostics.hpp
+@@ -44,15 +44,14 @@
+     std::uint64_t verifyNodes=0, verifyUs=0, verifyBudgetUs=0;
+     bool verifyTimeout=false, deferred=false, parallelVerification=false, forcingChallenge=false;
+     bool pairedEndgame=false, checkingIncumbent=false, rookExchange=false, confirmCheckingLine=false;
+-    int mainLead=0, captureUpperGap=-1, planUpperGap=-1;
+-    bool keptMainLine=false;
++    int mainLead=0, captureUpperGap=-1;
+     Move previousMove,challenger,protectedReply;
+     int oldDepth=0,newDepth=0,previousScore=0,challengerScore=0;
+ };
+ struct StrategyReport {
+-    Move previousPv, focus, taken, compared;
++    Move previousPv, focus, taken;
+     std::vector<Move> opportunities, retained, lost, atRisk, exchanges, restrictions, advances;
+-    bool linked=false, ahead=false, verified=false, switched=false;
++    bool linked=false, ahead=false, pvPriority=false;
+ };
+ struct SearchDiagnostics {
+     StrategyReport strategy;
+diff --git a/modules/xiangqi-engine/src/search_strategy.hpp b/modules/xiangqi-engine/src/search_strategy.hpp
+--- a/modules/xiangqi-engine/src/search_strategy.hpp
++++ b/modules/xiangqi-engine/src/search_strategy.hpp
+@@ -2,13 +2,6 @@
+ #include "search_tactics.hpp"
+ 
+ namespace xiangqi::detail {
+-
+-// Penalize no move. Require a clear score improvement over both estimates
+-// of the incumbent before a voluntary recheck can replace it.
+-inline bool planWins(const DiagnosticIteration& row,int mainScore) {
+-    return row.verification==Verification::completed &&
+-        row.challengerScore>=std::max(mainScore,row.previousScore)+closeRootMargin/2;
+-}
+ 
+ inline bool containsMove(const std::vector<Move>& moves,Move m) {
+     return std::find(moves.begin(),moves.end(),m)!=moves.end();
+@@ -197,6 +190,7 @@
+         focus={};
+         report.atRisk.clear();
+         ready=result.depth>=pairedRootDepth && options.threads==1;
++        if(result.depth<pairedRootDepth && !options.diagnostics) return;
+         if(result.depth<4 || candidates.empty()) return;
+         Position forecast=root;
+         const bool known=published.size()>=2;
+@@ -214,10 +208,14 @@
+             if(priority>best) { best=priority; focus=c.move; }
+         }
+     }
++    void recordPriority(Move leader) {
++        report.focus=focus;
++        report.pvPriority=report.previousPv.from>=0 && !(report.previousPv==leader);
++    }
+     // The current leader always remains first. Change the order only after
+     // the deterministic paired passes, before distributing deep subtrees.
+     void prioritize(std::vector<Move>& order) {
+-        report.focus=focus;
++        recordPriority(order.front());
+         const auto promote=[&](Move m) {
+             if(m.from<0) return;
+             auto it=std::find(order.begin()+1,order.end(),m);
+diff --git a/modules/xiangqi-engine/cli/diagnostics_report.hpp b/modules/xiangqi-engine/cli/diagnostics_report.hpp
+--- a/modules/xiangqi-engine/cli/diagnostics_report.hpp
++++ b/modules/xiangqi-engine/cli/diagnostics_report.hpp
+@@ -268,10 +268,6 @@
+             v.field("previous",i.previousMove); v.field("challenger",i.challenger);
+             v.field("mainLead",i.mainLead); v.field("forcing",i.forcingChallenge);
+             if(i.captureUpperGap>=0) v.field("captureUpperGap",i.captureUpperGap);
+-            if(i.planUpperGap>=0) {
+-                v.field("planUpperGap",i.planUpperGap);
+-                v.field("keptMainLine",i.keptMainLine);
+-            }
+             if(i.checkingIncumbent) v.field("checkingIncumbent",true);
+             if(i.pairedEndgame) v.field("pairedEndgame",true);
+             if(i.rookExchange) v.field("rookExchange",true);
+@@ -349,8 +345,7 @@
+             const auto& x=d.strategy;
+             s.field("opportunitiesEnabled",o.opportunities); s.field("conversionEnabled",o.conversion);
+             s.field("carryPvEnabled",o.carryPv && o.plan!=nullptr);
+-            s.field("linked",x.linked); s.field("ahead",x.ahead); s.field("compared",x.compared);
+-            s.field("verified",x.verified); s.field("switched",x.switched);
++            s.field("linked",x.linked); s.field("ahead",x.ahead); s.field("pvPriority",x.pvPriority);
+             s.field("previousPv",x.previousPv); s.field("focus",x.focus); s.field("taken",x.taken);
+             s.field("opportunities",x.opportunities); s.field("retained",x.retained);
+             s.field("lost",x.lost); s.field("atRisk",x.atRisk);
+diff --git a/modules/xiangqi-engine/tests/engine_tests.cpp b/modules/xiangqi-engine/tests/engine_tests.cpp
+--- a/modules/xiangqi-engine/tests/engine_tests.cpp
++++ b/modules/xiangqi-engine/tests/engine_tests.cpp
+@@ -772,22 +772,6 @@
+ }
+ 
+ void strategyTests() {
+-    // Neither an uncompleted comparison nor a win over a weakened cold
+-    // incumbent is evidence that an alternative beats the main-search line.
+-    DiagnosticIteration row;
+-    row.previousScore=100;
+-    row.challengerScore=150;
+-    for(auto status:{Verification::partial,Verification::time,Verification::budget,Verification::timeout}) {
+-        row.verification=status;
+-        require(!detail::planWins(row,110),"incomplete plan comparison");
+-    }
+-    row.verification=Verification::completed;
+-    require(!detail::planWins(row,160),"do not displace a better main score");
+-    row.previousScore=149;
+-    require(!detail::planWins(row,100),"a one point cold lead cannot promote a plan");
+-    row.previousScore=120;
+-    require(detail::planWins(row,125),"a clear plan improvement can replace the incumbent");
+-
+     Options o;
+     const auto p=Position::parse(initial,0);
+     const auto moves=p.legal();
+@@ -940,13 +924,13 @@
+             const Move capture{88,84};
+             auto gap=[&](int score,detail::RootBound bound,int depth=9) {
+                 const Result other{capture,score,depth,80};
+-                return detail::rootUpperGap({{other,bound}},capture,leader);
++                return detail::captureUpperGap({{other,bound}},capture,leader);
+             };
+             require(gap(-543,detail::RootBound::upper)==16,"495efe5: reconsider the displaced capture");
+             require(gap(-552,detail::RootBound::upper)==25 && gap(-553,detail::RootBound::upper)<0,
+                     "only a close capture upper bound qualifies");
+             require(gap(-527,detail::RootBound::exact)<0 && gap(-527,detail::RootBound::lower)<0 &&
+-                    gap(-527,detail::RootBound::upper,8)<0 && detail::rootUpperGap({},capture,leader)<0,
++                    gap(-527,detail::RootBound::upper,8)<0 && detail::captureUpperGap({},capture,leader)<0,
+                     "only a current completed fail-low can nominate a capture");
+         }
+         // Removing a cannon screen also uncovers a horse leg. The rook takes
+diff --git a/modules/xiangqi-engine/tests/search_strategy.py b/modules/xiangqi-engine/tests/search_strategy.py
+--- a/modules/xiangqi-engine/tests/search_strategy.py
++++ b/modules/xiangqi-engine/tests/search_strategy.py
+@@ -47,6 +47,18 @@
+ assert b['config']['reversiblePlies'] == 0 and b['strategy']['previousPv'] == '5676'
+ assert b['result']['bestMove'] == '4544' and '5654' in b['strategy']['atRisk']
+ assert b['iterations'][-1]['rootVerification']['status'] == 'completed'
++# At the first dynamic layer the current leader stays first. The old plan
++# and the threatened rook move are distinct, legal siblings, in that order.
++for threads in (1, 2):
++    deep = request(origin, 'black', 8, '122443426042', threads=threads, detail='deep')
++    search = serve(first, deep)[1]
++    assert search['strategy']['pvPriority']
++    ranks = {r['rank']: r['move'] for w in search['workers'] for r in w['roots']
++             if r['depth'] == 8 and r['attempt'] == 1}
++    assert (ranks[1], ranks[2]) == ('4544', '5676')
++    if threads == 2:
++        assert ranks[3] == '5654'
++
+ # Production (without diagnostics) must also retain a legal published line.
+ raw, reused = serve(first[:-2], second)
+ assert raw.startswith('bestmove 4342 ') and reused['strategy']['previousPv'] == '5676'
+@@ -58,8 +70,8 @@
+     rejected = serve(first, same)[1]
+     assert not rejected['strategy']['linked'] and rejected['strategy']['previousPv'] == 'none'
+ 
+-# A carried pawn plan competes with a retained rook incursion. The upper
+-# bound only nominates the rook. A losing cold probe cannot replace the PV.
++# A carried pawn plan competes with a retained rook incursion. The early
++# paired comparisons are unchanged, with no promotion on a fail-low.
+ origin = '000bc0008/0008b0000/a070a0900/0000e000e/e00000e00/000000010/700070707/000030600/000040000/100054300'
+ first = request(origin, 'red', 7, '06053136')
+ second = request(origin, 'red', 7, '0605313605043646')
+@@ -67,10 +79,16 @@
+ s = b['strategy']
+ assert a['result']['pv'][:3] == ['0504', '3646', '6665']
+ assert s['linked'] and s['previousPv'] == '6665' and '7572' in s['retained']
+-assert s['compared'] == '7572' and s['verified'] and not s['switched']
+-pair = b['iterations'][-1]['rootVerification']
+-assert pair['keptMainLine'] and pair['mainLead'] == 0 and pair['planUpperGap'] >= 0
+-assert pair['challengerScore'] < pair['previousScore'] and b['result']['bestMove'] == '6665'
++assert not s['pvPriority'] and s['focus'] == 'none'
++assert b['result']['bestMove'] == '6665'
++assert b['iterations'][-1]['rootVerification']['status'] == 'none'
++# Deep siblings can be promoted, with no change to the incumbent or set.
++deep = request(origin, 'red', 8, '0605313605043646', detail='deep')
++deeper = serve(first, deep)[1]
++roots = [x for w in deeper['workers'] for x in w['roots'] if x['depth']==8 and x['attempt']==1]
++order = [r['move'] for r in sorted(roots, key=lambda x:x['rank'])]
++assert deeper['strategy']['focus'] == '7572' and order[:2] == ['6665', '7572']
++assert len(set(order)) == len(order)
+ # A different reply preserves opportunity tracking, but invalidates the old PV.
+ other = serve(first, request(origin, 'red', 7, '0605313605048050'))[1]
+ assert other['strategy']['linked'] and other['strategy']['previousPv'] == 'none'

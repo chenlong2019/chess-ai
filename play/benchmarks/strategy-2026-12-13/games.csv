@@ -1,0 +1,37 @@
+﻿game,phase,red,result,reason,prefixPlies,played,initialRed,source,before_leadAt,before_lostAt,before_2_kept,before_2_changed,before_4_kept,before_4_changed,before_6_kept,before_6_changed,before_revisited,before_returned,after_leadAt,after_lostAt,after_2_kept,after_2_changed,after_4_kept,after_4_changed,after_6_kept,after_6_changed,after_revisited,after_returned
+01-a,opening,before,0-1,checkmate,13,53,0,2ec33d6f370c63d5bb90f78cd54841bb8ab8ab1bcf966594e30dcd69ae73dfed,,,3,6,1,0,0,0,0,0,50,,7,5,4,1,2,1,0,1
+01-b,opening,after,1-0,stalemate,13,96,0,2ec33d6f370c63d5bb90f78cd54841bb8ab8ab1bcf966594e30dcd69ae73dfed,,,11,8,4,3,1,2,0,1,79,,17,7,5,2,0,1,0,2
+02-a,opening,after,1-0,checkmate,14,121,18,01d78bc4d37ae1a9ddf6d5c3b3b3f92cdad9ef2403ba8bcb553ed59ac0b22086,,,26,9,13,4,4,2,1,1,33,,27,12,12,4,5,1,0,2
+02-b,opening,before,1/2-1/2,60 non-capture plies,14,163,18,01d78bc4d37ae1a9ddf6d5c3b3b3f92cdad9ef2403ba8bcb553ed59ac0b22086,53,,33,12,10,7,3,1,1,4,,,28,13,12,8,3,1,4,5
+03-a,opening,before,1-0,checkmate,13,54,-6,2218c107af95a04221c12d903e8c8a7c2260f85b2f24a03281e4e2ffe1531cdc,37,,6,5,2,2,0,0,0,0,,,10,5,3,2,1,0,0,0
+03-b,opening,after,1-0,checkmate,13,52,-6,2218c107af95a04221c12d903e8c8a7c2260f85b2f24a03281e4e2ffe1531cdc,,,8,4,3,1,1,1,1,1,31,,6,5,3,2,1,1,1,0
+04-a,opening,after,1/2-1/2,60 non-capture plies,14,180,-16,9c2057170591ab6c15f8a96dfaa0a184ac6e2179aadf336e7b46eb5ae6e5d7ee,,,25,17,9,3,6,1,5,6,,,28,12,10,7,4,3,5,11
+04-b,opening,before,1/2-1/2,60 non-capture plies,14,213,-16,9c2057170591ab6c15f8a96dfaa0a184ac6e2179aadf336e7b46eb5ae6e5d7ee,,,28,15,15,9,5,2,9,10,52,149,37,17,18,2,5,5,5,15
+05-a,opening,before,1/2-1/2,60 non-capture plies,11,271,21,ec20ffb9e358a737769b3fc6632638b53d447879df5b0bcf854e52b6bcbaf816,,,48,19,15,6,3,2,15,28,226,,42,18,12,16,2,5,15,16
+05-b,opening,after,0-1,checkmate,11,91,21,ec20ffb9e358a737769b3fc6632638b53d447879df5b0bcf854e52b6bcbaf816,42,,23,5,10,3,2,3,0,0,,,14,12,3,6,1,1,0,2
+06-a,opening,after,1-0,checkmate,8,115,30,650ae45d1013a30b13aa86f02ae0f2b72224173f04a39a22b39653fe3f51c0b8,,,22,9,8,7,4,2,0,3,17,,27,8,11,7,8,1,0,2
+06-b,opening,before,1/2-1/2,60 non-capture plies,8,117,30,650ae45d1013a30b13aa86f02ae0f2b72224173f04a39a22b39653fe3f51c0b8,,,23,9,13,7,3,0,6,6,,,19,14,8,3,1,2,3,7
+07-a,middlegame,before,1-0,checkmate,71,76,-36,8bfd63bfd6250d7a3ca25c7d4814d2109e3d904aa798830602819cb5fd1c6304,99,,12,5,6,3,1,0,3,3,,,14,6,6,0,1,1,3,6
+07-b,middlegame,after,1/2-1/2,60 non-capture plies,71,68,-36,8bfd63bfd6250d7a3ca25c7d4814d2109e3d904aa798830602819cb5fd1c6304,,,6,10,4,3,0,1,1,4,,,11,6,4,2,1,1,4,2
+08-a,middlegame,after,0-1,checkmate,32,104,13,6db37f9c6dc2ee2df7a05239c39b895cf1df491dd8515f42011e984286dfbc67,52,,21,6,9,4,3,5,2,2,,,21,6,10,4,4,1,3,3
+08-b,middlegame,before,0-1,checkmate,32,56,13,6db37f9c6dc2ee2df7a05239c39b895cf1df491dd8515f42011e984286dfbc67,,,11,1,3,2,0,1,0,0,68,,9,5,5,3,1,2,0,0
+09-a,middlegame,before,1/2-1/2,60 non-capture plies,33,105,-49,3e0cf08dd5c3e87beb0098f64c8a37d5b70d2ebc5e67fd1608fa6ada4ffad95d,,,19,11,6,7,3,1,3,4,56,83,22,11,5,0,3,0,3,3
+09-b,middlegame,after,1/2-1/2,threefold,33,137,-49,3e0cf08dd5c3e87beb0098f64c8a37d5b70d2ebc5e67fd1608fa6ada4ffad95d,,,32,8,14,2,4,3,5,7,,,33,17,11,10,4,2,3,10
+10-a,middlegame,after,0-1,checkmate,74,70,-274,8bb36c86257ccf606fa8917fd3578d146f49a69f5ce42c335d98c112eb4aa0c9,79,,18,4,11,3,4,2,0,1,,,15,4,6,6,3,2,0,2
+10-b,middlegame,before,0-1,checkmate,74,82,-274,8bb36c86257ccf606fa8917fd3578d146f49a69f5ce42c335d98c112eb4aa0c9,,,13,7,2,3,0,0,0,1,83,,8,9,1,4,0,1,0,1
+11-a,middlegame,before,1-0,checkmate,51,44,733,a79efb7ca1e7dab7e54c33bceabbeef4ce06af506b81b3894f90e2e868cf52a5,56,,9,1,4,2,0,0,0,1,,,9,3,4,2,1,2,0,0
+11-b,middlegame,after,1-0,checkmate,51,30,733,a79efb7ca1e7dab7e54c33bceabbeef4ce06af506b81b3894f90e2e868cf52a5,,,1,3,0,0,0,0,0,1,56,,4,0,2,0,1,0,0,0
+12-a,middlegame,after,1/2-1/2,60 non-capture plies,20,143,59,ba75dd321869e8e9b7935555ac41f8094cc05e3e9cd0bfec2b283fd81f2fee84,,,17,18,5,5,0,2,1,4,,,21,9,5,4,1,0,0,1
+12-b,middlegame,before,1-0,checkmate,20,137,59,ba75dd321869e8e9b7935555ac41f8094cc05e3e9cd0bfec2b283fd81f2fee84,43,,28,18,10,7,6,4,1,6,,,23,9,10,3,3,1,5,8
+13-a,endgame,before,1-0,checkmate,135,108,125,3618b9d727c9743d3ba42a42b6d866d09519ce85877b4267f8fd777c46da68a2,184,,14,9,2,2,0,0,1,1,,,13,12,2,5,0,1,1,10
+13-b,endgame,after,1/2-1/2,60 non-capture plies,135,123,125,3618b9d727c9743d3ba42a42b6d866d09519ce85877b4267f8fd777c46da68a2,,,15,11,3,4,0,2,6,11,,,10,14,3,3,1,2,3,5
+14-a,endgame,after,1/2-1/2,no attacking material,90,117,20,89d14b5366db93437f416391498ce8be25dd942aef9c0efd8608934bfcb8def8,,,8,6,4,0,1,0,8,11,,,15,16,4,2,0,1,3,9
+14-b,endgame,before,1/2-1/2,60 non-capture plies,90,68,20,89d14b5366db93437f416391498ce8be25dd942aef9c0efd8608934bfcb8def8,,,4,9,1,2,0,0,4,2,,,4,7,1,0,0,0,6,6
+15-a,endgame,before,1/2-1/2,60 non-capture plies,157,115,-236,11cbff1b89eb4b9a4cdb23fa8dcb32de69db951818de1a82bc82a187b1f539fa,,,14,2,7,0,3,2,9,11,,,16,15,10,0,5,1,4,10
+15-b,endgame,after,1/2-1/2,60 non-capture plies,157,59,-236,11cbff1b89eb4b9a4cdb23fa8dcb32de69db951818de1a82bc82a187b1f539fa,,,7,15,2,3,1,1,1,5,,,5,2,2,0,0,0,4,5
+16-a,endgame,after,1/2-1/2,60 non-capture plies,90,175,-328,37f63ada33f899d5d50f19e8f808ec230c16633900382718201b7bf5d241ce31,95,,25,12,6,4,1,0,6,12,,,27,17,10,5,2,2,7,14
+16-b,endgame,before,0-1,checkmate,90,90,-328,37f63ada33f899d5d50f19e8f808ec230c16633900382718201b7bf5d241ce31,,,19,6,3,5,0,1,1,2,95,,14,4,3,3,0,0,0,1
+17-a,endgame,before,1/2-1/2,60 non-capture plies,67,233,-11,c192ae3c9cc5f46b6f03a9b4f0e1746224a76e00f257337919cf154f1f8611ef,,,31,23,7,8,3,2,6,13,,,35,19,12,7,2,1,5,12
+17-b,endgame,after,1/2-1/2,60 non-capture plies,67,75,-11,c192ae3c9cc5f46b6f03a9b4f0e1746224a76e00f257337919cf154f1f8611ef,,,17,9,8,4,2,2,0,3,,,11,11,1,3,0,0,0,1
+18-a,endgame,after,0-1,checkmate,52,144,-21,a69cc19a4cb21239f9c4b474ccfcfcb987e61fc72e60b02f4aa9d99b3c30689a,,,21,15,6,3,1,2,7,9,,,14,9,7,3,2,2,7,15
+18-b,endgame,before,1/2-1/2,60 non-capture plies,52,84,-21,a69cc19a4cb21239f9c4b474ccfcfcb987e61fc72e60b02f4aa9d99b3c30689a,,,9,5,0,2,0,0,3,6,,,5,11,0,1,0,0,1,5

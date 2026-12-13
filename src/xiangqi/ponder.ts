@@ -16,7 +16,14 @@ export function choosePonderReply(foreground: Jobs['move'], prepared?: Jobs['mov
       foreground.timing.proven || Math.abs(actual.score) >= cppMateThreshold) return foreground;
   if (!prepared || !ready || prepared.timing.path !== 'cpp' || prepared.timing.workers !== 1 ||
       prepared.timing.book || !Number.isFinite(ready.score) || !Number.isInteger(ready.depth) ||
-      ready.depth < 0 || (!prepared.timing.graph && ready.depth <= actual.depth)) return foreground;
+      ready.depth < 0) return foreground;
+  if (!prepared.timing.graph) {
+    if (!ready.depth || ready.depth < actual.depth) return foreground;
+    // These are two C++ searches of the same position, both scored for the AI.
+    // At equal depth only switch to a different move for a strict score gain.
+    if (ready.depth === actual.depth && (ready.score <= actual.score ||
+        (ready.fx === actual.fx && ready.fy === actual.fy && ready.tx === actual.tx && ready.ty === actual.ty))) return foreground;
+  }
   return { best: ready, timing: { ...foreground.timing, graph: prepared.timing.graph,
     proven: prepared.timing.proven, ponderMs: prepared.timing.searchMs } };
 }

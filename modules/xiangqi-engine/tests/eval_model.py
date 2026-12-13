@@ -1,4 +1,5 @@
 """Check the model interchange and that search uses the same features as the trainer."""
+import json
 import math
 from pathlib import Path
 import subprocess
@@ -32,6 +33,16 @@ def main():
         flags = [flag for m in legal if m != "1716" for flag in ("--ban", m)]
         tokens = run("search", parent, "red", 1, 5000, 1, "--no-root-graph", *flags, "--weights", weights).split()
         assert tokens[:4] == ["bestmove", "1716", "score", str(expected)]
+        # Preserve v1 (including explicit zero weights) and JS feature parity.
+        # The classical search has a different score for a lone rook.
+        weights.write_text(model.replace("1.5", "0.0"), encoding="ascii")
+        raw = run("search", parent, "red", 1, 5000, 1, "--no-root-graph", *flags, "--weights", weights).split()
+        diag = json.loads(run("search", parent, "red", 1, 5000, 1, "--no-root-graph",
+                              "--diagnostics", "lite", "--weights", weights))
+        assert "classicalPhase" not in diag["position"]
+        calibrated = int(run("eval", child, "black", "--search-score"))
+        plain = run("search", parent, "red", 1, 5000, 1, "--no-root-graph", *flags).split()
+        assert calibrated == base + 100 and int(plain[3]) == calibrated and int(raw[3]) == base
         for bad in (model.replace("1.5", "nan"), model.replace("1.5", "65"),
                     model + f"{names[0]} 2\n", "xiangqi-eval-v1\n", model.replace("-v1", "-v0")):
             weights.write_text(bad, encoding="ascii")

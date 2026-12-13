@@ -81,14 +81,17 @@ assert int(worker[2]["nodes"]) < int(worker[1]["nodes"]) / 2, worker
 mate_board = "000bcba00/000000000/0090a0009/00e0e0e0e/000200000/007000707/000070000/000000008/000086000/600005000"
 parallel = search([mate_board, "black", "15", "5000", "2", "--forward-pruning", "1",
                    "--singular-extension", "1"])
-assert parallel["bestmove"] == "8747" and int(parallel["score"]) > 998900, parallel
+# Both rook moves force mate in five plies. The previous 8747 takes seven.
+# engine_tests.cpp checks the five-ply bound directly without selective search.
+assert parallel["bestmove"] in {"8727", "8717"} and int(parallel["score"]) == 998999 - 5, parallel
 
 # Fixed-depth searches ignore MS, including during isolated rechecks.
 fixed = [BOARD, "black", "5", "0", "1", "--profile", "--fixed-depth", "--root-verification", "1"]
 depth_only = search(fixed)
 assert depth_only["depth"] == "5" and depth_only["proven"] == "0" and int(depth_only["root_rechecks"]) > 0
 mate = search([mate_board, "black", "64", "0", "2", "--fixed-depth", "--forward-pruning", "1", "--singular-extension", "1"])
-assert mate["proven"] == "1" and int(mate["depth"]) < 64 and int(mate["score"]) > 998900
+assert mate["proven"] == "1" and int(mate["depth"]) < 64
+assert mate["bestmove"] in {"8727", "8717"} and int(mate["score"]) == 998999 - 5, mate
 requests = [base + ["--fixed-depth"], base, base]
 lines = "".join("\t".join([str(i), "search", *args]) + "\n" for i, args in enumerate(requests))
 output = subprocess.check_output([ENGINE, "serve"], input=lines, text=True, timeout=30,

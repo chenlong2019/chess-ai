@@ -8,7 +8,7 @@ struct FullAttackMap {
     // at least two pieces attack the square, even if they are of the same kind.
     std::uint8_t attacks[2][90]{}, moves[90]{}, cannonTargets[90][4]{};
     bool screens[2][90]{};
-    int counts[2][8]{}, phase=0, placement=0;
+    int counts[2][8]{}, placement=0;
 
     explicit FullAttackMap(const Position& pos) {
         const auto& g=geometry();
@@ -19,7 +19,6 @@ struct FullAttackMap {
             int k=kind(p),c=side(p);
             placement+=detail::signedPlacement(p,s);
             ++counts[c][k];
-            phase+=k==1?2:(k==2||k==6);
             const auto kindBit=1u<<(k-1);
             auto mark=[&](int to) {
                 auto& mask=attacks[c][to];
@@ -130,5 +129,6 @@ struct FullAttackMap {
 };
 }
 int Position::evaluate() const { return detail::scorePosition(*this,FullAttackMap(*this)); }
+int Position::searchScore() const { return detail::scorePosition<false,true>(*this,FullAttackMap(*this)); }
 EvalSample Position::evalSample() const { return detail::samplePosition(*this,FullAttackMap(*this)); }
 }

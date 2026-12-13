@@ -28,10 +28,10 @@ def position_command(row):
 
 
 @contextmanager
-def new_teacher(exe, pv, network=None):
+def new_teacher(exe, pv, network=None, *, timeout=70):
     with subprocess.Popen([str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           encoding="utf8", errors="replace") as proc:
-        timer = threading.Timer(70, proc.kill)
+        timer = threading.Timer(timeout, proc.kill)
         timer.start()
         try:
             send(proc, "uci")

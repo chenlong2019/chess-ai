@@ -1,0 +1,462 @@
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -25,7 +25,6 @@
+ constexpr int checkExtensionPlies=4, pinCheckExtensionPlies=checkExtensionPlies+2;
+ constexpr int shallowAnalysisDepth=5, verificationMinDepth=7;
+ constexpr int pairedRootDepth=7;
+-constexpr int closeRootMargin=value[7]/4;
+ // The incumbent is searched first in every completed attempt after depth one.
+ // Keep its reply in the coordinator, independent of TT collisions and later siblings.
+ struct RootLine {
+@@ -206,7 +205,7 @@
+     TranspositionTable& table;
+     Clock::duration verificationLeft{};
+     Move protectedReply;
+-    int protectedDepth=0;
++    int protectedIteration=0;
+     explicit Shared(TranspositionTable& tt):table(tt) {}
+     std::uint16_t generation=0;
+     std::uint64_t modeKey=0;
+@@ -232,13 +231,15 @@
+     return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
+ }
+ 
+-std::uint64_t searchRuleKey(int ply,int quiet,bool pin,
++std::uint64_t searchRuleKey(int ply,int quiet,bool pin,bool contact,int followRook,
+                             const detail::SearchHistory& repetition) {
+     // Reversible history, the non-capture clock and extension eligibility can
+     // distinguish positions with identical boards.
+     const auto pinPhase=pin?std::uint64_t(pinCheckExtensionPlies-ply)*0x165667b19e3779f9ULL:0;
+     const auto replyPhase=ply==1?0x632be59bd9b4e019ULL:0;
+-    return replyPhase ^ pinPhase ^ (repetition.hasDoubles()?repetition.signature():0) ^
++    const auto contactPhase=contact?0x94d049bb133111ebULL:0;
++    const auto followPhase=std::uint64_t(followRook+1)*0xbf58476d1ce4e5b9ULL;
++    return followPhase ^ contactPhase ^ replyPhase ^ pinPhase ^ (repetition.hasDoubles()?repetition.signature():0) ^
+         (std::uint64_t(quiet)*0x9e3779b97f4a7c15ULL);
+ }
+ 
+@@ -251,6 +252,7 @@
+     int quiet=options.quietPlies;
+     bool pin=false;
+     const auto rootSalt=candidateSalt(options,result.best);
++    int followRook=-1;
+     Move move=result.best;
+     for(int ply=1;ply<=result.depth;++ply) {
+         const bool newPin=detail::createsFlyingGeneralPin(pos,move);
+@@ -263,12 +265,14 @@
+         if(!options.tt || ply==result.depth || repeat!=Repetition::none ||
+            quiet>=nonCaptureLimit || !pos.attackingPieces) break;
+         const auto key=pos.hash^shared.modeKey^rootSalt;
+-        const auto rules=searchRuleKey(ply,quiet,pin,history);
++        const bool contact=ply==2 && detail::adjacentEnemyRook(pos);
++        const auto rules=searchRuleKey(ply,quiet,pin,contact,followRook,history);
+         const Entry hit=shared.probe(key,rules);
+         if(hit.depth<result.depth-ply || hit.bound!=exact || hit.key!=key || hit.ruleKey!=rules ||
+            hit.generation!=shared.generation) break;
+         const auto legal=pos.legal();
+         if(std::find(legal.begin(),legal.end(),hit.best)==legal.end()) break;
++        followRook=contact && detail::onlyKingEscape(pos,legal)?move.to:-1;
+         move=hit.best;
+     }
+     return pv;
+@@ -334,6 +338,9 @@
+         row.verifyBudgetUs=std::chrono::duration_cast<std::chrono::microseconds>(*cutoff-start).count();
+     }
+     ++row.verifyAttempts;
++    // The incumbent was searched first. Even if it failed low, its upper
++    // bound gives a conservative lead. No matching line means no support.
++    if(line.move==previous.best) row.mainLead=challenger.score-line.score;
+     const auto initial=verificationNodes;
+     Options verify=options;
+     verify.depth=challenger.depth;
+@@ -364,10 +371,10 @@
+         // A cold ordering can bury the refutation of the previous leader. If the
+         // main search separated the moves, test that reply at full depth on the
+         // last pass. It must still be generated, legal and win on its own merits.
+-        if(candidate==previous.best && line.move==candidate && challenger.score-line.score>=closeRootMargin &&
++        if(candidate==previous.best && row.mainLead>=detail::closeRootMargin &&
+            verify.lmr && verify.depth>=4 && line.reply.from>=0) {
+             child.protectedReply=line.reply;
+-            child.protectedDepth=verify.depth-1;
++            child.protectedIteration=verify.depth;
+             row.protectedReply=line.reply;
+         }
+         if(options.tt) child.generation=child.table.nextGeneration();
+@@ -432,13 +439,13 @@
+         // An interrupted pair cannot replace the last complete result, even
+         // on the target ply. Before the threshold use the ordinary PV.
+         const bool confirmed=verified || proven || repeated || row.verification==Verification::shallow;
+-        // Parallel sibling order can flip a near tie. Once past the shallow
+-        // iterations, ask for another iteration of support.
+-        const bool closeChange=verified && shared.deadline && options.threads>1 && !repeated &&
++        // Wait only when both searches found a narrow lead. The decision
++        // is independent of whether the incumbent needed LMR protection.
++        row.deferred=verified && shared.deadline && options.threads>1 && !repeated &&
+             completed.depth>=shallowAnalysisDepth && iteration.depth<options.depth &&
+-            row.challengerScore>row.previousScore && row.challengerScore-row.previousScore<closeRootMargin &&
++            detail::needsRootConfirmation(row.mainLead,row.challengerScore-row.previousScore) &&
+             std::abs(iteration.score)<mateThreshold;
+-        if(!closeChange && (!row.verifyAttempts || verified) &&
++        if(!row.deferred && (!row.verifyAttempts || verified) &&
+            detail::shouldPublishIteration(options,completed,iteration,confirmed)) {
+             completed=iteration;
+             completed.proven=proven;
+@@ -508,7 +515,7 @@
+     // Hash-indexed continuation history avoids a 65-million-entry dense table.
+     std::vector<std::uint32_t> continuationHistory=std::vector<std::uint32_t>(2*(1<<16));
+     std::array<Move,maxPly> moveStack{};
+-    Move rootReply;
++    Move rootReply,protectedReply;
+     int id;
+     std::array<int,maxPly> quietPliesAt{};
+     std::array<bool,maxPly> pinChecksAt{};
+@@ -518,8 +525,8 @@
+     bool usePvs=true,useLmr=true,useTt=true,useNmp=true;
+     bool insideQuietTiming=false;
+     static constexpr bool detailed=profile && lite;
+-    std::uint64_t ttKey(int ply) const {
+-        return searchRuleKey(ply,quietPliesAt[ply],pinChecksAt[ply],repetition);
++    std::uint64_t ttKey(int ply,bool contact,int followRook) const {
++        return searchRuleKey(ply,quietPliesAt[ply],pinChecksAt[ply],contact,followRook,repetition);
+     }
+     int historyScore(int mover,Move move) const {
+         return static_cast<int>(history[mover][static_cast<std::size_t>(move.from*90+move.to)]);
+@@ -647,7 +654,7 @@
+     }
+     int lateQuietReduction(int mover,Move m,Move hashMove,int ply,int depth,int index,bool wideWindow) const {
+         if(depth<3 || index<4) return 0;
+-        if(ply==1 && depth==shared.protectedDepth && m==shared.protectedReply) return 0;
++        if(ply==1 && m==protectedReply) return 0;
+         // Keep the original one-ply reduction near the horizon and for
+         // successful refutations. Quiet threats can set up mate several plies later.
+         if(depth<5 || index<(wideWindow?15:7) || m==hashMove ||
+@@ -781,7 +788,7 @@
+         if(depth<6 && own<5) return false;
+         return true;
+     }
+-    int visit(int depth,int alpha,int beta,int ply,int quietPly,bool checked) {
++    int visit(int depth,int alpha,int beta,int ply,int quietPly,bool checked,int followRook=-1) {
+         if(shared.nodeLimit && nodes>=shared.nodeLimit) {
+             shared.stop.store(true,std::memory_order_relaxed);
+             return 0;
+@@ -826,7 +833,8 @@
+         bool quiet=depth<=0;
+         Entry entry;
+         const auto tableKey=pos.hash^tableSalt;
+-        const auto ruleKey=useTt?ttKey(ply):0;
++        const bool contact=ply==2 && checked && detail::adjacentEnemyRook(pos);
++        const auto ruleKey=useTt?ttKey(ply,contact,followRook):0;
+         if(useTt) {
+             if constexpr(profile) ++stats.ttProbes;
+             {
+@@ -1047,6 +1055,8 @@
+         bool bestWasReduced=false,ttFirst=false;
+         int index=0;
+         const int mover=pos.turn; // LMP and LMR run after make() has switched sides.
++        // At ply 2 the generator always returns the complete evasion list.
++        const bool forcedEscape=contact && !quiet && detail::onlyKingEscape(pos,moves);
+         for(std::size_t i=0;i<moves.size() || staged;++i) {
+             if(staged && i==1) {
+                 // Rebuild only after a failed hash cutoff, including a banned
+@@ -1066,6 +1076,8 @@
+             }
+             const Move m=orderedMove(moves,ply,first,i);
+             moveStack[ply]=m;
++            const bool cannonReply=ply==1 && useLmr && depth>=3 && index>=4 && !checked &&
++                !pos.cells[m.to] && detail::cannonBetweenRooks(pos,m.from);
+             const bool rookThreat=ply==1 && depth>=3 && detail::newlyAttacksLooseRook(pos,m);
+             const bool pin=!quiet && detail::createsFlyingGeneralPin(pos,m);
+             // Only a recapture worth more than victim + margin can fail SEE.
+@@ -1128,19 +1140,32 @@
+             // one extra move by each side, even if a king leaves the file to evade.
+             pinChecksAt[ply+1]=ply+1<pinCheckExtensionPlies && (pinChecksAt[ply] || (pin && ply<checkExtensionPlies));
+             const bool extendCheck=!quiet && givesCheck && (ply<checkExtensionPlies || pinChecksAt[ply]);
+-            const int extension=(extendCheck || rookThreat)?1:(singularExtension && m==entry.best?1:0);
++            // A contact check with just one king retreat can hide a second
++            // threat. Follow through one more move by each side, only at ply 2.
++            if constexpr(lite) counters.forcedEscapeExtensions+=forcedEscape;
++            const int extension=forcedEscape?2:int(extendCheck || rookThreat || (singularExtension && m==entry.best));
+             const int next=depth-1+extension;
+             const auto moveStart=nodes;
+             int score;
+             int reduce=0;
+-            if(quiet || !index) score=-visit(next,-beta,-alpha,ply+1,quietPly+quiet,givesCheck);
+-            else {
++            if(quiet || !index) {
++                // Only the direct child of this forced evasion gets the hint.
++                score=-visit(next,-beta,-alpha,ply+1,quietPly+quiet,givesCheck,
++                             forcedEscape?moveStack[1].to:-1);
++            } else {
+                 const bool reducible=!cap && !checked && !givesCheck && !pin && !rookThreat;
+                 if constexpr(lite) {
+                     ++counters.pvsEligible;
+                     counters.lmrEligible+=reducible && depth>=3 && index>=4;
+                 }
+                 reduce=useLmr && reducible?lateQuietReduction(mover,m,entry.best,ply,depth,index,beta-original>1):0;
++                if(reduce && cannonReply) {
++                    if constexpr(lite) ++counters.cannonReplyProtections;
++                    reduce=0;
++                } else if(reduce && m.from==followRook && detail::rookTargetsMinor(pos,m.to)) {
++                    if constexpr(lite) ++counters.rookFollowupProtections;
++                    reduce=0;
++                }
+                 if constexpr(profile) stats.pvsTrials+=usePvs;
+                 if constexpr(profile) if(reduce) ++stats.lmrTrials;
+                 // With PVS disabled, LMR uses the ordinary parent window for both attempts.
+@@ -1321,6 +1346,7 @@
+         tableSalt=shared.modeKey^candidateSalt(options,move);
+         pinChecksAt[1]=detail::createsFlyingGeneralPin(pos,move);
+         const int tempo=rootTempoPenalty(move,pos.cells[move.to]!=0,options);
++        const bool guardThreat=depth>=3 && detail::generalSupportsRookThreat(pos,move);
+         int captured=make(move);
+         quietPliesAt[1]=captured?0:quietPliesAt[0]+1;
+         int cost=0;
+@@ -1335,7 +1361,11 @@
+         // remains <= alpha, including the unpenalized draw and mate scores.
+         const int rawBeta=std::min(infinity,beta+cost+rootPenalty);
+         rootReply=Move{};
+-        int score=-visit(depth-1,-rawBeta,cost?infinity:-alpha,1,0,givesCheck);
++        // Key protection to the outer iteration, even for an extended root.
++        protectedReply=depth==shared.protectedIteration?shared.protectedReply:Move{};
++        const int extension=guardThreat && !givesCheck?2:0;
++        if constexpr(lite) counters.rookGuardExtensions+=extension!=0;
++        int score=-visit(depth-1+extension,-rawBeta,cost?infinity:-alpha,1,0,givesCheck);
+         if(score!=0 && std::abs(score)<mateThreshold) score-=cost;
+         undo(move,captured);
+         if(score!=0 && std::abs(score)<mateThreshold) score-=rootPenalty;
+--- a/modules/xiangqi-engine/src/search_counters.hpp
++++ b/modules/xiangqi-engine/src/search_counters.hpp
+@@ -24,6 +24,7 @@
+     F(futilityEligible) F(futilityPrunes) F(reverseFutilityChecks) F(reverseFutilityPrunes) \
+     F(razorChecks) F(razorAttempts) F(razorCuts) F(razorNodes) F(lateMovePrunes) \
+     F(seeCalls) F(seePositive) F(seeNegative) F(seeCuts) F(seeRecursionNodes) F(deltaPrunes) \
++    F(cannonReplyProtections) F(rookFollowupProtections) F(forcedEscapeExtensions) F(rookGuardExtensions) \
+     F(singularChecks) F(singularVerifications) F(singularExtensions) F(singularVerificationNodes) \
+     F(singularExtendedMoveNodes) F(exchangeLookups) F(exchangeHits) \
+     F(ttProbeNs) F(orderingNs) F(generationNs) F(evalNs) F(seeNs) F(nmpNs) F(lmrResearchNs) F(pvsResearchNs) F(qsearchNs)
+--- a/modules/xiangqi-engine/src/search_diagnostics.hpp
++++ b/modules/xiangqi-engine/src/search_diagnostics.hpp
+@@ -42,7 +42,8 @@
+     int verifyAttempts=0, verifyCompleted=0, verifySkipped=0;
+     Verification verification=Verification::none;
+     std::uint64_t verifyNodes=0, verifyUs=0, verifyBudgetUs=0;
+-    bool verifyTimeout=false;
++    bool verifyTimeout=false, deferred=false;
++    int mainLead=0;
+     Move previousMove,challenger,protectedReply;
+     int oldDepth=0,newDepth=0,previousScore=0,challengerScore=0;
+ };
+--- a/modules/xiangqi-engine/src/search_tactics.hpp
++++ b/modules/xiangqi-engine/src/search_tactics.hpp
+@@ -1,8 +1,16 @@
+ #pragma once
+-#include "xiangqi.hpp"
++#include "attack_geometry.hpp"
+ #include <algorithm>
++#include <cstdlib>
+ 
+ namespace xiangqi::detail {
++
++inline constexpr int closeRootMargin=value[7]/4;
++// Only called for a completed pair. A clear main-search lead corroborated
++// by a smaller independent win does not require a third search.
++inline bool needsRootConfirmation(int mainLead,int verifiedLead) {
++    return mainLead<closeRootMargin && verifiedLead>0 && verifiedLead<closeRootMargin;
++}
+ 
+ enum class RootBound { exact, upper, lower };
+ struct RootCandidate {
+@@ -36,6 +44,49 @@
+ // Both positions are distinct coordinates on one rank or file.
+ inline unsigned occupiedBetween(unsigned occupancy,int a,int b) {
+     return occupancy & ((1u<<std::max(a,b))-(1u<<(std::min(a,b)+1)));
++}
++
++// A cannon leaving a contested square can open its own rook's line.
++// This is a geometric ordering hint, so a pinned rook can count as well.
++inline bool cannonBetweenRooks(const Position& pos,int square) {
++    if(pos.cells[square]!=6+7*pos.turn) return false;
++    const auto lines=attack::lineReach(square,pos.ranks[square/9],pos.files[square%9]);
++    return (lines.direct & pos.pieces[1]).any() && (lines.direct & pos.pieces[8]).any();
++}
++
++inline bool adjacentEnemyRook(const Position& pos) {
++    const int king=pos.king[pos.turn];
++    auto rooks=pos.pieces[1+7*(1-pos.turn)];
++    while(rooks.any()) {
++        const int rook=rooks.pop();
++        if(std::abs(king/9-rook/9)+std::abs(king%9-rook%9)==1) return true;
++    }
++    return false;
++}
++
++inline bool onlyKingEscape(const Position& pos,const std::vector<Move>& legal) {
++    return legal.size()==1 && legal.front().from==pos.king[pos.turn] && !pos.cells[legal.front().to];
++}
++
++// After the checking rook moves again, look for a threat to a horse or cannon.
++inline bool rookTargetsMinor(const Position& pos,int square) {
++    const auto reach=attack::lineReach(square,pos.ranks[square/9],pos.files[square%9]);
++    const int offset=7*pos.turn;
++    return (reach.direct & (pos.pieces[2+offset]|pos.pieces[6+offset])).any();
++}
++
++// Before a legal rook move. The rook occupies its general's open file,
++// threatening an advisor that the opposing general cannot recapture on.
++inline bool generalSupportsRookThreat(const Position& pos,Move move) {
++    if(kind(pos.cells[move.from])!=1 || pos.cells[move.to]) return false;
++    const int file=move.to%9,rank=move.to/9,king=pos.king[pos.turn];
++    if(move.from%9==file || file!=king%9 || occupiedBetween(pos.files[file],king/9,rank)) return false;
++    auto guards=pos.pieces[4+7*(1-pos.turn)];
++    while(guards.any()) {
++        const int guard=guards.pop();
++        if(guard%9==file && !occupiedBetween(pos.files[file],rank,guard/9)) return true;
++    }
++    return false;
+ }
+ 
+ // Before a legal move: a general can pin an enemy piece to its file without giving check.
+--- a/modules/xiangqi-engine/cli/diagnostics_report.hpp
++++ b/modules/xiangqi-engine/cli/diagnostics_report.hpp
+@@ -265,9 +265,11 @@
+         if(i.verifyBudgetUs) v.field("budgetUs",i.verifyBudgetUs); else v.field("budgetUs",nullptr);
+         if(i.verifyAttempts) {
+             v.field("previous",i.previousMove); v.field("challenger",i.challenger);
++            v.field("mainLead",i.mainLead);
+             if(i.protectedReply.from>=0) v.field("protectedReply",i.protectedReply);
+             v.field("previousDepth",i.oldDepth); v.field("challengerDepth",i.newDepth);
+             if(i.verifyCompleted) {
++                v.field("deferred",i.deferred);
+                 v.field("previousScore",i.previousScore); v.field("challengerScore",i.challengerScore);
+             }
+         }
+--- a/modules/xiangqi-engine/tests/engine_tests.cpp
++++ b/modules/xiangqi-engine/tests/engine_tests.cpp
+@@ -79,6 +79,47 @@
+           1,blackRook,false,"second red rook defends B0");
+     check("000000000/0000c0000/000000000/080000000/000000000/000000000/000000000/000000000/000000000/010500000",
+           1,{28,37},false,"sliding down the same open file adds no threat");
++}
++void checkRootTactics() {
++    auto red=Position::parse("00ab0c000/0006b0600/080d00000/e000e0000/000100a0e/021000e00/700070007/000020d00/000050000/003008000",1);
++    require(detail::cannonBetweenRooks(red,21),"both rooks see the cannon on D7");
++    require(!detail::cannonBetweenRooks(red,69),"other cannon is not attacked by a rook");
++    require(!detail::adjacentEnemyRook(red),"black king has no adjacent red rook");
++    const Move check{86,77};
++    require(red.isLegal(check),"F0-F1 is a legal check");
++    red.make(check);
++    require(detail::adjacentEnemyRook(red) && red.check(0),"rook gives a contact check");
++    require(red.legal()==std::vector<Move>{{76,85}},"only E1-E0 evades the check");
++    red.make({76,85});
++    require(!detail::adjacentEnemyRook(red),"no contact with black king after forced escape");
++    require(red.isLegal({77,68}),"F1-F2 is a legal follow-up");
++    red.make({77,68});
++    require(detail::rookTargetsMinor(red,68),"rook follows up by attacking the horse on E2");
++
++    const auto threat=[](const char* board,int turn,Move move,bool expected) {
++        const auto pos=Position::parse(board,turn);
++        require(pos.isLegal(move) && detail::generalSupportsRookThreat(pos,move)==expected,
++                "general-backed rook threat: "+move.code());
++    };
++    threat("0000cb000/000000000/000000000/000000000/000000000/000000000/010000000/000000000/000005000/000000000",
++           0,{55,59},true);
++    threat("000000000/000c00000/000000000/000000080/000000000/000000000/000000000/000000000/000000000/000450000",
++           1,{34,30},true);
++    threat("0000cb000/000000000/000000000/000000000/000000000/000000000/010000000/000007000/000005000/000000000",
++           0,{55,59},false); // Blocked support.
++    threat("0000cb000/000000000/000000000/00000e000/000000000/000000000/010000000/000000000/000005000/000000000",
++           0,{55,59},false); // Blocked attack.
++    threat("0000cb000/000000000/000000000/000000000/000000000/000000000/010000000/000000000/000500000/000000000",
++           0,{55,59},false); // General on another file.
++
++    // Main and isolated scores from the old depth-seven failure on 6bb9035.
++    require(!detail::needsRootConfirmation(368-315,329-315),"two supporting searches suffice");
++    require(!detail::needsRootConfirmation(25,1),"clear main advantage at boundary");
++    require(!detail::needsRootConfirmation(1,25),"clear verification advantage at boundary");
++    require(detail::needsRootConfirmation(24,24),"two narrow wins can still require confirmation");
++    require(detail::needsRootConfirmation(0,1),"missing main line gives no support");
++    require(!detail::needsRootConfirmation(70,0) && !detail::needsRootConfirmation(70,-2),
++            "no delay when recheck retains the incumbent");
+ }
+ void checkPalaceCongestion() {
+     const auto open=Position::parse(
+@@ -387,6 +428,7 @@
+         checkShortMate();
+         checkFlyingGeneralPins();
+         checkLooseRookThreats();
++        checkRootTactics();
+         checkPalaceCongestion();
+         checkEvaluationEdgeCases();
+         checkTranspositionPersistence();
+--- a/modules/xiangqi-engine/tests/search_diagnostics.py
++++ b/modules/xiangqi-engine/tests/search_diagnostics.py
+@@ -165,6 +165,13 @@
+             used += check["elapsedUs"]
+             if not check["completed"]:
+                 assert iteration["publishedDepth"] < iteration["depth"]
++                assert "deferred" not in check and "challengerScore" not in check
++            elif check["deferred"]:
++                assert threads > 1 and check["mainLead"] < 25
++                assert 0 < check["challengerScore"] - check["previousScore"] < 25
++                assert iteration["publishedDepth"] < iteration["depth"]
++            else:
++                assert iteration["publishedDepth"] == iteration["depth"]
+ 
+ 
+ # A non-capture at ply 59 proves an immediate draw. It is a completed
+@@ -192,6 +199,7 @@
+     data = json.loads(subprocess.check_output(command, env=env, text=True, timeout=15))
+     pair = data["iterations"][-1]["rootVerification"]
+     assert pair["status"] == "completed" and pair["previous"] == "0402", pair
++    assert pair["mainLead"] >= 25 and not pair["deferred"]
+     assert pair["protectedReply"] == "6254" and pair["previousScore"] < pair["challengerScore"], pair
+     assert data["result"]["bestMove"] == pair["challenger"] == "1426"
+     cold = json.loads(subprocess.check_output(command + ["--tt", "0"], env=env, text=True, timeout=15))
+@@ -204,3 +212,47 @@
+         stopped = json.loads(subprocess.check_output(command + ["--nodes", str(limit)], env=env, text=True, timeout=15))
+         assert stopped["result"]["nodes"] == limit and stopped["result"]["bestMove"] == "0402"
+         assert stopped["iterations"][-1]["rootVerification"]["status"] == "partial"
++
++
++# CCPD 6bb9035 and c8c5f52. Preserve the reversible suffix, including the
++# original side to move. Both are comparisons between teacher-scored options.
++tactical_cases = [
++    ("00ab0c000/0060b0600/080d00000/e000e0000/000100a0e/021000e00/700070007/000020d00/000050000/003008000",
++     "00ab0c000/0000b0600/086da0000/e000e0e00/00000000e/021000000/700070207/0000d0000/000100000/003058000,"
++     "red,49484767383463642221646566474264", {"6162", "6165", "2565"}, ["forcedEscapeExtensions", "cannonReplyProtections", "rookFollowupProtections"]),
++    ("00a0cb000/0000b0000/0000a0000/e2000070e/000060d00/000800000/710000007/000000000/000045000/000400000",
++     "00a0cb000/0000b0000/0000a0000/e2000070e/000060000/000800000/700000007/000000d00/010045000/000400000,"
++     "black,676618166664", {"1656"}, ["rookGuardExtensions"]),
++]
++for board, history, preferred, counters in tactical_cases:
++    for threads in (1, 2):
++        for depth in (4, 5, 6):
++            args = [exe, "search", board, "red", str(depth), "0", str(threads), "--fixed-depth",
++                    "--no-root-graph", "--no-exchange-probe", "--reversible", history, "--diagnostics", "lite"]
++            data = json.loads(subprocess.check_output(args, env=env, text=True, timeout=15))
++            result = data["result"]
++            assert result["completedDepth"] == depth and result["bestMove"] in preferred, result
++            for key in counters:
++                assert data["counters"][key] == sum(w["counters"][key] for w in data["workers"]) > 0
++            if depth == 5 and threads == 1 and "cannonReplyProtections" in counters:
++                disabled = json.loads(subprocess.check_output(args + ["--lmr", "0"], env=env, text=True, timeout=15))
++                assert disabled["counters"]["cannonReplyProtections"] == disabled["counters"]["rookFollowupProtections"] == 0
++
++
++# Reversing file order used to demote the quiet rook follow-up in this line.
++board, history, preferred, _ = tactical_cases[0]
++origin, side, moves = history.split(",")
++
++
++def mirror_board(board):
++    return "/".join(rank[::-1] for rank in board.split("/"))
++
++
++def mirror_moves(codes):
++    return "".join(str(8 - int(c)) if i % 2 == 0 else c for i, c in enumerate(codes))
++
++
++args = [exe, "search", mirror_board(board), "red", "5", "0", "2", "--fixed-depth", "--no-root-graph",
++        "--no-exchange-probe", "--reversible", f"{mirror_board(origin)},{side},{mirror_moves(moves)}", "--diagnostics", "lite"]
++data = json.loads(subprocess.check_output(args, env=env, text=True, timeout=15))
++assert mirror_moves(data["result"]["bestMove"]) in preferred and data["counters"]["rookFollowupProtections"] > 0

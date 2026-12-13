@@ -1,0 +1,102 @@
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -24,6 +24,7 @@
+ constexpr int mateThreshold=mate-maxPly-graphWinScore;
+ constexpr int checkExtensionPlies=4, pinCheckExtensionPlies=checkExtensionPlies+2;
+ constexpr int shallowAnalysisDepth=5, verificationMinDepth=7;
++constexpr int pairedRootDepth=7;
+ constexpr auto verificationMinTime=std::chrono::milliseconds(100);
+ constexpr auto verificationMaxTime=std::chrono::milliseconds(150);
+ 
+@@ -1274,6 +1275,12 @@
+         quietPliesAt[0]=options.quietPlies;
+         repetition.init(options.reversibleHistory);
+     }
++    // Snapshot the coordinator's ordering before either worker can change its history.
++    void orderRoot(std::vector<Move>& moves,Move pv) {
++        if(moves.size()<2) return;
++        scoreMoves(moves,pv,0);
++        sortScoredMoves(moves,0);
++    }
+     Result searchRoot(Move move,int depth,int alpha,int beta,const Options& options) {
+         Result result{move,0,0,nodes};
+         if(expired()) return result;
+@@ -1527,41 +1534,52 @@
+                 if constexpr(profile && lite) attemptStart=Clock::now();
+                 order=moves;
+                 std::fill(candidates.begin(),candidates.end(),detail::RootCandidate{});
+-                if(completed.depth>0) {
++                if(workers==2) contexts.front()->orderRoot(order,completed.depth?completed.best:Move{});
++                else if(completed.depth>0) {
+                     auto best=std::find(order.begin(),order.end(),completed.best);
+                     if(best!=order.end()) std::rotate(order.begin(),best,order.end());
+                 }
+-                std::atomic<std::size_t> next{0};
+-                std::atomic<int> alpha{rootAlpha};
+                 std::atomic<bool> failedHigh{false};
+-                auto searchOne=[&](int id,std::size_t index) {
+-                    const int candidateAlpha=alpha.load(std::memory_order_relaxed);
+-                    const auto result=contexts[id]->rootCandidate(order[index],depth,candidateAlpha,rootBeta,
++                auto stopped=[&] {return shared.stop.load(std::memory_order_relaxed) ||
++                                        failedHigh.load(std::memory_order_relaxed);};
++                auto searchOne=[&](int id,std::size_t index,int alpha) {
++                    const auto result=contexts[id]->rootCandidate(order[index],depth,alpha,rootBeta,
+                                                                  options,aspirationAttempt+1,int(index+1));
+-                    if(result.depth!=depth) return;
+-                    candidates[index]={result,detail::rootBound(result.score,candidateAlpha,rootBeta)};
++                    if(result.depth!=depth) return alpha;
++                    candidates[index]={result,detail::rootBound(result.score,alpha,rootBeta)};
+                     if(result.score>=rootBeta) {
+                         failedHigh.store(true,std::memory_order_relaxed);
+-                        return;
++                        return alpha;
+                     }
+-                    int observed=alpha.load(std::memory_order_relaxed);
+-                    while(result.score>observed && !alpha.compare_exchange_weak(observed,result.score,
+-                          std::memory_order_relaxed,std::memory_order_relaxed)) {}
++                    return std::max(alpha,result.score);
+                 };
+-                auto stopped=[&] {return shared.stop.load(std::memory_order_relaxed) ||
+-                                        failedHigh.load(std::memory_order_relaxed);};
+-                // Establish a bound with last iteration's PV before dispatching siblings.
+-                if(completed.depth) {
+-                    searchOne(0,0);
+-                    next.store(1,std::memory_order_relaxed);
+-                }
+-                if(!stopped()) pool.run([&](int id) {
+-                    while(!stopped()) {
+-                        const auto index=next.fetch_add(1,std::memory_order_relaxed);
+-                        if(index>=order.size()) break;
+-                        searchOne(id,index);
+-                    }
+-                });
++                // Start both workers with the same bound. In the early iterations
++                // keep sibling ownership and alpha updates independent of timing.
++                const bool paired=workers==2 && depth<=pairedRootDepth;
++                const bool first=completed.depth || paired;
++                const int initial=first?searchOne(0,0,rootAlpha):rootAlpha;
++                if(paired && !stopped()) {
++                    pool.run([&](int id) {
++                        int alpha=initial;
++                        for(std::size_t index=2-id;index<order.size() && !stopped();index+=2)
++                            alpha=searchOne(id,index,alpha);
++                    });
++                } else if(!stopped()) {
++                    // Deep subtrees vary greatly in cost. Let the first idle
++                    // worker take the next sibling and share improved bounds.
++                    std::atomic<std::size_t> next{first?1u:0u};
++                    std::atomic<int> alpha{initial};
++                    pool.run([&](int id) {
++                        while(!stopped()) {
++                            const auto index=next.fetch_add(1,std::memory_order_relaxed);
++                            if(index>=order.size()) break;
++                            int observed=alpha.load(std::memory_order_relaxed);
++                            const int score=searchOne(id,index,observed);
++                            while(score>observed && !alpha.compare_exchange_weak(observed,score,
++                                  std::memory_order_relaxed,std::memory_order_relaxed)) {}
++                        }
++                    });
++                }
+                 const bool high=failedHigh.load(std::memory_order_relaxed);
+                 if constexpr(lite) recordAttempt(row,aspirationAttempt,rootAlpha,rootBeta,totalNodes()-before,
+                     profile ? microsSince(attemptStart):0,high,false);

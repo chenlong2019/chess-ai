@@ -1283,7 +1283,7 @@ export default function App() {
                 : game.lastAI.sample.timing?.book === 'chessdb-opening' ? '云库开局'
                 : game.lastAI.sample.timing?.book === 'chessdb-endgame' ? '云库残局'
                 : game.lastAI.sample.source === 'book' ? '开局谱' : game.lastAI.sample.source === 'forced' ? '唯一合法着' : '备用着法 · 暂无评分'}</Text>}
-            <MoveAnalysis moves={game.candidates} turn={game.turn} finished={game.finished} />
+            <MoveAnalysis moves={game.candidates} turn={game.turn} finished={game.finished} computer={game.settings[game.turn] === 'ai'} />
           </>}
           {game.showHints && <View>
             <Text style={styles.label}>走法提示</Text>

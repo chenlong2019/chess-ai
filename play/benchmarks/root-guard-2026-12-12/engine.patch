@@ -1,0 +1,447 @@
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -311,7 +311,7 @@
+
+ // Both candidates have already passed all root filters. Search exactly one at
+ // a time with fresh histories, the same read-only proofs and a private TT.
+-bool verifyLeader(const Position& root,const Options& options,Shared& shared,const EvalWeights* weights,
++void verifyLeader(const Position& root,const Options& options,Shared& shared,const EvalWeights* weights,
+                   const Result& previous,const RootLine& line,Result& challenger,std::uint64_t ordinaryNodes,
+                   std::uint64_t& verificationNodes,DiagnosticIteration& row) {
+     auto* report=options.diagnostics;
+@@ -319,7 +319,6 @@
+     auto skip=[&](Verification status) {
+         row.verification=status;
+         ++row.verifySkipped;
+-        return false;
+     };
+     std::optional<Clock::time_point> cutoff;
+     // Start at the expensive iterations. Short, explicitly depth-limited
+@@ -329,6 +328,11 @@
+     const int startDepth=options.nnue || weights ? shallowAnalysisDepth : verificationMinDepth;
+     if(options.depth>shallowAnalysisDepth && challenger.depth<std::min(options.depth,startDepth))
+         return skip(Verification::shallow);
++    row.previousMove=previous.best;
++    row.challenger=challenger.best;
++    // The incumbent was searched first. Even if it failed low, its upper
++    // bound gives a conservative lead. No matching line means no support.
++    if(line.move==previous.best) row.mainLead=challenger.score-line.score;
+     if(shared.deadline) {
+         if(*shared.deadline-start<=verificationMinTime) return skip(Verification::time);
+         // Keep a small margin for the periodic clock check and unwinding the last probe.
+@@ -338,9 +342,6 @@
+         row.verifyBudgetUs=std::chrono::duration_cast<std::chrono::microseconds>(*cutoff-start).count();
+     }
+     ++row.verifyAttempts;
+-    // The incumbent was searched first. Even if it failed low, its upper
+-    // bound gives a conservative lead. No matching line means no support.
+-    if(line.move==previous.best) row.mainLead=challenger.score-line.score;
+     const auto initial=verificationNodes;
+     Options verify=options;
+     verify.depth=challenger.depth;
+@@ -405,8 +406,6 @@
+     row.verifyTimeout=timeout;
+     row.verifyNodes=verificationNodes-initial;
+     row.verifyUs=std::chrono::duration_cast<std::chrono::microseconds>(end-start).count();
+-    row.previousMove=previous.best;
+-    row.challenger=challenger.best;
+     row.oldDepth=oldMove.depth;
+     row.newDepth=newMove.depth;
+     if(complete) {
+@@ -417,44 +416,22 @@
+         // candidate's actual proof depth in the diagnostics above.
+         challenger.depth=verify.depth;
+     }
+-    return complete;
+ }
+
+ // Both root drivers publish only complete iterations and spend one common
+ // node/time budget across all leader changes, including aspiration retries.
+-struct RootProgress {
+-    Result completed;
+-    Move pendingLeader;
+-    int pendingDepth=0;
++struct RootProgress : detail::RootPublication {
+     std::uint64_t recheckNodes=0;
+
+     void accept(const Position& root,const Options& options,Shared& shared,const EvalWeights* weights,
+                 const RootLine& line,Result iteration,bool proven,std::uint64_t ordinaryNodes,DiagnosticIteration& row) {
+-        const bool repeated=pendingDepth==iteration.depth-1 && iteration.best==pendingLeader;
+-        bool verified=false;
+         if(options.rootVerification && completed.depth && !(iteration.best==completed.best) && !proven) {
+-            verified=verifyLeader(root,options,shared,weights,completed,line,iteration,ordinaryNodes,recheckNodes,row);
++            verifyLeader(root,options,shared,weights,completed,line,iteration,ordinaryNodes,recheckNodes,row);
+             if(options.nodeLimit) shared.nodeLimit=options.nodeLimit-recheckNodes;
+         }
+-        // An interrupted pair cannot replace the last complete result, even
+-        // on the target ply. Before the threshold use the ordinary PV.
+-        const bool confirmed=verified || proven || repeated || row.verification==Verification::shallow;
+-        // Wait only when both searches found a narrow lead. The decision
+-        // is independent of whether the incumbent needed LMR protection.
+-        row.deferred=verified && shared.deadline && options.threads>1 && !repeated &&
+-            completed.depth>=shallowAnalysisDepth && iteration.depth<options.depth &&
+-            detail::needsRootConfirmation(row.mainLead,row.challengerScore-row.previousScore) &&
++        const bool mayDefer=shared.deadline && completed.depth>=shallowAnalysisDepth &&
+             std::abs(iteration.score)<mateThreshold;
+-        if(!row.deferred && (!row.verifyAttempts || verified) &&
+-           detail::shouldPublishIteration(options,completed,iteration,confirmed)) {
+-            completed=iteration;
+-            completed.proven=proven;
+-            pendingDepth=0;
+-        } else {
+-            pendingLeader=iteration.best;
+-            // A partial comparison cannot count as the first of two votes.
+-            pendingDepth=row.verifyAttempts && !verified ? 0 : iteration.depth;
+-        }
++        publish(options,iteration,proven,mayDefer,row);
+     }
+ };
+
+@@ -1077,7 +1054,7 @@
+             const Move m=orderedMove(moves,ply,first,i);
+             moveStack[ply]=m;
+             const bool cannonReply=ply==1 && useLmr && depth>=3 && index>=4 && !checked &&
+-                !pos.cells[m.to] && detail::cannonBetweenRooks(pos,m.from);
++                detail::rookBackedCannonReply(pos,m);
+             const bool rookThreat=ply==1 && depth>=3 && detail::newlyAttacksLooseRook(pos,m);
+             const bool pin=!quiet && detail::createsFlyingGeneralPin(pos,m);
+             // Only a recapture worth more than victim + margin can fail SEE.
+--- a/modules/xiangqi-engine/src/search_tactics.hpp
++++ b/modules/xiangqi-engine/src/search_tactics.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "attack_geometry.hpp"
++#include "search_diagnostics.hpp"
+ #include <algorithm>
+ #include <cstdlib>
+
+@@ -8,8 +9,11 @@
+ inline constexpr int closeRootMargin=value[7]/4;
+ // Only called for a completed pair. A clear main-search lead corroborated
+ // by a smaller independent win does not require a third search.
+-inline bool needsRootConfirmation(int mainLead,int verifiedLead) {
+-    return mainLead<closeRootMargin && verifiedLead>0 && verifiedLead<closeRootMargin;
++inline bool needsRootConfirmation(int mainLead,int verifiedLead,bool lowBudget=false) {
++    if(verifiedLead<=0 || std::max(mainLead,verifiedLead)>=closeRootMargin) return false;
++    // If another pair at this cost would not fit, settle only when both
++    // searches independently back the move by at least half the margin.
++    return !lowBudget || 2*std::min(mainLead,verifiedLead)<closeRootMargin;
+ }
+
+ enum class RootBound { exact, upper, lower };
+@@ -34,24 +38,56 @@
+     }
+     return best.result;
+ }
+-// Apply this only after the whole root iteration has finished within its window.
+-inline bool shouldPublishIteration(const Options& options,const Result& completed,
+-                                   const Result& iteration,bool leaderConfirmed) {
+-    return !options.rootVerification || leaderConfirmed || iteration.depth==options.depth ||
+-        completed.depth==0 || iteration.best==completed.best;
+-}
++// A narrow win can require another consecutive, complete comparison. A
++// repeated main-search move alone never establishes a verified change.
++struct RootPublication {
++    Result completed;
++
++    void publish(const Options& options,const Result& iteration,bool proven,bool mayDefer,
++                 DiagnosticIteration& row) {
++        const bool verified=row.verification==Verification::completed;
++        const bool repeated=pendingDepth==iteration.depth-1 && pendingLeader==iteration.best;
++        const bool lowBudget=row.verifyBudgetUs && 2*row.verifyUs>=row.verifyBudgetUs;
++        row.deferred=verified && mayDefer && options.threads>1 && iteration.depth<options.depth &&
++            !repeated && needsRootConfirmation(row.mainLead,row.challengerScore-row.previousScore,lowBudget);
++        pendingDepth=row.deferred?iteration.depth:0;
++        if(row.deferred) {
++            pendingLeader=iteration.best;
++            return;
++        }
++        // Reaching the target depth waives only the extra wait above. Budget,
++        // time and interruption cannot substitute for a finished pair.
++        if(options.rootVerification && completed.depth && !(iteration.best==completed.best) &&
++           !proven && !verified && row.verification!=Verification::shallow) return;
++        completed=iteration;
++        completed.proven=proven;
++    }
++private:
++    Move pendingLeader;
++    int pendingDepth=0;
++};
+
+ // Both positions are distinct coordinates on one rank or file.
+ inline unsigned occupiedBetween(unsigned occupancy,int a,int b) {
+     return occupancy & ((1u<<std::max(a,b))-(1u<<(std::min(a,b)+1)));
+ }
+
+-// A cannon leaving a contested square can open its own rook's line.
+-// This is a geometric ordering hint, so a pinned rook can count as well.
+-inline bool cannonBetweenRooks(const Position& pos,int square) {
+-    if(pos.cells[square]!=6+7*pos.turn) return false;
+-    const auto lines=attack::lineReach(square,pos.ranks[square/9],pos.files[square%9]);
+-    return (lines.direct & pos.pieces[1]).any() && (lines.direct & pos.pieces[8]).any();
++// Before a legal quiet reply. A home-side cannon under rook attack may
++// counterattack along its own rook's line. Moving off that line or shuffling
++// an already advanced cannon does not justify searching every escape in full.
++inline bool rookBackedCannonReply(const Position& pos,Move move) {
++    const int from=move.from, file=from%9, rank=from/9, us=7*pos.turn;
++    if(pos.cells[from]!=6+us || pos.cells[move.to] || (pos.turn?rank>=5:rank<5)) return false;
++    const auto direct=attack::lineReach(from,pos.ranks[rank],pos.files[file]).direct;
++    if(!(direct & pos.pieces[1+7*(1-pos.turn)]).any()) return false;
++    // Legality guarantees a clear path to the destination. Once the cannon
++    // vacates its square the same rook must still cover it, on either side.
++    auto support=direct & pos.pieces[1+us];
++    while(support.any()) {
++        const int rook=support.pop();
++        if(move.to/9==rank ? rook/9==rank : rook%9==file) return true;
++    }
++    return false;
+ }
+
+ inline bool adjacentEnemyRook(const Position& pos) {
+--- a/modules/xiangqi-engine/cli/diagnostics_report.hpp
++++ b/modules/xiangqi-engine/cli/diagnostics_report.hpp
+@@ -263,9 +263,11 @@
+         v.field("timedOut",i.verifyTimeout);
+         v.field("elapsedUs",i.verifyUs);
+         if(i.verifyBudgetUs) v.field("budgetUs",i.verifyBudgetUs); else v.field("budgetUs",nullptr);
+-        if(i.verifyAttempts) {
++        if(i.challenger.from>=0) {
+             v.field("previous",i.previousMove); v.field("challenger",i.challenger);
+             v.field("mainLead",i.mainLead);
++        }
++        if(i.verifyAttempts) {
+             if(i.protectedReply.from>=0) v.field("protectedReply",i.protectedReply);
+             v.field("previousDepth",i.oldDepth); v.field("challengerDepth",i.newDepth);
+             if(i.verifyCompleted) {
+--- a/modules/xiangqi-engine/tests/engine_tests.cpp
++++ b/modules/xiangqi-engine/tests/engine_tests.cpp
+@@ -82,8 +82,30 @@
+ }
+ void checkRootTactics() {
+     auto red=Position::parse("00ab0c000/0006b0600/080d00000/e000e0000/000100a0e/021000e00/700070007/000020d00/000050000/003008000",1);
+-    require(detail::cannonBetweenRooks(red,21),"both rooks see the cannon on D7");
+-    require(!detail::cannonBetweenRooks(red,69),"other cannon is not attacked by a rook");
++    const auto cannon=[](const Position& pos,Move move,bool expected,const char* description) {
++        require(pos.isLegal(move) && detail::rookBackedCannonReply(pos,move)==expected,description);
++    };
++    cannon(red,{21,25},true,"D7-H7 keeps the B7 rook behind the cannon");
++    cannon(red,{21,20},true,"D7-C7 moves towards its supporting rook");
++    cannon(red,{21,30},false,"D7-D6 leaves the B7 rook's line");
++    cannon(red,{69,68},false,"the other cannon is not attacked by a rook");
++    const auto swapped=Position::parse("000100a00/0000c0000/006090000/e000e000e/007000890/703008000/000070007/000006010/00d04d000/000504300",0);
++    cannon(swapped,{68,64},true,"the same counter against a black rook");
++    const auto advanced=Position::parse("080bcba80/000000000/0d90a0900/e1e0e000e/000000e00/007000000/7000707d7/602600200/000000000/003454310",1);
++    cannon(advanced,{61,34},false,"3a59529: an advanced cannon returning along the rook file");
++    cannon(advanced,{19,18},false,"B7-A7 loses the B9 rook's support");
++    cannon(advanced,{19,10},true,"B7-B8 stays on the B9 rook's file");
++    const auto crossed=Position::parse("000bc0a00/0080b0000/a000d0009/e16000e0e/00e000000/000d60000/707070087/200030000/000040000/003450001",0);
++    cannon(crossed,{29,30},false,"3ecb6d7: a red cannon across the river is already active");
++    const auto river=Position::parse("0000c0000/000000000/000000000/000000000/80d00e070/000000000/000000000/001000000/000000000/000500000",1);
++    cannon(river,{38,39},true,"the last home rank is eligible");
++    cannon(river,{38,43},false,"C5-H5 is a capture over the F5 pawn");
++    const auto beyond=Position::parse("0000c0000/000000000/000000000/000000000/000000000/80d00e070/000000000/001000000/000000000/000500000",1);
++    cannon(beyond,{47,48},false,"the first rank beyond the river is excluded");
++    const auto unsupported=Position::parse("0000c0000/000000000/000000000/000000000/00d00e070/000000000/000000000/001000000/000000000/000500000",1);
++    cannon(unsupported,{38,39},false,"no friendly rook behind the cannon");
++    const auto unthreatened=Position::parse("0000c0000/000000000/000000000/000000000/80d00e070/000000000/000000000/000000000/000000000/000500000",1);
++    cannon(unthreatened,{38,39},false,"no opposing rook attacking the cannon");
+     require(!detail::adjacentEnemyRook(red),"black king has no adjacent red rook");
+     const Move check{86,77};
+     require(red.isLegal(check),"F0-F1 is a legal check");
+@@ -117,9 +139,78 @@
+     require(!detail::needsRootConfirmation(25,1),"clear main advantage at boundary");
+     require(!detail::needsRootConfirmation(1,25),"clear verification advantage at boundary");
+     require(detail::needsRootConfirmation(24,24),"two narrow wins can still require confirmation");
++    require(detail::needsRootConfirmation(5,20,true),"3ecb6d7: a weak main lead cannot release 0220");
++    require(detail::needsRootConfirmation(20,5,true),"a weak recheck cannot waive the wait");
++    require(detail::needsRootConfirmation(12,13,true),"below half a margin");
++    require(!detail::needsRootConfirmation(13,13,true),"both leads at half a margin with little budget");
++    require(detail::needsRootConfirmation(16,16) && !detail::needsRootConfirmation(16,16,true),
++            "two concordant wins when a second comparison may not fit");
+     require(detail::needsRootConfirmation(0,1),"missing main line gives no support");
+     require(!detail::needsRootConfirmation(70,0) && !detail::needsRootConfirmation(70,-2),
+             "no delay when recheck retains the incumbent");
++}
++void checkRootPublication() {
++    // 6201e3c. After 8260, the main search repeatedly preferred 4656, but
++    // ran out of time to compare both moves. Keep the published score too.
++    Options options;
++    options.rootVerification=true;
++    options.threads=2;
++    options.depth=14;
++    const Result oldMove{{26,6},-470,10,0};
++    const Move challenger{58,59};
++    detail::RootPublication state;
++    DiagnosticIteration first;
++    state.publish(options,oldMove,false,false,first);
++    auto next=[&](int depth,Verification status,bool proven=false) {
++        DiagnosticIteration row;
++        row.verification=status;
++        if(status==Verification::completed) {
++            row.previousScore=-470;
++            row.challengerScore=-460;
++            row.mainLead=12;
++        }
++        state.publish(options,{challenger,-460,depth,0},proven,true,row);
++        return row.deferred;
++    };
++    for(auto interrupted:{Verification::partial,Verification::timeout,Verification::aborted}) {
++        state.completed=oldMove;
++        require(!next(11,interrupted) && !next(12,Verification::budget) &&
++                !next(13,Verification::budget) && !next(14,Verification::time),"only a complete pair may defer");
++        require(state.completed.best==oldMove.best && state.completed.depth==10 && state.completed.score==-470,
++                "neither repeated skips nor target depth may authorize a change");
++    }
++    require(next(11,Verification::completed) && !next(12,Verification::budget) &&
++            next(13,Verification::completed) && state.completed.best==oldMove.best,
++            "a skip must break consecutive close wins");
++    require(!next(14,Verification::completed) && state.completed.best==challenger,"complete target comparison");
++    state.completed=oldMove;
++    require(next(11,Verification::completed) && !next(12,Verification::completed) &&
++            state.completed.depth==12,"consecutive complete close wins before target");
++    state.completed=oldMove;
++    require(!next(14,Verification::completed) && state.completed.depth==14,"no extra wait at target");
++    state.completed=oldMove;
++    next(11,Verification::budget);
++    state.publish(options,{oldMove.best,-475,12,0},false,true,first);
++    require(state.completed.depth==12 && state.completed.score==-475,"incumbent can still deepen");
++    next(13,Verification::none,true);
++    require(state.completed.best==challenger && state.completed.proven,"a proof needs no comparison");
++    state.completed=oldMove;
++    DiagnosticIteration close;
++    close.verifyBudgetUs=100000;
++    close.verifyUs=50000;
++    close.mainLead=16;
++    close.previousScore=-470;
++    close.challengerScore=-454;
++    close.verification=Verification::partial;
++    state.publish(options,{challenger,-454,11,0},false,true,close);
++    require(state.completed.best==oldMove.best,"the budget rule cannot waive the comparison");
++    close.verification=Verification::completed;
++    state.publish(options,{challenger,-454,12,0},false,true,close);
++    require(state.completed.best==challenger && !close.deferred,"a verified win may publish with low budget");
++    state.completed=oldMove;
++    options.rootVerification=false;
++    next(11,Verification::none);
++    require(state.completed.best==challenger,"verification disabled");
+ }
+ void checkPalaceCongestion() {
+     const auto open=Position::parse(
+@@ -429,6 +520,7 @@
+         checkFlyingGeneralPins();
+         checkLooseRookThreats();
+         checkRootTactics();
++        checkRootPublication();
+         checkPalaceCongestion();
+         checkEvaluationEdgeCases();
+         checkTranspositionPersistence();
+@@ -441,22 +533,6 @@
+             require(detail::bestCompletedRoot(partialWindow,7).best==failHigh.best,
+                     "unfinished candidates must not win a negative aspiration window");
+             require(detail::bestCompletedRoot(partialWindow,8).depth==0,"no completed root at this depth");
+-        }
+-        {
+-            Options options;
+-            options.depth=20;
+-            const Result first{{8,7},125,1,0}, second{{75,25},104,2,0};
+-            options.rootVerification=false;
+-            require(detail::shouldPublishIteration(options,first,second,false),
+-                    "without verification a changed leader must publish at the completed depth");
+-            options.rootVerification=true;
+-            require(!detail::shouldPublishIteration(options,first,second,false),
+-                    "verification may hold an unconfirmed change of leader");
+-            require(detail::shouldPublishIteration(options,first,second,true),
+-                    "a confirmed change of leader must publish");
+-            options.depth=2;
+-            require(detail::shouldPublishIteration(options,first,second,false),
+-                    "an iteration at the requested depth must publish");
+         }
+         {
+             // B raises alpha before A searches. Both report the same score,
+--- a/modules/xiangqi-engine/tests/search_diagnostics.py
++++ b/modules/xiangqi-engine/tests/search_diagnostics.py
+@@ -150,14 +150,39 @@
+ assert interrupted["result"]["nodes"] == limit and check["nodes"] == second["rootVerification"]["nodes"] - 1
+ assert last["publishedDepth"] == 1 and last["bestMove"] == check["previous"] and not check["timedOut"]
+
++def check_held(previous, current):
++    pair = current["rootVerification"]
++    assert pair["previous"] == previous["bestMove"] != pair["challenger"]
++    assert all(current[k] == previous[k] for k in ("bestMove", "score", "pv", "publishedDepth"))
++    assert not current["bestMoveChanged"] and not current["pvChanged"]
++
++
++check_held(interrupted["iterations"][-2], last)
++# Even at the target depth, a time skip cannot publish the challenger. The
++# entire request is at the minimum remaining time required for a recheck.
++for threads in (1, 2):
++    command = [exe, "search", board, "black", "2", "100", str(threads), "--diagnostics", "lite",
++               "--no-root-graph", "--no-exchange-probe"]
++    short = json.loads(subprocess.check_output(command, env=env, text=True, timeout=15))
++    first, last = short["iterations"]
++    pair = last["rootVerification"]
++    assert last["completed"] and pair["status"] == "skippedTime" and pair["attempts"] == pair["nodes"] == 0
++    assert "previousDepth" not in pair and "challengerScore" not in pair and "deferred" not in pair
++    check_held(first, last)
++    assert short["result"]["completedDepth"] == first["depth"] == 1
++
++
+ # A completed shallow iteration remains usable without paying for a recheck.
+ for threads in (1, 2):
+     command = [exe, "search", board, "black", "32", "300", str(threads), "--diagnostics", "lite",
+                "--no-root-graph", "--no-exchange-probe"]
+     timed = json.loads(subprocess.check_output(command, env=env, text=True, timeout=15))
+     used = 0
+-    for iteration in timed["iterations"]:
++    for index, iteration in enumerate(timed["iterations"]):
+         check = iteration["rootVerification"]
++        if check["status"] in ("skippedTime", "skippedBudget", "partial", "aborted", "timeout") or check.get("deferred"):
++            assert index > 0
++            check_held(timed["iterations"][index-1], iteration)
+         if iteration["completed"] and iteration["depth"] < 7:
+             assert not check["attempts"] and iteration["publishedDepth"] == iteration["depth"]
+         if check["attempts"]:
+@@ -167,6 +192,8 @@
+                 assert iteration["publishedDepth"] < iteration["depth"]
+                 assert "deferred" not in check and "challengerScore" not in check
+             elif check["deferred"]:
++                if 2 * check["elapsedUs"] >= check["budgetUs"]:
++                    assert min(check["mainLead"], check["challengerScore"] - check["previousScore"]) < 13
+                 assert threads > 1 and check["mainLead"] < 25
+                 assert 0 < check["challengerScore"] - check["previousScore"] < 25
+                 assert iteration["publishedDepth"] < iteration["depth"]
+@@ -220,6 +247,11 @@
+     ("00ab0c000/0060b0600/080d00000/e000e0000/000100a0e/021000e00/700070007/000020d00/000050000/003008000",
+      "00ab0c000/0000b0600/086da0000/e000e0e00/00000000e/021000000/700070207/0000d0000/000100000/003058000,"
+      "red,49484767383463642221646566474264", {"6162", "6165", "2565"}, ["forcedEscapeExtensions", "cannonReplyProtections", "rookFollowupProtections"]),
++    # CCPD 3a59529. Giving every threatened cannon a full-depth reply
++    # changed 1913 to 4645 at depth six with two workers.
++    ("080bcba80/000000000/0d90a0900/e0e0e000e/000000e00/007000000/7000707d7/602600200/000000000/013454310",
++     "89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321,"
++     "red,26252042192763641707102209190010773770627967807089797276", {"1913"}, ["cannonReplyProtections"]),
+     ("00a0cb000/0000b0000/0000a0000/e2000070e/000060d00/000800000/710000007/000000000/000045000/000400000",
+      "00a0cb000/0000b0000/0000a0000/e2000070e/000060000/000800000/700000007/000000d00/010045000/000400000,"
+      "black,676618166664", {"1656"}, ["rookGuardExtensions"]),
+@@ -234,9 +266,21 @@
+             assert result["completedDepth"] == depth and result["bestMove"] in preferred, result
+             for key in counters:
+                 assert data["counters"][key] == sum(w["counters"][key] for w in data["workers"]) > 0
+-            if depth == 5 and threads == 1 and "cannonReplyProtections" in counters:
++            if depth == 5 and threads == 1 and "rookFollowupProtections" in counters:
+                 disabled = json.loads(subprocess.check_output(args + ["--lmr", "0"], env=env, text=True, timeout=15))
+                 assert disabled["counters"]["cannonReplyProtections"] == disabled["counters"]["rookFollowupProtections"] == 0
++
++
++# 3ecb6d7. The opposing cannon is already across the river. Avoid
++# asserting a particular move in this scheduling-sensitive position.
++position = "000bc0a80/0080b0000/a000d0009/e16000e0e/00e000000/000d60000/707070007/200030000/000040000/003450001"
++suffix = ("000bc0a80/0080b0000/a000d0009/e16060e0e/00e000000/000000d00/707070007/200000000/000040000/003450301,"
++          "red,694765354345")
++for threads in (1, 2):
++    args = [exe, "search", position, "black", "7", "0", str(threads), "--fixed-depth", "--quiet-plies", "3",
++            "--no-root-graph", "--no-exchange-probe", "--reversible", suffix, "--diagnostics", "lite"]
++    data = json.loads(subprocess.check_output(args, env=env, text=True, timeout=15))
++    assert data["result"]["completedDepth"] == 7 and data["counters"]["cannonReplyProtections"] == 0
+
+
+ # Reversing file order used to demote the quiet rook follow-up in this line.

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>战略机会与整盘复盘 · __BUILD__</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4ee;color:#202e31;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}main{max-width:1040px;margin:auto;padding:28px 22px}header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}h1{font:700 30px/1.25 Georgia,SimSun,serif;margin:4px 0 8px}h2{margin:0;font-size:18px}p{margin:8px 0 14px}small,.muted{color:#536365;font-size:13px}select,button{font:inherit;color:inherit;cursor:pointer;padding:8px 12px;background:#fff;border:1px solid #b9c3bd;border-radius:6px;max-width:100%;min-height:44px}button:disabled{opacity:.45;cursor:default}button:hover:enabled{background:#eaf4ef}select{width:410px}.panel{background:#fffdf9;border:1px solid #e1ddd4;border-radius:12px;padding:20px}.stage{display:grid;grid-template-columns: 42% 1fr;gap:20px;margin-top:18px}.board{width:100%;display:block;max-height:64vh}section{min-width:0}#chart{width:100%;height:auto;cursor:crosshair;display:block;margin:10px 0 0;touch-action:pan-y}input{width:100%;margin:4px 0 16px;accent-color:#146c61}nav button{flex:1;white-space:nowrap}.teal{color:#006b5f}.orange{color:#a35600}.nums{display:flex;gap:18px;justify-content:space-between;border-block:1px solid #e4e1d9;padding:14px 0;margin:12px 0}.nums b{display:block;font-size:20px;white-space:nowrap}#detail{min-height:44px}b{font-weight:650}.tag{font-size:13px;color:#165a52;letter-spacing:1px}#status{margin-top:16px}footer{margin-top:15px}#comparison{margin-top:6px}svg text{user-select:none}#result{font-size:14px}header>div{max-width:100%}@media(max-width:760px){main{padding:14px}.stage{grid-template-columns:1fr;gap:12px;margin-top:10px}.panel{padding:14px}.board{max-height:42vh}h1{font-size:24px}select{width:100%}.nums{gap:6px}.nums b{font-size:17px}nav{gap:5px}button{padding:7px;font-size:14px}#detail{min-height:0}}
+</style>
+<main>
+<header><div><div class="tag">__BUILD__　/　双线程　/　每手 1 秒</div><h1>战略机会与整盘复盘</h1></div><select aria-label="棋局" id="games"></select></header>
+<div class="line" style="margin-top:10px;justify-content:flex-start"><small>本盘跳转</small><button data-filter="atRisk">可能消失的机会</button><button data-filter="ahead">优势兑现</button><button data-filter="focus">战略候选</button><button data-filter="lost">机会消失</button><button data-filter="audit">教师对照</button><button data-filter="deep" id="deepBtn">8M 深查</button></div>
+<div class="stage">
+<section class="panel"><div class="line"><h2 id="position"></h2><small>落子前</small></div>
+<svg class="board" id="board" viewBox="-32 -32 464 520" role="img" aria-label="红方在下，棋盘与走法箭头"></svg>
+<div class="line"><b class="teal">实线 · 实走</b><b class="orange" id="legendPlan">虚线 · 原计划</b><b id="legendRef" style="color:#4947a3">点线 · 候选</b></div></section>
+<section class="panel"><div class="line"><h2>局势走势</h2><b id="result"></b></div>
+<svg id="chart" viewBox="0 0 480 190" role="img" aria-label="Fairy-Stockfish 落子前评分，正值红优，负值黑优"></svg>
+<input id="ply" type="range" min="0" value="0" aria-label="回放进度">
+<nav><button id="prev">上一手</button><button id="next">下一手</button><button id="change">下次改招</button></nav>
+<div aria-live="polite"><div class="line" id="status"><h2 id="event"></h2><small id="clock"></small></div>
+<div class="nums"><div><small>红方视角</small><b id="cp"></b></div><div><small>实走</small><b class="teal" id="played"></b></div><div><small>原计划</small><b class="orange" id="planned"></b></div></div>
+<div id="detail"></div><div id="conversion"></div><div class="teal" id="deep"></div><div class="muted" id="comparison"></div></div></section>
+</div>
+<footer class="muted">曲线由 Fairy-Stockfish 逐手搜索 131,072 节点生成，纵轴截到 ±500 cp。将杀分、重复风险及无可靠评分处留空。橙点标记对手命中预想应着后的主动改招。紫色点线优先标记教师对照的候选，未对照时显示本手战略候选。与实走或原计划相同的箭头只画一次。教师对照从同一父局面分别限定 1,048,576 节点。8M 深查另用 8,388,608 节点复查部分回合。两类对照均从行棋方看，正值有利于行棋方。机会与优势标签来自__LABEL__引擎，可能与教师判断不同。机会消失可能源于转为吃子、被将、棋子移动或攻击目标改变。顶部按钮在本盘内循环跳转。点击曲线或按左右方向键可逐手查看。</footer>
+</main>
+<script>
+const games=__MATCHES__;
+const el=id=>document.getElementById(id), write=(id,value)=>el(id).textContent=value;
+const version={after:'__LABEL__',before:'原版'}, phase={opening:'开局',middlegame:'中局',endgame:'残局'};
+const result={'1-0':'红胜','0-1':'黑胜','1/2-1/2':'和棋'}, reason={checkmate:'将杀',stalemate:'困毙',threefold:'三次重复','60 non-capture plies':'连续 60 手未吃子','no attacking material':'双方无进攻子力','all moves prohibited by repetition':'无可走着'};
+const missing={repeatedPositionInRootHistory:'历史有重复局面',threefoldOnTeacherPV:'教师变化出现三次重复','60QuietPliesOnTeacherPV':'教师变化达到 60 手未吃子',bestmoveChangedAfterExactIteration:'教师最后首选有变化',noBestmove:'教师无首选',noExactCompletedIteration:'缺少完整迭代'};
+const states={start:'首次行棋',kept:'延续原计划',changed:'主动改招',deviation:'对手变招',unknown:'未记录足够长的主变',noDecision:'无自主选择'};
+const other=arm=>arm==='before'?'after':'before';
+const iccs=m=>m?'ABCDEFGHI'[m[0]]+(9-m[1])+'–'+'ABCDEFGHI'[m[2]]+(9-m[3]):'—';
+const score=n=>typeof n==='number'?(n>0?'+':'')+n+' cp':n??'—';
+const line=(x,y,a,b,color='#96734f',width=1)=>`<line x1="${x}" y1="${y}" x2="${a}" y2="${b}" stroke="${color}" stroke-width="${width}"/>`;
+let grid='<rect x="-27" y="-27" width="454" height="504" fill="#f4e5c6" rx="8"/>';
+for(let i=0;i<10;i++)grid+=line(0,50*i,400,50*i);
+for(let x=0;x<=400;x+=50)grid+=line(x,0,x,200)+line(x,250,x,450);
+for(const x of [0,400])grid+=line(x,200,x,250);
+for(const y of [0,350])grid+=line(150,y,250,y+100)+line(250,y,150,y+100);
+grid+='<g fill="#917249" font-family="SimSun,serif" font-size="19" text-anchor="middle"><text x="95" y="232">楚 河</text><text x="305" y="232">汉 界</text></g>';
+function board(b,played,plan,reference){
+ if(reference===played||reference===plan)reference=null;
+ el('legendPlan').hidden=!plan;el('legendRef').hidden=!reference;
+ let shapes=grid;
+ for(let i=0;i<b.length;i++)if(b[i]!=='0'){
+  const k=parseInt(b[i],16),x=i%9*50,y=Math.floor(i/9)*50,c=k<=7?'#b12e25':'#263639';
+  shapes+=`<g stroke="${c}"><circle cx="${x}" cy="${y}" r="21.8" fill="#fff6df" stroke-width="2"/><circle cx="${x}" cy="${y}" r="18.7" fill="none" stroke-width=".7"/></g><text x="${x}" y="${y+9}" text-anchor="middle" font-size="25" font-family="KaiTi,STKaiti,SimSun,serif" font-weight="bold" fill="${c}">${' 车马相仕帅炮兵車馬象士将砲卒'[k]}</text>`;
+ }
+ for(const [m,c,dash] of [[reference,'#4947a3','3 4'],[plan,'#bb6702','8 5'],[played,'#00766b','none']])if(m){
+  const [x,y,u,v]=Array.from(m,n=>n*50),d=Math.hypot(u-x,v-y),a=Math.atan2(v-y,u-x)*180/Math.PI;
+  shapes+=`<g transform="translate(${x} ${y}) rotate(${a})"><path d="M14 0 H${d-17}" stroke="white" stroke-width="7" opacity=".7"/><path d="M14 0 H${d-17}" stroke="${c}" stroke-dasharray="${dash}" stroke-width="4.6"/><path d="M${d-8} 0 l-14 -8 v16 Z" fill="${c}"/></g>`;
+ }
+ el('board').innerHTML=shapes;
+}
+let current,boards,idx,chart;
+const x=i=>35+436*i/Math.max(1,current.steps.length-1),y=n=>85-Math.min(500,Math.max(-500,n))*.14;
+function graph(){
+ chart='<rect x="35" y="15" width="436" height="70" fill="#fbeee9"/><rect x="35" y="85" width="436" height="70" fill="#edf1f1"/>';
+ for(const [t,v] of [['红优',500],['0',0],['黑优',-500]])chart+=line(35,y(v),471,y(v),'#cbc9bc')+`<text x="1" y="${y(v)+4}" font-size="12" fill="#4f5f5e">${t}</text>`;
+ let last=null;
+ current.steps.forEach(([,cp,status],i)=>{
+  if(Number.isFinite(cp)&&Number.isFinite(last))chart+=line(x(i-1),y(last),x(i),y(cp),'#175f5b',2);
+  if(status==='changed')chart+=`<circle cx="${x(i)}" cy="164" r="2.4" fill="#bb6702"/>`;
+  last=cp;
+ });
+ for(const i of new Set([0,Math.floor(current.steps.length/2),current.steps.length-1]))chart+=`<text x="${x(i)}" y="183" font-size="12" text-anchor="middle" fill="#52615f">${i+current.ply}</text>`;
+}
+function show(i){
+ idx=Math.max(0,Math.min(current.steps.length-1,i));
+ const [code,cp,event,plan,depth,quiet,repeat,gap,s,probe,extra]=current.steps[idx];
+ const red=(current.first==='red')===(idx%2===0),side=red?'红':'黑',arm=red?current.red:other(current.red);
+ el('ply').value=idx;el('prev').disabled=idx===0;el('next').disabled=idx===current.steps.length-1;
+ el('change').disabled=!current.steps.some((row,n)=>n>idx&&row[2]==='changed');
+ write('position',`第 ${idx+current.ply} 手　${side}方 · ${version[arm]}`);
+ write('clock',`已 ${quiet} 手未吃子`+(repeat?' · 此着回到旧局面':''));
+ write('event',depth===null?'唯一合法着法':states[event]);
+ write('cp',score(cp));write('played',iccs(code));write('planned',iccs(plan));
+ let msg=plan?`第 ${idx+current.ply-2} 手预想对方走 ${iccs(current.steps[idx-1][0])}，实战吻合。`:
+    event==='deviation'?'对方实际应着偏离了上一轮主变。':'';
+ if(s.previousPv)msg+=s.pvPriority?`深层优先安排旧计划 ${iccs(s.previousPv)}。`:`本手已核对旧计划 ${iccs(s.previousPv)}。`;
+ if(s.focus)msg+=`战略候选 ${iccs(s.focus)}。`;
+ const features=[['retained','仍有机会'],['atRisk','按当前主变可能消失'],['lost','上回合后消失'],['exchanges','兑子'],['restrictions','限制活动'],['advances','推进']];
+ const notes=features.filter(([k])=>s[k]).map(([k,label])=>label+' '+s[k].map(iccs).join('、'));
+ if(s.ahead)notes.unshift('子力与静态评估均领先');
+ if(s.taken)notes.unshift('上一回合已走 '+iccs(s.taken));
+ const fresh=(s.opportunities||[]).filter(m=>!s.retained?.includes(m));
+ if(fresh.length)notes.push((s.retained?'其他机会 ':'当前机会 ')+fresh.map(iccs).join('、'));
+ write('conversion',notes.join(' · '));
+ let check='';
+ if(s.compared){
+  check=`复核 ${iccs(s.compared)}，`+(s.switched?'当层通过换着。':s.verified?'当层保留原着。':'未完成，保留主搜索结果。');
+ }
+ if(probe){
+  const labels={lost:'下回合已消失',conversion:'优势兑现候选',pv:'上回合续着',strategy:'战略候选'};
+  check+=` ${labels[probe[3]]} ${iccs(probe[2])}。1M 教师从${side}方看，候选 ${score(probe[0])}，最终实走 ${score(probe[1])}。`;
+ }
+ if(extra.length){
+  check+=` 8M 深查（${side}方视角）`+extra.map(([free,m,n])=>
+    (free?'自由搜索 ':m===code?'实走 ':'限定 ')+(free&&n===null?'无可靠分':iccs(m)+' '+score(n))).join('，')+'。';
+ }
+ write('deep',check);
+ write('detail',msg);write('comparison',[depth?`已完成第 ${depth} 层`:'',missing[gap]??''].filter(Boolean).join(' · '));
+ board(boards[idx],code,event==='changed'?plan:null,probe?.[2]||s.compared||s.focus);
+ for(const btn of document.querySelectorAll('button[data-filter]'))btn.disabled=!current.steps.some(row=>matches(row,btn.dataset.filter));
+ el('chart').innerHTML=chart+line(x(idx),7,x(idx),169,'#172f30',1.7)+(Number.isFinite(cp)?`<circle cx="${x(idx)}" cy="${y(cp)}" fill="#146c61" r="4" stroke="white"/>`:'');
+ history.replaceState(null,'',`#${current.game}-${idx+current.ply}`);
+}
+function load(n,ply){
+ current=games[n];el('games').value=n;el('ply').max=current.steps.length-1;
+ write('result',result[current.result]+' · '+reason[current.reason]);
+ let b=Array.from(current.board.replaceAll('/',''));
+ boards=current.steps.map(([m])=>{const pos=b.join(''),[a,r,c,s]=Array.from(m,Number);b[c+s*9]=b[a+r*9];b[a+r*9]='0';return pos});
+ graph();show(ply===undefined?0:ply-current.ply);
+}
+games.forEach((g,i)=>el('games').add(new Option(`${g.game.toUpperCase()}　${phase[g.phase]}起点　红 ${version[g.red]} · 黑 ${version[other(g.red)]}　${result[g.result]}`,i)));
+el('games').onchange=e=>load(+e.target.value);el('ply').oninput=e=>show(+e.target.value);
+el('prev').onclick=()=>show(idx-1);el('next').onclick=()=>show(idx+1);
+el('change').onclick=()=>show(current.steps.findIndex((row,n)=>n>idx&&row[2]==='changed'));
+el('chart').onclick=e=>{const r=el('chart').getBoundingClientRect();show(Math.round(((e.clientX-r.left)/r.width*480-35)/436*(current.steps.length-1)))};
+document.onkeydown=e=>{if(!['SELECT','INPUT'].includes(e.target.tagName)&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();show(idx+(e.key==='ArrowLeft'?-1:1))}};
+function matches(row,filter){
+ return filter==='audit'?row[9]:filter==='deep'?row[10].length:row[8][filter];
+}
+el('deepBtn').hidden=!games.some(g=>g.steps.some(row=>row[10].length));
+function jump(id){
+ const target=id.match(/^(\d+-[ab])-(\d+)$/),item=games.findIndex(g=>g.game===target?.[1]);
+ load(Math.max(0,item),item<0?undefined:+target[2]);
+}
+for(const btn of document.querySelectorAll('button[data-filter]'))btn.onclick=()=>{
+ for(let n=1;n<=current.steps.length;n++){
+  const i=(idx+n)%current.steps.length;
+  if(matches(current.steps[i],btn.dataset.filter)){show(i);return;}
+ }
+};
+window.addEventListener('hashchange',()=>jump(location.hash.slice(1)));
+jump(location.hash.slice(1));
+</script>
+</html>

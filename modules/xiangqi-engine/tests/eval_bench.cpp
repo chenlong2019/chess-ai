@@ -82,15 +82,15 @@ int main(int argc, char** argv) {
                   << " boards_per_batch " << boards.size() << " rounds " << rounds << '\n';
 
         const auto classical = measure("classical_full", boards.size(), rounds, [&](auto score) {
-            for (const Position& pos : boards) score(pos.evaluate());
+            for (const Position& pos : boards) score(pos.searchScore());
         });
         const auto incremental = measure("classical_make_eval_undo", boards.size(), rounds, [&](auto score) {
             for (auto& root : roots) {
-                score(root.attacks->evaluate(root.pos));
+                score(root.attacks->searchScore(root.pos));
                 for (Move move : root.moves) {
                     const int captured = root.pos.make(move);
                     root.attacks->markChanged(move);
-                    score(root.attacks->evaluate(root.pos));
+                    score(root.attacks->searchScore(root.pos));
                     root.pos.undo(move, captured);
                     root.attacks->markChanged(move);
                 }

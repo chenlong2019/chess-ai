@@ -17,6 +17,26 @@ if(XIANGQI_PROFILE_PIECES)
   target_include_directories(xiangqi PRIVATE tests)
 endif()
 target_compile_options(xiangqi PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra>)
+# For native desktop builds, enable only the instruction used by Bitboard::count.
+# Keep deployment builds portable with -DXIANGQI_NATIVE_POPCNT=OFF.
+option(XIANGQI_NATIVE_POPCNT "Use POPCNT if the native desktop CPU supports it" ON)
+if(XIANGQI_NATIVE_POPCNT AND NOT CMAKE_CROSSCOMPILING AND NOT ANDROID AND NOT IOS
+   AND CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+  include(CheckCXXSourceRuns)
+  include(CMakePushCheckState)
+  cmake_push_check_state(RESET)
+  set(CMAKE_REQUIRED_FLAGS "-mpopcnt")
+  check_cxx_source_runs([=[
+    #if !defined(__x86_64__) && !defined(__i386__)
+    #error POPCNT requires x86
+    #endif
+    int main() { return __builtin_cpu_supports("popcnt") ? 0 : 1; }
+  ]=] XIANGQI_HAS_POPCNT)
+  cmake_pop_check_state()
+  if(XIANGQI_HAS_POPCNT)
+    target_compile_options(xiangqi PRIVATE $<$<CONFIG:Release>:-mpopcnt>)
+  endif()
+endif()
 add_executable(chess-cpp cli/search.cpp)
 target_link_libraries(chess-cpp PRIVATE xiangqi)
 find_package(Git QUIET)
@@ -56,6 +76,7 @@ if(BUILD_TESTING)
     add_test(NAME search-root-stability COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_root_stability.py" $<TARGET_FILE:chess-cpp>)
     add_test(NAME search-modes COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_modes.py" $<TARGET_FILE:chess-cpp>)
     add_test(NAME search-diagnostics COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_diagnostics.py" $<TARGET_FILE:chess-cpp>)
+    add_test(NAME search-strategy COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_strategy.py" $<TARGET_FILE:chess-cpp>)
     add_test(NAME search-tempo COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_tempo.py" $<TARGET_FILE:chess-cpp>)
     add_test(NAME serve-tt COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/serve_tt.py" $<TARGET_FILE:chess-cpp> "${CMAKE_CURRENT_SOURCE_DIR}/models/xiangqi-v3.nnue")
   endif()

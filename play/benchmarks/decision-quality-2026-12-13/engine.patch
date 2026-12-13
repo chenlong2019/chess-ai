@@ -1,0 +1,584 @@
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -33,6 +33,7 @@
+ };
+ constexpr auto verificationMinTime=std::chrono::milliseconds(100);
+ constexpr auto verificationMaxTime=std::chrono::milliseconds(150);
++constexpr auto deepVerificationMaxTime=std::chrono::milliseconds(600);
+ 
+ enum Bound { exact, lower, upper };
+ enum class TTWrite { ignored, stored, replaced };
+@@ -203,7 +204,8 @@
+     const std::atomic<bool>* cancel=nullptr;
+     const detail::ExchangeProbe* exchange=nullptr;
+     TranspositionTable& table;
+-    Clock::duration verificationLeft{};
++    std::optional<Clock::duration> verificationLeft;
++    bool isVerification=false;
+     Move protectedReply;
+     int protectedIteration=0;
+     explicit Shared(TranspositionTable& tt):table(tt) {}
+@@ -309,11 +311,75 @@
+     row.failLow+=low;
+ }
+ 
+-// Both candidates have already passed all root filters. Search exactly one at
+-// a time with fresh histories, the same read-only proofs and a private TT.
++// Helpers live for one search. Each generation ends at a barrier before the
++// coordinator may inspect worker contexts, retry a window or run verification.
++class RootWorkers {
++    std::mutex mutex;
++    std::condition_variable ready,done;
++    std::vector<std::thread> helpers;
++    std::function<void(int)> task;
++    std::exception_ptr failure;
++    unsigned generation=0;
++    std::size_t pending=0;
++    bool closing=false;
++
++    void invoke(int id) {
++        try { task(id); }
++        catch(...) {
++            std::lock_guard<std::mutex> lock(mutex);
++            if(!failure) failure=std::current_exception();
++        }
++    }
++    void loop(int id) {
++        unsigned seen=0;
++        std::unique_lock<std::mutex> lock(mutex);
++        for(;;) {
++            ready.wait(lock,[&]{return closing || generation!=seen;});
++            if(closing) return;
++            seen=generation;
++            lock.unlock();
++            invoke(id);
++            lock.lock();
++            if(--pending==0) done.notify_one();
++        }
++    }
++    void close() {
++        {
++            std::lock_guard<std::mutex> lock(mutex);
++            closing=true;
++        }
++        ready.notify_all();
++        for(auto& helper:helpers) helper.join();
++    }
++public:
++    explicit RootWorkers(int count) {
++        helpers.reserve(count-1);
++        try {
++            for(int i=1;i<count;++i) helpers.emplace_back(&RootWorkers::loop,this,i);
++        } catch(...) { close(); throw; }
++    }
++    ~RootWorkers() { close(); }
++    void run(std::function<void(int)> work) {
++        {
++            std::lock_guard<std::mutex> lock(mutex);
++            task=std::move(work);
++            pending=helpers.size();
++            ++generation;
++        }
++        ready.notify_all();
++        invoke(0);
++        std::unique_lock<std::mutex> lock(mutex);
++        done.wait(lock,[&]{return pending==0;});
++        task=nullptr;
++        if(failure) std::rethrow_exception(failure);
++    }
++};
++
++// Both candidates have passed the same root filters. Each gets fresh histories,
++// a private TT and the same read-only proofs. Neither sees the other result.
+ void verifyLeader(const Position& root,const Options& options,Shared& shared,const EvalWeights* weights,
+                   const Result& previous,const RootLine& line,Result& challenger,std::uint64_t ordinaryNodes,
+-                  std::uint64_t& verificationNodes,DiagnosticIteration& row) {
++                  std::uint64_t& verificationNodes,DiagnosticIteration& row,RootWorkers* pool) {
+     auto* report=options.diagnostics;
+     const auto start=Clock::now();
+     auto skip=[&](Verification status) {
+@@ -335,22 +401,34 @@
+     if(line.move==previous.best) row.mainLead=challenger.score-line.score;
+     if(shared.deadline) {
+         if(*shared.deadline-start<=verificationMinTime) return skip(Verification::time);
++        const bool deep=challenger.depth>pairedRootDepth && !weights && !options.nnue;
++        row.forcingChallenge=deep && detail::forcingRootMove(root,challenger.best);
++        // The first pair sets the ceiling for the whole move. Even a later
++        // forcing challenge cannot replenish an exhausted allowance.
++        if(!shared.verificationLeft) {
++            const auto allowance=std::chrono::milliseconds(options.milliseconds)*15/100;
++            shared.verificationLeft=std::min(row.forcingChallenge?deepVerificationMaxTime:verificationMaxTime,allowance);
++        }
+         // Keep a small margin for the periodic clock check and unwinding the last probe.
+         constexpr auto margin=std::chrono::milliseconds(1);
+-        if(shared.verificationLeft<=margin) return skip(Verification::budget);
+-        cutoff=std::min(*shared.deadline,start+shared.verificationLeft)-margin;
++        if(*shared.verificationLeft<=margin) return skip(Verification::budget);
++        row.parallelVerification=row.forcingChallenge && pool;
++        const auto remaining=row.forcingChallenge?*shared.verificationLeft:
++            std::min<Clock::duration>(*shared.verificationLeft,verificationMaxTime);
++        cutoff=std::min(*shared.deadline,start+remaining)-margin;
+         row.verifyBudgetUs=std::chrono::duration_cast<std::chrono::microseconds>(*cutoff-start).count();
+     }
+     ++row.verifyAttempts;
+     const auto initial=verificationNodes;
+-    Options verify=options;
+-    verify.depth=challenger.depth;
+-    verify.threads=1;
+-    verify.stats=nullptr;
+-    verify.ttIsolation=true;
+-    SearchDiagnostics nested;
+-    if(report) { nested.deep=report->deep; verify.diagnostics=&nested; }
+-    auto isolated=[&](Move candidate,Result& result) {
++    const int target=challenger.depth;
++    SearchDiagnostics nested[2];
++    auto isolated=[&](Move candidate,Result& result,int worker) {
++        Options verify=options;
++        verify.depth=target;
++        verify.threads=1;
++        verify.stats=nullptr;
++        verify.ttIsolation=true;
++        if(report) { nested[worker].deep=report->deep; verify.diagnostics=&nested[worker]; }
+         if(shared.cancel && shared.cancel->load(std::memory_order_relaxed)) return false;
+         if(cutoff && Clock::now()>=*cutoff) return false;
+         if(options.nodeLimit) {
+@@ -358,11 +436,11 @@
+             if(used>=options.nodeLimit) return false;
+             verify.nodeLimit=options.nodeLimit-used;
+         }
+-        // Identical cold start for both candidates, even when one has been
+-        // verified in an earlier iteration. Only one small TT is live at once.
++        // Identical cold start, even if this move was verified at a lower depth.
+         std::optional<TranspositionTable> localTable;
+         if(options.tt) localTable.emplace(true);
+         Shared child(localTable?*localTable:shared.table);
++        child.isVerification=true;
+         child.started=Clock::now();
+         child.deadline=cutoff;
+         child.cancel=shared.cancel;
+@@ -379,29 +457,45 @@
+             row.protectedReply=line.reply;
+         }
+         if(options.tt) child.generation=child.table.nextGeneration();
+-        if(report) nested.reset();
+         std::vector<Move> only{candidate};
+         result=searchSelected(root,verify,only,child,weights);
+-        verificationNodes+=result.nodes;
+-        if(report) {
+-            report->workers[0].counters+=nested.total;
+-            report->workers[0].rootCalls+=nested.rootCalls;
+-            report->workers[0].seldepth=std::max(report->workers[0].seldepth,result.seldepth);
+-        }
+         // A forced move may prove a draw on the very next ply while other
+         // root moves are still playable. Its exact score needs no more depth.
+         return (result.depth==verify.depth || result.proven) && result.best==candidate;
+     };
+     Result oldMove,newMove;
+-    const bool first=isolated(previous.best,oldMove);
+-    const bool both=first && isolated(challenger.best,newMove);
++    bool first=false,second=false;
++    if(row.parallelVerification) {
++        // The outer search is at a barrier. Reuse one idle worker without
++        // oversubscribing the device or sharing a node budget across threads.
++        pool->run([&](int id) {
++            if(id==0) first=isolated(previous.best,oldMove,0);
++            if(id==1) second=isolated(challenger.best,newMove,1);
++        });
++        verificationNodes+=oldMove.nodes;
++    } else {
++        first=isolated(previous.best,oldMove,0);
++        verificationNodes+=oldMove.nodes;
++        if(first) second=isolated(challenger.best,newMove,1);
++    }
++    verificationNodes+=newMove.nodes;
++    const bool both=first && second;
+     const auto end=Clock::now();
+     const bool cancelled=shared.cancel && shared.cancel->load(std::memory_order_relaxed);
+     const bool timeout=cutoff && end>=*cutoff;
+-    if(cutoff) shared.verificationLeft-=end-start;
++    if(cutoff) *shared.verificationLeft-=end-start;
++    if(report) for(int i=0;i<2;++i) {
++        const auto& n=nested[i];
++        if(n.workers.empty()) continue;
++        auto& worker=report->workers[row.parallelVerification?i:0];
++        worker.nodes+=n.workers.front().nodes;
++        worker.counters+=n.total;
++        worker.rootCalls+=n.rootCalls;
++        worker.seldepth=std::max(worker.seldepth,n.workers.front().seldepth);
++    }
+     const bool complete=both && !timeout && !cancelled;
+     row.verification=complete?Verification::completed:cancelled?Verification::aborted:
+-        first?Verification::partial:timeout?Verification::timeout:Verification::aborted;
++        (first || second)?Verification::partial:timeout?Verification::timeout:Verification::aborted;
+     row.verifyCompleted=complete;
+     row.verifyTimeout=timeout;
+     row.verifyNodes=verificationNodes-initial;
+@@ -414,7 +508,7 @@
+         challenger=oldMove.score>=newMove.score?oldMove:newMove;
+         // The outer iteration finished at the requested depth. Keep each
+         // candidate's actual proof depth in the diagnostics above.
+-        challenger.depth=verify.depth;
++        challenger.depth=target;
+     }
+ }
+ 
+@@ -424,9 +518,9 @@
+     std::uint64_t recheckNodes=0;
+ 
+     void accept(const Position& root,const Options& options,Shared& shared,const EvalWeights* weights,
+-                const RootLine& line,Result iteration,bool proven,std::uint64_t ordinaryNodes,DiagnosticIteration& row) {
++                const RootLine& line,Result iteration,bool proven,std::uint64_t ordinaryNodes,DiagnosticIteration& row,RootWorkers* pool=nullptr) {
+         if(options.rootVerification && completed.depth && !(iteration.best==completed.best) && !proven) {
+-            verifyLeader(root,options,shared,weights,completed,line,iteration,ordinaryNodes,recheckNodes,row);
++            verifyLeader(root,options,shared,weights,completed,line,iteration,ordinaryNodes,recheckNodes,row,pool);
+             if(options.nodeLimit) shared.nodeLimit=options.nodeLimit-recheckNodes;
+         }
+         const bool mayDefer=shared.deadline && completed.depth>=shallowAnalysisDepth &&
+@@ -500,6 +594,7 @@
+     bool forwardPruning=false;
+     bool allowSingularExtension=false;
+     bool usePvs=true,useLmr=true,useTt=true,useNmp=true;
++    bool verifyingClassical=false;
+     bool insideQuietTiming=false;
+     static constexpr bool detailed=profile && lite;
+     std::uint64_t ttKey(int ply,bool contact,int followRook) const {
+@@ -1136,7 +1231,13 @@
+                     counters.lmrEligible+=reducible && depth>=3 && index>=4;
+                 }
+                 reduce=useLmr && reducible?lateQuietReduction(mover,m,entry.best,ply,depth,index,beta-original>1):0;
+-                if(reduce && cannonReply) {
++                // A crossed pawn can attack the palace on its next move. A cold
++                // PV can order the advance late, then miss it in both attempts.
++                if(reduce && verifyingClassical && ply<=3 && beta-original>1 &&
++                   detail::crossedPawn(pos,m.to,mover)) {
++                    if constexpr(lite) ++counters.pawnReplyProtections;
++                    reduce=0;
++                } else if(reduce && cannonReply) {
+                     if constexpr(lite) ++counters.cannonReplyProtections;
+                     reduce=0;
+                 } else if(reduce && m.from==followRook && detail::rookTargetsMinor(pos,m.to)) {
+@@ -1302,6 +1403,7 @@
+         else attacks.emplace(pos);
+     }
+     void prepare(const Options& options) {
++        verifyingClassical=shared.isVerification && !options.nnue && !weights;
+         usePvs=options.pvs;
+         useLmr=options.lmr;
+         useTt=options.tt;
+@@ -1366,11 +1468,11 @@
+         }
+         return searchRoot(move,depth,alpha,beta,options,rank);
+     }
+-    void exportWorker(SearchDiagnostics& report,std::uint64_t extraNodes) {
++    void exportWorker(SearchDiagnostics& report) {
+         auto& worker=report.workers[id];
+         counters.qNodes=nodes-counters.mainNodes;
+         counters.nonPvNodes=counters.mainNodes-counters.pvNodes;
+-        worker.nodes=nodes+extraNodes;
++        worker.nodes+=nodes;
+         worker.seldepth=std::max(worker.seldepth,seldepth);
+         worker.counters+=counters;
+         if constexpr(profile && lite) worker.ordering=std::move(ordering);
+@@ -1474,70 +1576,6 @@
+         return completed;
+     }
+ };
+-// Helpers live for one search. Each generation ends at a barrier before the
+-// coordinator may inspect worker contexts, retry a window or run verification.
+-class RootWorkers {
+-    std::mutex mutex;
+-    std::condition_variable ready,done;
+-    std::vector<std::thread> helpers;
+-    std::function<void(int)> task;
+-    std::exception_ptr failure;
+-    unsigned generation=0;
+-    std::size_t pending=0;
+-    bool closing=false;
+-
+-    void invoke(int id) {
+-        try { task(id); }
+-        catch(...) {
+-            std::lock_guard<std::mutex> lock(mutex);
+-            if(!failure) failure=std::current_exception();
+-        }
+-    }
+-    void loop(int id) {
+-        unsigned seen=0;
+-        std::unique_lock<std::mutex> lock(mutex);
+-        for(;;) {
+-            ready.wait(lock,[&]{return closing || generation!=seen;});
+-            if(closing) return;
+-            seen=generation;
+-            lock.unlock();
+-            invoke(id);
+-            lock.lock();
+-            if(--pending==0) done.notify_one();
+-        }
+-    }
+-    void close() {
+-        {
+-            std::lock_guard<std::mutex> lock(mutex);
+-            closing=true;
+-        }
+-        ready.notify_all();
+-        for(auto& helper:helpers) helper.join();
+-    }
+-public:
+-    explicit RootWorkers(int count) {
+-        helpers.reserve(count-1);
+-        try {
+-            for(int i=1;i<count;++i) helpers.emplace_back(&RootWorkers::loop,this,i);
+-        } catch(...) { close(); throw; }
+-    }
+-    ~RootWorkers() { close(); }
+-    void run(std::function<void(int)> work) {
+-        {
+-            std::lock_guard<std::mutex> lock(mutex);
+-            task=std::move(work);
+-            pending=helpers.size();
+-            ++generation;
+-        }
+-        ready.notify_all();
+-        invoke(0);
+-        std::unique_lock<std::mutex> lock(mutex);
+-        done.wait(lock,[&]{return pending==0;});
+-        task=nullptr;
+-        if(failure) std::rethrow_exception(failure);
+-    }
+-};
+-
+ template<bool profile,bool lite>
+ Result runWorkers(const Position& root,const Options& options,
+                   std::vector<Move>& moves,Shared& shared,int workers,const EvalWeights* weights) {
+@@ -1652,7 +1690,7 @@
+                 }
+                 const bool proven=finalPly || std::abs(best.score)>=mateThreshold;
+                 // Node limits are restricted to the single-thread driver.
+-                progress.accept(root,options,shared,weights,contexts.front()->firstLine,best,proven,0,row);
++                progress.accept(root,options,shared,weights,contexts.front()->firstLine,best,proven,0,row,&pool);
+                 accepted=true;
+                 stopIteration=proven;
+             }
+@@ -1667,13 +1705,13 @@
+             completed.seldepth=std::max(completed.seldepth,context->seldepth);
+         }
+         if constexpr(lite) for(int i=0;i<workers;++i)
+-            contexts[i]->exportWorker(*options.diagnostics,i==0?recheckNodes:0);
++            contexts[i]->exportWorker(*options.diagnostics);
+         return completed;
+     }
+     Context<profile,lite> context(root,shared,0,weights,options.nnue.get());
+     auto result=context.run(moves,options);
+     result.workers=1;
+-    if constexpr(lite) context.exportWorker(*options.diagnostics,result.nodes-context.nodes);
++    if constexpr(lite) context.exportWorker(*options.diagnostics);
+     return result;
+ }
+ Result searchSelected(const Position& root,const Options& options,std::vector<Move>& moves,
+@@ -1758,8 +1796,6 @@
+     shared.started=start;
+     if(!options.fixedDepth) {
+         shared.deadline=start+std::chrono::milliseconds(options.milliseconds);
+-        const auto allowance=std::chrono::milliseconds(options.milliseconds)*15/100;
+-        shared.verificationLeft=std::min(verificationMaxTime,allowance);
+     }
+     std::uint64_t exchangeSeeds=0;
+     auto exchange=detail::ExchangeProbe::prepare(root,moves,options,shared.deadline.value_or(Clock::time_point::max()),exchangeSeeds);
+--- a/modules/xiangqi-engine/src/search_counters.hpp
++++ b/modules/xiangqi-engine/src/search_counters.hpp
+@@ -24,7 +24,7 @@
+     F(futilityEligible) F(futilityPrunes) F(reverseFutilityChecks) F(reverseFutilityPrunes) \
+     F(razorChecks) F(razorAttempts) F(razorCuts) F(razorNodes) F(lateMovePrunes) \
+     F(seeCalls) F(seePositive) F(seeNegative) F(seeCuts) F(seeRecursionNodes) F(deltaPrunes) \
+-    F(cannonReplyProtections) F(rookFollowupProtections) F(forcedEscapeExtensions) F(rookGuardExtensions) \
++    F(pawnReplyProtections) F(cannonReplyProtections) F(rookFollowupProtections) F(forcedEscapeExtensions) F(rookGuardExtensions) \
+     F(singularChecks) F(singularVerifications) F(singularExtensions) F(singularVerificationNodes) \
+     F(singularExtendedMoveNodes) F(exchangeLookups) F(exchangeHits) \
+     F(ttProbeNs) F(orderingNs) F(generationNs) F(evalNs) F(seeNs) F(nmpNs) F(lmrResearchNs) F(pvsResearchNs) F(qsearchNs)
+--- a/modules/xiangqi-engine/src/search_diagnostics.hpp
++++ b/modules/xiangqi-engine/src/search_diagnostics.hpp
+@@ -42,7 +42,7 @@
+     int verifyAttempts=0, verifyCompleted=0, verifySkipped=0;
+     Verification verification=Verification::none;
+     std::uint64_t verifyNodes=0, verifyUs=0, verifyBudgetUs=0;
+-    bool verifyTimeout=false, deferred=false;
++    bool verifyTimeout=false, deferred=false, parallelVerification=false, forcingChallenge=false;
+     int mainLead=0;
+     Move previousMove,challenger,protectedReply;
+     int oldDepth=0,newDepth=0,previousScore=0,challengerScore=0;
+--- a/modules/xiangqi-engine/src/search_tactics.hpp
++++ b/modules/xiangqi-engine/src/search_tactics.hpp
+@@ -9,11 +9,12 @@
+ inline constexpr int closeRootMargin=value[7]/4;
+ // Only called for a completed pair. A clear main-search lead corroborated
+ // by a smaller independent win does not require a third search.
+-inline bool needsRootConfirmation(int mainLead,int verifiedLead,bool lowBudget=false) {
++inline bool needsRootConfirmation(int mainLead,int verifiedLead,bool lowBudget=false,bool forcing=false) {
+     if(verifiedLead<=0 || std::max(mainLead,verifiedLead)>=closeRootMargin) return false;
+-    // If another pair at this cost would not fit, settle only when both
+-    // searches independently back the move by at least half the margin.
+-    return !lowBudget || 2*std::min(mainLead,verifiedLead)<closeRootMargin;
++    // Another pair at this cost would not fit. An immediate threat can
++    // break a narrow tie in confidence, never a tie in the actual scores.
++    if(!lowBudget || 2*mainLead<closeRootMargin) return true;
++    return !forcing && 2*verifiedLead<closeRootMargin;
+ }
+ 
+ enum class RootBound { exact, upper, lower };
+@@ -49,7 +50,8 @@
+         const bool repeated=pendingDepth==iteration.depth-1 && pendingLeader==iteration.best;
+         const bool lowBudget=row.verifyBudgetUs && 2*row.verifyUs>=row.verifyBudgetUs;
+         row.deferred=verified && mayDefer && options.threads>1 && iteration.depth<options.depth &&
+-            !repeated && needsRootConfirmation(row.mainLead,row.challengerScore-row.previousScore,lowBudget);
++            !repeated && needsRootConfirmation(row.mainLead,row.challengerScore-row.previousScore,
++                                                lowBudget,row.forcingChallenge);
+         pendingDepth=row.deferred?iteration.depth:0;
+         if(row.deferred) {
+             pendingLeader=iteration.best;
+@@ -90,6 +92,11 @@
+     return false;
+ }
+ 
++// After a non-capturing move, with the other side now to play.
++inline bool crossedPawn(const Position& pos,int square,int mover) {
++    return pos.cells[square]==7+7*mover && (mover?square/9>=5:square/9<=4);
++}
++
+ inline bool adjacentEnemyRook(const Position& pos) {
+     const int king=pos.king[pos.turn];
+     auto rooks=pos.pieces[1+7*(1-pos.turn)];
+@@ -109,6 +116,26 @@
+     const auto reach=attack::lineReach(square,pos.ranks[square/9],pos.files[square%9]);
+     const int offset=7*pos.turn;
+     return (reach.direct & (pos.pieces[2+offset]|pos.pieces[6+offset])).any();
++}
++
++// Only for a legal root candidate. A rook must create a *new* attack on
++// an undefended minor. Shuffling along the same line does not qualify.
++inline bool forcingRootMove(const Position& root,Move move) {
++    if(root.cells[move.to]) return true;
++    Position after=root;
++    after.make(move);
++    if(after.check(after.turn)) return true;
++    if(kind(root.cells[move.from])!=1) return false;
++    const int offset=7*after.turn;
++    const auto reach=attack::lineReach(move.to,after.ranks[move.to/9],after.files[move.to%9]);
++    auto targets=reach.direct & (after.pieces[2+offset]|after.pieces[6+offset]);
++    while(targets.any()) {
++        const int target=targets.pop();
++        if(target/9==move.from/9 || target%9==move.from%9) continue;
++        // After the hypothetical capture the intermediate square is empty.
++        if(!root.captureTargetDefended({move.from,target})) return true;
++    }
++    return false;
+ }
+ 
+ // Before a legal rook move. The rook occupies its general's open file,
+--- a/modules/xiangqi-engine/cli/diagnostics_report.hpp
++++ b/modules/xiangqi-engine/cli/diagnostics_report.hpp
+@@ -261,12 +261,12 @@
+         constexpr const char* status[]={"none","skippedDepth","skippedTime","skippedBudget",
+                                         "completed","partial","timeout","aborted"};
+         v.field("status",status[static_cast<int>(i.verification)]);
+-        v.field("timedOut",i.verifyTimeout);
++        v.field("timedOut",i.verifyTimeout); v.field("parallel",i.parallelVerification);
+         v.field("elapsedUs",i.verifyUs);
+         if(i.verifyBudgetUs) v.field("budgetUs",i.verifyBudgetUs); else v.field("budgetUs",nullptr);
+         if(i.challenger.from>=0) {
+             v.field("previous",i.previousMove); v.field("challenger",i.challenger);
+-            v.field("mainLead",i.mainLead);
++            v.field("mainLead",i.mainLead); v.field("forcing",i.forcingChallenge);
+         }
+         if(i.verifyAttempts) {
+             if(i.protectedReply.from>=0) v.field("protectedReply",i.protectedReply);
+--- a/modules/xiangqi-engine/tests/engine_tests.cpp
++++ b/modules/xiangqi-engine/tests/engine_tests.cpp
+@@ -134,6 +134,32 @@
+     threat("0000cb000/000000000/000000000/000000000/000000000/000000000/010000000/000000000/000500000/000000000",
+            0,{55,59},false); // General on another file.
+ 
++    require(detail::crossedPawn(river,43,0) && !detail::crossedPawn(beyond,52,0),"red river boundary");
++    require(detail::crossedPawn(beyond,50,1) && !detail::crossedPawn(river,41,1),"black river boundary");
++    require(!detail::crossedPawn(beyond,47,1),"a crossed cannon is not a pawn");
++    const auto forcing=[](const char* board,Move move,bool expected) {
++        const auto pos=Position::parse(board,1);
++        require(pos.isLegal(move) && detail::forcingRootMove(pos,move)==expected,
++                "forcing root challenge " + move.code());
++    };
++    // 3da9e94. H3-H8 creates an attack on the loose C8 cannon.
++    forcing("00ab0b000/006000000/00d00cd00/e00000100/000000000/007070700/700000087/000030000/000000000/000454300",
++            {61,16},true);
++    forcing("0000c0000/000000000/000000000/000000000/000008000/000000000/000000000/000000000/000000000/120500000",
++            {41,37},false); // The A0 rook defends B0.
++    forcing("0000c0000/000000000/000000000/080000000/000000000/000000000/000000000/000000000/000000000/020500000",
++            {28,37},false); // Same file, no new attack.
++    forcing("0000c0000/000000000/000000000/080000000/000000000/000000000/000000000/000000000/000000000/020500000",
++            {28,82},true); // Capture.
++    forcing("0000c0000/000000000/000000000/080000000/000000000/000000000/000000000/000000000/000000000/020500000",
++            {28,30},true); // Check.
++    // 6201e3c. A quiet pawn shuffle cannot expand the verification budget.
++    forcing("000600000/000700000/0000c020a/000000700/000008000/000000000/0000e0007/000000000/000040000/000054300",
++            {58,59},false);
++    require(detail::needsRootConfirmation(12,1,true,true),"threat without enough main support");
++    require(detail::needsRootConfirmation(13,1,false,true),"can afford to confirm a close threat");
++    require(!detail::needsRootConfirmation(13,1,true,true),"completed forcing win with little budget");
++
+     // Main and isolated scores from the old depth-seven failure on 6bb9035.
+     require(!detail::needsRootConfirmation(368-315,329-315),"two supporting searches suffice");
+     require(!detail::needsRootConfirmation(25,1),"clear main advantage at boundary");
+@@ -201,6 +227,7 @@
+     close.mainLead=16;
+     close.previousScore=-470;
+     close.challengerScore=-454;
++    close.forcingChallenge=true;
+     close.verification=Verification::partial;
+     state.publish(options,{challenger,-454,11,0},false,true,close);
+     require(state.completed.best==oldMove.best,"the budget rule cannot waive the comparison");
+--- a/modules/xiangqi-engine/tests/search_diagnostics.py
++++ b/modules/xiangqi-engine/tests/search_diagnostics.py
+@@ -307,6 +307,45 @@
+ assert data["position"]["classicalPhase"] == {"opening": 0, "middlegame": 16, "endgame": 0, "scale": 16}
+ assert data["result"]["completedDepth"] == 9 and data["result"]["bestMove"] == "5258", data["result"]
+ 
++# CCPD 3da9e94. A reduced crossed-pawn reply in the cold PV used to
++# reverse the main search and keep 3041. Interrupt the second candidate
++# one visit early to check that the new move still needs both results.
++position = "00ab0b000/006000000/00d00cd00/e00000100/000000000/007070700/700000087/000030000/000000000/000454300"
++suffix = ("00ab0b000/006000000/00d00cd00/e00000100/000000000/007000780/700070007/000030000/000000000/000454300,"
++          "black,75764645")
++args = [exe, "search", position, "black", "9", "0", "1", "--fixed-depth", "--no-root-graph",
++        "--no-exchange-probe", "--reversible", suffix, "--diagnostics", "lite"]
++data = json.loads(subprocess.check_output(args, env=env, text=True, timeout=45))
++pair = data["iterations"][-1]["rootVerification"]
++assert pair["status"] == "completed" and not pair["parallel"] and pair["previous"] == "3041"
++assert pair["previousScore"] < pair["challengerScore"] and pair["challenger"] == data["result"]["bestMove"] == "7671"
++assert data["counters"]["pawnReplyProtections"] == data["workers"][0]["counters"]["pawnReplyProtections"] > 0
++limit = data["result"]["nodes"] - 1
++stopped = json.loads(subprocess.check_output(args + ["--nodes", str(limit)], env=env, text=True, timeout=45))
++assert stopped["result"]["nodes"] == limit and stopped["iterations"][-1]["rootVerification"]["status"] == "partial"
++check_held(*stopped["iterations"][-2:])
++
++# CCPD 3eca561. A depth-eight capture normally triggers a timed pair.
++# Count the two independent eight-iteration trees on their actual workers.
++position = "00abcba00/00d000000/802000900/e0e0e000e/007000000/000000100/700070d17/080060203/000040000/003450000"
++args = [exe, "search", position, "black", "8", "3000", "2", "--no-root-graph",
++        "--no-exchange-probe", "--diagnostics", "deep"]
++data = json.loads(subprocess.check_output(args, env=env, text=True, timeout=15))
++assert sum(w["rootCalls"] for w in data["workers"]) == data["nodes"]["rootCalls"]
++assert sum(w["nodes"] for w in data["workers"]) == data["result"]["nodes"]
++assert sum(i["nodesDelta"] for i in data["iterations"]) == data["result"]["nodes"]
++for worker in data["workers"]:
++    assert worker["nodes"] == worker["counters"]["mainNodes"] + worker["counters"]["qNodes"]
++checks = [i["rootVerification"] for i in data["iterations"] if i["rootVerification"]["attempts"]]
++# Scheduling occasionally changes the main leader, so only check the
++# 450 ms tier when this is the first comparison of the move.
++if checks and checks[0]["challenger"] == "0222" and checks[0]["challengerDepth"] == 8:
++    pair = checks[0]
++    assert pair["forcing"] and pair["parallel"] and 0 < pair["budgetUs"] <= 449000
++    if pair["completed"]:
++        for worker in data["workers"]:
++            assert worker["rootCalls"] >= len(worker["roots"]) + 8
++
+ # CCPD ea19378 and 93790df. A remaining enemy rook makes it dangerous to
+ # discount king exposure. Allow scheduling differences between safe replies.
+ rook_cases = [

@@ -1,0 +1,52 @@
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -650,6 +650,7 @@
+     bool allowSingularExtension=false;
+     bool usePvs=true,useLmr=true,useTt=true,useNmp=true;
+     bool verifyingClassical=false;
++    int tempoWeight=0;
+     bool insideQuietTiming=false;
+     static constexpr bool detailed=profile && lite;
+     std::uint64_t ttKey(int ply,bool contact,int followRook) const {
+@@ -716,17 +717,17 @@
+         recordKiller(move,ply,std::max(1,depth*depth*2));
+     }
+     int rootTempoPenalty(Move move,bool capture,const Options& options) const {
+-        if(!options.rootHeuristics) return 0;
++        if(!tempoWeight) return 0;
+         for(std::size_t i=options.reversibleHistory.size();i-->0;) {
+             const auto& previous=options.reversibleHistory[i];
+             if(previous.before.turn!=pos.turn) continue;
+             if(!(move.from==previous.move.to) || pos.cells[move.from]!=previous.before.cells[previous.move.from]) return 0;
+             const int kindMoved=kind(pos.cells[move.from]);
+-            // A capture can still be a positional tempo loss. Keep tactical
+-            // captures eligible, but do not let a small pawn capture erase the
+-            // cost of moving the same cannon for a second consecutive turn.
+-            if(capture) return kindMoved==6?35:(kindMoved==2?16:(kindMoved==1?12:0));
+-            return kindMoved==6?60:(kindMoved==2?28:(kindMoved==1?20:0));
++            // A second move can slow development, but in sparse positions it
++            // often completes a manoeuvre foreseen two plies earlier.
++            const int penalty=capture ? (kindMoved==6?35:(kindMoved==2?16:(kindMoved==1?12:0)))
++                                      : (kindMoved==6?60:(kindMoved==2?28:(kindMoved==1?20:0)));
++            return (penalty*tempoWeight+EvalPhase::full/2)/EvalPhase::full;
+         }
+         return 0;
+     }
+@@ -1462,6 +1463,8 @@
+     }
+     void prepare(const Options& options) {
+         verifyingClassical=shared.isVerification && !options.nnue && !weights;
++        if(options.rootHeuristics)
++            tempoWeight=options.nnue || weights ? EvalPhase::full : EvalPhase::full-classicalPhase(pos).endgame;
+         usePvs=options.pvs;
+         useLmr=options.lmr;
+         useTt=options.tt;
+@@ -1853,7 +1856,7 @@
+     const auto forbidden=repetitionBans(root,options.reversibleHistory);
+     const auto repeatingChecks=options.rootHeuristics ?
+         avoidableRepeatingChecks(root,options.reversibleHistory) : std::vector<Move>{};
+-    const auto repeatedTempo=options.rootHeuristics ?
++    const auto repeatedTempo=options.rootHeuristics && (learned || options.nnue) ?
+         avoidableRepeatedTempoMoves(root,options.reversibleHistory) : std::vector<Move>{};
+     moves.erase(std::remove_if(moves.begin(),moves.end(),[&](Move m){
+         return std::find(options.banned.begin(),options.banned.end(),m)!=options.banned.end() ||

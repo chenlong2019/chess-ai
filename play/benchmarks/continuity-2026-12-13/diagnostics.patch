@@ -1,0 +1,29 @@
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -326,8 +326,11 @@
+     row.publishedDepth=published.depth;
+     row.bestMove=published.best;
+     row.score=published.score;
+-    if(published.depth==row.depth) row.pv=diagnosticPv(root,shared,options,published);
+-    else if(!report.iterations.empty()) row.pv=report.iterations.back().pv;
++    if(published.depth!=row.depth) {
++        // A deferred verification may already have produced a line. Only the
++        // last published iteration can describe the move actually played.
++        if(!report.iterations.empty()) row.pv=report.iterations.back().pv;
++    } else if(row.pv.empty()) row.pv=diagnosticPv(root,shared,options,published);
+     report.iterations.push_back(std::move(row));
+ }
+ 
+@@ -551,6 +554,12 @@
+         row.challengerScore=newMove.score;
+         row.confirmCheckingLine=row.pairedEndgame && detail::confirmEndgameCheck(root,row);
+         challenger=oldMove.score>=newMove.score?oldMove:newMove;
++        // The winning score came from a private TT. Its legal continuation
++        // can differ from the outer search, even when both pick the same move.
++        if(report) {
++            auto& winner=nested[oldMove.score>=newMove.score?0:1].iterations;
++            if(!winner.empty()) row.pv=std::move(winner.back().pv);
++        }
+         // The outer iteration finished at the requested depth. Keep each
+         // candidate's actual proof depth in the diagnostics above.
+         challenger.depth=target;

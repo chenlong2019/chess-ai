@@ -1,0 +1,182 @@
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -25,6 +25,13 @@
+ constexpr int checkExtensionPlies=4, pinCheckExtensionPlies=checkExtensionPlies+2;
+ constexpr int shallowAnalysisDepth=5, verificationMinDepth=7;
+ constexpr int pairedRootDepth=7;
++constexpr int closeRootMargin=value[7]/4;
++// The incumbent is searched first in every completed attempt after depth one.
++// Keep its reply in the coordinator, independent of TT collisions and later siblings.
++struct RootLine {
++    Move move,reply;
++    int score=0;
++};
+ constexpr auto verificationMinTime=std::chrono::milliseconds(100);
+ constexpr auto verificationMaxTime=std::chrono::milliseconds(150);
+ 
+@@ -198,6 +205,8 @@
+     const detail::ExchangeProbe* exchange=nullptr;
+     TranspositionTable& table;
+     Clock::duration verificationLeft{};
++    Move protectedReply;
++    int protectedDepth=0;
+     explicit Shared(TranspositionTable& tt):table(tt) {}
+     std::uint16_t generation=0;
+     std::uint64_t modeKey=0;
+@@ -299,7 +308,7 @@
+ // Both candidates have already passed all root filters. Search exactly one at
+ // a time with fresh histories, the same read-only proofs and a private TT.
+ bool verifyLeader(const Position& root,const Options& options,Shared& shared,const EvalWeights* weights,
+-                  const Result& previous,Result& challenger,std::uint64_t ordinaryNodes,
++                  const Result& previous,const RootLine& line,Result& challenger,std::uint64_t ordinaryNodes,
+                   std::uint64_t& verificationNodes,DiagnosticIteration& row) {
+     auto* report=options.diagnostics;
+     const auto start=Clock::now();
+@@ -352,6 +361,15 @@
+         child.nodeLimit=verify.nodeLimit;
+         child.modeKey=shared.modeKey;
+         child.exchange=shared.exchange;
++        // A cold ordering can bury the refutation of the previous leader. If the
++        // main search separated the moves, test that reply at full depth on the
++        // last pass. It must still be generated, legal and win on its own merits.
++        if(candidate==previous.best && line.move==candidate && challenger.score-line.score>=closeRootMargin &&
++           verify.lmr && verify.depth>=4 && line.reply.from>=0) {
++            child.protectedReply=line.reply;
++            child.protectedDepth=verify.depth-1;
++            row.protectedReply=line.reply;
++        }
+         if(options.tt) child.generation=child.table.nextGeneration();
+         if(report) nested.reset();
+         std::vector<Move> only{candidate};
+@@ -404,11 +422,11 @@
+     std::uint64_t recheckNodes=0;
+ 
+     void accept(const Position& root,const Options& options,Shared& shared,const EvalWeights* weights,
+-                Result iteration,bool proven,std::uint64_t ordinaryNodes,DiagnosticIteration& row) {
++                const RootLine& line,Result iteration,bool proven,std::uint64_t ordinaryNodes,DiagnosticIteration& row) {
+         const bool repeated=pendingDepth==iteration.depth-1 && iteration.best==pendingLeader;
+         bool verified=false;
+         if(options.rootVerification && completed.depth && !(iteration.best==completed.best) && !proven) {
+-            verified=verifyLeader(root,options,shared,weights,completed,iteration,ordinaryNodes,recheckNodes,row);
++            verified=verifyLeader(root,options,shared,weights,completed,line,iteration,ordinaryNodes,recheckNodes,row);
+             if(options.nodeLimit) shared.nodeLimit=options.nodeLimit-recheckNodes;
+         }
+         // An interrupted pair cannot replace the last complete result, even
+@@ -418,7 +436,7 @@
+         // iterations, ask for another iteration of support.
+         const bool closeChange=verified && shared.deadline && options.threads>1 && !repeated &&
+             completed.depth>=shallowAnalysisDepth && iteration.depth<options.depth &&
+-            row.challengerScore>row.previousScore && row.challengerScore-row.previousScore<value[7]/4 &&
++            row.challengerScore>row.previousScore && row.challengerScore-row.previousScore<closeRootMargin &&
+             std::abs(iteration.score)<mateThreshold;
+         if(!closeChange && (!row.verifyAttempts || verified) &&
+            detail::shouldPublishIteration(options,completed,iteration,confirmed)) {
+@@ -488,6 +506,7 @@
+     // Hash-indexed continuation history avoids a 65-million-entry dense table.
+     std::vector<std::uint32_t> continuationHistory=std::vector<std::uint32_t>(2*(1<<16));
+     std::array<Move,maxPly> moveStack{};
++    Move rootReply;
+     int id;
+     std::array<int,maxPly> quietPliesAt{};
+     std::array<bool,maxPly> pinChecksAt{};
+@@ -624,6 +643,7 @@
+     }
+     int lateQuietReduction(int mover,Move m,Move hashMove,int ply,int depth,int index,bool wideWindow) const {
+         if(depth<3 || index<4) return 0;
++        if(ply==1 && depth==shared.protectedDepth && m==shared.protectedReply) return 0;
+         // Keep the original one-ply reduction near the horizon and for
+         // successful refutations. Quiet threats can set up mate several plies later.
+         if(depth<5 || index<(wideWindow?15:7) || m==hashMove ||
+@@ -1242,6 +1262,7 @@
+         }
+         if(shared.stop.load(std::memory_order_relaxed)) return 0;
+         if(index==0) return -mate+ply;
++        if(ply==1 && !quiet) rootReply=bestMove;
+         if constexpr(lite) counters.lmrLocalBest+=bestWasReduced;
+         if(!quiet && useTt) {
+             int v=best;
+@@ -1256,6 +1277,7 @@
+         return best;
+     }
+ public:
++    RootLine firstLine;
+     SearchCounters counters;
+     DiagnosticOrdering ordering;
+     std::uint64_t nodes=0;
+@@ -1281,7 +1303,7 @@
+         scoreMoves(moves,pv,0);
+         sortScoredMoves(moves,0);
+     }
+-    Result searchRoot(Move move,int depth,int alpha,int beta,const Options& options) {
++    Result searchRoot(Move move,int depth,int alpha,int beta,const Options& options,int rank) {
+         Result result{move,0,0,nodes};
+         if(expired()) return result;
+         tableSalt=shared.modeKey^candidateSalt(options,move);
+@@ -1300,11 +1322,13 @@
+         // clear beta even after all possible deductions. A fail-low already
+         // remains <= alpha, including the unpenalized draw and mate scores.
+         const int rawBeta=std::min(infinity,beta+cost+rootPenalty);
++        rootReply=Move{};
+         int score=-visit(depth-1,-rawBeta,cost?infinity:-alpha,1,0,givesCheck);
+         if(score!=0 && std::abs(score)<mateThreshold) score-=cost;
+         undo(move,captured);
+         if(score!=0 && std::abs(score)<mateThreshold) score-=rootPenalty;
+         if(shared.stop.load(std::memory_order_relaxed)) return result;
++        if(rank==1) firstLine={move,rootReply,score};
+         result.score=score;
+         result.depth=depth;
+         result.nodes=nodes;
+@@ -1316,12 +1340,12 @@
+         if constexpr(profile && lite) {
+             const auto start=Clock::now();
+             const auto before=nodes;
+-            const auto r=searchRoot(move,depth,alpha,beta,options);
++            const auto r=searchRoot(move,depth,alpha,beta,options,rank);
+             options.diagnostics->workers[id].roots.push_back(
+                 {move,depth,attempt,rank,alpha,beta,r.score,r.depth==depth,nodes-before,microsSince(start)});
+             return r;
+         }
+-        return searchRoot(move,depth,alpha,beta,options);
++        return searchRoot(move,depth,alpha,beta,options,rank);
+     }
+     void exportWorker(SearchDiagnostics& report,std::uint64_t extraNodes) {
+         auto& worker=report.workers[id];
+@@ -1406,7 +1430,7 @@
+                     continue;
+                 }
+                 const bool proven=finalPly || std::abs(high)>=mateThreshold;
+-                progress.accept(pos,options,shared,weights,{leader,high,d,nodes},proven,nodes,row);
++                progress.accept(pos,options,shared,weights,firstLine,{leader,high,d,nodes},proven,nodes,row);
+                 completedDepth=true;
+                 if constexpr(profile) {
+                     stats.rootRechecks+=row.verifyAttempts;
+@@ -1609,7 +1633,7 @@
+                 }
+                 const bool proven=finalPly || std::abs(best.score)>=mateThreshold;
+                 // Node limits are restricted to the single-thread driver.
+-                progress.accept(root,options,shared,weights,best,proven,0,row);
++                progress.accept(root,options,shared,weights,contexts.front()->firstLine,best,proven,0,row);
+                 accepted=true;
+                 stopIteration=proven;
+             }
+--- a/modules/xiangqi-engine/src/search_diagnostics.hpp
++++ b/modules/xiangqi-engine/src/search_diagnostics.hpp
+@@ -43,7 +43,7 @@
+     Verification verification=Verification::none;
+     std::uint64_t verifyNodes=0, verifyUs=0, verifyBudgetUs=0;
+     bool verifyTimeout=false;
+-    Move previousMove,challenger;
++    Move previousMove,challenger,protectedReply;
+     int oldDepth=0,newDepth=0,previousScore=0,challengerScore=0;
+ };
+ struct SearchDiagnostics {
+--- a/modules/xiangqi-engine/cli/diagnostics_report.hpp
++++ b/modules/xiangqi-engine/cli/diagnostics_report.hpp
+@@ -265,6 +265,7 @@
+         if(i.verifyBudgetUs) v.field("budgetUs",i.verifyBudgetUs); else v.field("budgetUs",nullptr);
+         if(i.verifyAttempts) {
+             v.field("previous",i.previousMove); v.field("challenger",i.challenger);
++            if(i.protectedReply.from>=0) v.field("protectedReply",i.protectedReply);
+             v.field("previousDepth",i.oldDepth); v.field("challengerDepth",i.newDepth);
+             if(i.verifyCompleted) {
+                 v.field("previousScore",i.previousScore); v.field("challengerScore",i.challengerScore);

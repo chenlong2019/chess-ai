@@ -63,7 +63,7 @@ struct Tables {
     std::array<Dependencies,90> affected{};
     std::array<std::array<Squares,90>,15> unblockedSteps{};
     std::array<std::array<Leaper,90>,3> leapers{};
-    std::array<Squares,90> horseSources{};
+    std::array<Squares,90> horseSources{}, palaceSources{};
     std::array<std::array<Squares,90>,2> pawnSources{};
 
     Tables() {
@@ -85,6 +85,7 @@ struct Tables {
             for(int p=1;p<=14;++p) {
                 for(const auto& step:g.steps[p][s]) {
                     if(p==2) horseSources[step.to].set(s);
+                    if(kind(p)>=3 && kind(p)<=5) palaceSources[step.to].set(s);
                     if(kind(p)==7) pawnSources[side(p)][step.to].set(s);
                     if(step.block<0) unblockedSteps[p][s].set(step.to);
                     else if(kind(p)==2) affected[step.block].horseLeg.set(s);
@@ -126,6 +127,7 @@ inline Reach lineReach(int s,unsigned rankOccupancy,unsigned fileOccupancy) {
 }
 
 inline const Dependencies& dependencies(int s) { return detail::tables().affected[s]; }
+inline Squares palaceSources(int s) { return detail::tables().palaceSources[s]; }
 inline Squares horseSources(int s) { return detail::tables().horseSources[s]; }
 inline Squares pawnSources(int s,int side) { return detail::tables().pawnSources[side][s]; }
 

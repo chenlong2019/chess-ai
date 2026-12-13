@@ -1,0 +1,227 @@
+--- a/modules/xiangqi-engine/src/attack_geometry.hpp
++++ b/modules/xiangqi-engine/src/attack_geometry.hpp
+@@ -63,7 +63,7 @@
+     std::array<Dependencies,90> affected{};
+     std::array<std::array<Squares,90>,15> unblockedSteps{};
+     std::array<std::array<Leaper,90>,3> leapers{};
+-    std::array<Squares,90> horseSources{};
++    std::array<Squares,90> horseSources{}, palaceSources{};
+     std::array<std::array<Squares,90>,2> pawnSources{};
+ 
+     Tables() {
+@@ -85,6 +85,7 @@
+             for(int p=1;p<=14;++p) {
+                 for(const auto& step:g.steps[p][s]) {
+                     if(p==2) horseSources[step.to].set(s);
++                    if(kind(p)>=3 && kind(p)<=5) palaceSources[step.to].set(s);
+                     if(kind(p)==7) pawnSources[side(p)][step.to].set(s);
+                     if(step.block<0) unblockedSteps[p][s].set(step.to);
+                     else if(kind(p)==2) affected[step.block].horseLeg.set(s);
+@@ -126,6 +127,7 @@
+ }
+ 
+ inline const Dependencies& dependencies(int s) { return detail::tables().affected[s]; }
++inline Squares palaceSources(int s) { return detail::tables().palaceSources[s]; }
+ inline Squares horseSources(int s) { return detail::tables().horseSources[s]; }
+ inline Squares pawnSources(int s,int side) { return detail::tables().pawnSources[side][s]; }
+ 
+--- a/modules/xiangqi-engine/src/position.cpp
++++ b/modules/xiangqi-engine/src/position.cpp
+@@ -319,7 +319,18 @@
+ }
+ void Position::legalCapturesTo(std::vector<Move>& out,int target) const {
+     out.clear();
+-    visitLegal(*this,true,check(turn),[&](Move m){if(m.to==target) out.push_back(m); return false;});
++    if(unsigned(target)>=90 || !own[1-turn].has(target) || target==king[1-turn]) return;
++    // SEE asks about a single occupied square. Look out from that square and
++    // check the few possible sources in the same order as full generation.
++    const auto* us=pieces.data()+7*turn;
++    const auto reach=attack::lineReach(target,ranks[target/9],files[target%9]);
++    const auto sources=(reach.direct & us[1]) | (reach.beyond & us[6]) |
++        (attack::horseSources(target) & us[2]) | (attack::pawnSources(target,turn) & us[7]) |
++        (attack::palaceSources(target) & (us[3]|us[4]|us[5]));
++    sources.forEach([&](int from) {
++        const Move move{from,target};
++        if(isLegal(move)) out.push_back(move);
++    });
+ }
+ std::vector<Move> Position::legal(bool capturesOnly) const {
+     std::vector<Move> out;
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -97,7 +97,9 @@
+             const auto storedKey=key.load(std::memory_order_relaxed);
+             const auto storedRule=ruleKey.load(std::memory_order_relaxed);
+             const auto dataBits=data.load(std::memory_order_relaxed);
+-            const auto after=version.load(std::memory_order_acquire);
++            // Keep payload reads between the two version checks, including on ARM.
++            std::atomic_thread_fence(std::memory_order_acquire);
++            const auto after=version.load(std::memory_order_relaxed);
+             if(before==after) return unpackEntry(storedKey,storedRule,dataBits);
+         }
+     }
+@@ -112,6 +114,7 @@
+             if(version.compare_exchange_weak(observed,observed+1,
+                 std::memory_order_acquire,std::memory_order_relaxed)) break;
+         }
++        std::atomic_thread_fence(std::memory_order_release);
+         const auto old=readUnlocked();
+         TTWrite result=TTWrite::ignored;
+         if(old.key!=entry.key || old.ruleKey!=entry.ruleKey || old.depth<=entry.depth) {
+@@ -136,7 +139,7 @@
+ public:
+     static constexpr std::size_t clusterCount=1<<18;
+     static constexpr int ways=2;
+-    struct Cluster {
++    struct alignas(64) Cluster {
+         std::array<AtomicEntry,ways> entries;
+     };
+     // The low-bit index requires a power of two in both namespaces.
+@@ -162,21 +165,18 @@
+     template<bool observe> TTWrite store(Entry entry,std::uint16_t generation) {
+         entry.generation=generation&generationMask;
+         auto& cluster=clusters[entry.key&(clusters.size()-1)];
+-        int target=-1;
++        // Choose from one snapshot per way. The slot still checks whether a
++        // deeper result for this position arrived while acquiring the lock.
++        int target=0,lowestRank=0;
++        bool empty=false;
+         for(int i=0;i<ways;++i) {
+             const Entry old=cluster.entries[i].read();
+             if(old.key==entry.key && old.ruleKey==entry.ruleKey) { target=i; break; }
+-        }
+-        if(target<0) for(int i=0;i<ways;++i) {
+-            if(cluster.entries[i].read().key==0) { target=i; break; }
+-        }
+-        if(target<0) {
+-            auto replacementRank=[](const Entry& old,std::uint16_t current) {
+-                const int age=generationAge(current,old.generation);
+-                return old.depth*8-std::min(age,127)*3;
+-            };
+-            target=replacementRank(cluster.entries[0].read(),generation)<=
+-                replacementRank(cluster.entries[1].read(),generation)?0:1;
++            if(empty) continue;
++            if(old.depth<0) { empty=true; target=i; continue; }
++            const int age=generationAge(generation,old.generation);
++            const int rank=old.depth*8-std::min(age,127)*3;
++            if(!i || rank<lowestRank) { lowestRank=rank; target=i; }
+         }
+         return cluster.entries[target].write<observe>(entry);
+     }
+@@ -501,6 +501,8 @@
+     std::array<std::array<std::uint32_t,2>,maxPly> killerScores{};
+     std::array<std::vector<Move>,maxPly> movesAtPly;
+     std::array<std::vector<int>,maxPly> scoresAtPly;
++    static constexpr int exchangeDepth=12, exchangeMargin=250;
++    std::array<std::vector<Move>,exchangeDepth> recaptures;
+     std::array<std::array<std::uint32_t,8100>,2> history{};
+     std::array<std::array<std::uint32_t,15*90>,2> captureHistory{};
+     // Hash-indexed continuation history avoids a 65-million-entry dense table.
+@@ -610,7 +612,7 @@
+     int seeTarget(Position& position,int target,int depth) {
+         if constexpr(detailed) ++counters.seeRecursionNodes;
+         if(depth<=0) return 0;
+-        std::vector<Move> captures;
++        auto& captures=recaptures[depth-1];
+         position.legalCapturesTo(captures,target);
+         const int victim=value[kind(position.cells[target])];
+         int best=0;
+@@ -639,7 +641,9 @@
+         if(detail::createsFlyingGeneralPin(pos,m)) return 410000;
+         if(m==killers[ply][0]) return 400000+static_cast<int>(killerScores[ply][0]);
+         if(m==killers[ply][1]) return 390000+static_cast<int>(killerScores[ply][1]);
+-        return historyScore(pos.turn,m)+continuationScore(m,ply)/2;
++        // Favor refutations specific to the preceding move. Even saturated
++        // history (150000 + 240000) cannot outrank the second killer.
++        return historyScore(pos.turn,m)/2+continuationScore(m,ply)*2;
+     }
+     int lateQuietReduction(int mover,Move m,Move hashMove,int ply,int depth,int index,bool wideWindow) const {
+         if(depth<3 || index<4) return 0;
+@@ -853,9 +857,15 @@
+                 int v=entry.score;
+                 if(v>=mateThreshold) v-=ply;
+                 if(v<=-mateThreshold) v+=ply;
+-                // Keep a cached refutation that cannot improve alpha. Search
+-                // candidates that could raise it under the current line's reductions.
+-                if((entry.bound==upper || entry.bound==exact) && v<=alpha) {
++                // A matching lower bound can refute a null-window main search.
++                // Keep searching potential PV improvements and mate claims.
++                const bool failLow=entry.bound!=lower && v<=alpha;
++                // In sparse endings a different route to this board can hide a
++                // quiet defensive resource. Use the move for ordering there.
++                const bool failHigh=!quiet && beta-alpha==1 && pos.attackingPieces>4 && entry.bound!=upper &&
++                    v>=beta && std::abs(v)<mateThreshold;
++                if(failLow || failHigh) {
++                    if constexpr(lite) counters.ttLowerCutoffs+=failHigh;
+                     if constexpr(lite) ++counters.ttCutoffs;
+                     if constexpr(profile) ++stats.ttCutoffs;
+                     return v;
+@@ -869,7 +879,7 @@
+         if(forwardPruning && !quiet && !checked && depth<=3 && beta-alpha<=1) {
+             futilityBase=quietEval();
+             if constexpr(lite) ++counters.reverseFutilityChecks;
+-            if(beta<mateThreshold && futilityBase>=beta+160+65*depth) {
++            if(beta>-mateThreshold && beta<mateThreshold && futilityBase>=beta+85+60*depth) {
+                 if constexpr(lite) ++counters.reverseFutilityPrunes;
+                 if constexpr(detailed) recordPrune(counters.reverseFutilityPruneDepth,counters.reverseFutilityPruneBetaGap,
+                                                    depth,futilityBase-beta);
+@@ -1058,15 +1068,17 @@
+             moveStack[ply]=m;
+             const bool rookThreat=ply==1 && depth>=3 && detail::newlyAttacksLooseRook(pos,m);
+             const bool pin=!quiet && detail::createsFlyingGeneralPin(pos,m);
+-            const bool riskyCapture=capturesOnly && index>=3 &&
+-                value[kind(pos.cells[m.from])]>value[kind(pos.cells[m.to])] &&
+-                pos.captureTargetDefended(m);
++            // Only a recapture worth more than victim + margin can fail SEE.
++            // legalCapturesTo checks for an actual defender, including pins.
++            const bool riskyCapture=capturesOnly && index>=(forwardPruning?1:3) &&
++                kind(pos.cells[m.from])!=5 &&
++                value[kind(pos.cells[m.from])]>value[kind(pos.cells[m.to])]+exchangeMargin;
+             int cap=make(m);
+             quietPliesAt[ply+1]=cap?0:quietPliesAt[ply]+1;
+             bool givesCheck=pos.check(pos.turn);
+             if(capturesOnly && !givesCheck) {
+                 const int victim=value[kind(cap)];
+-                if(index>=2 && standPat+victim+180<alpha) {
++                if(index>=(forwardPruning?1:2) && standPat+victim+180<alpha) {
+                     if constexpr(lite) ++counters.deltaPrunes;
+                     if constexpr(profile) ++stats.deltaPrunes;
+                     undo(m,cap);
+@@ -1075,7 +1087,7 @@
+                 if(riskyCapture) {
+                     Clock::time_point seeStart;
+                     if constexpr(profile) { seeStart=Clock::now(); ++stats.seeCalls; }
+-                    const int seeScore=victim-seeTarget(pos,m.to,12);
++                    const int seeScore=victim-seeTarget(pos,m.to,exchangeDepth);
+                     if constexpr(lite) {
+                         ++counters.seeCalls;
+                         counters.seePositive+=seeScore>0;
+@@ -1084,7 +1096,7 @@
+                     }
+                     if constexpr(profile)
+                         stats.seeNs+=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-seeStart).count();
+-                    if(seeScore<-250) {
++                    if(seeScore<-exchangeMargin) {
+                         if constexpr(lite) ++counters.seeCuts;
+                         if constexpr(profile) ++stats.seeCuts;
+                         undo(m,cap);
+@@ -1104,7 +1116,7 @@
+                     undo(m,cap);
+                     continue;
+                 }
+-                const int lateThreshold=depth==1?10:(depth==2?24:0);
++                const int lateThreshold=depth==1?8:(depth==2?18:0);
+                 if(lateThreshold && nonPv && index>=lateThreshold && historyScore(mover,m)<4*depth*depth) {
+                     if constexpr(lite) ++counters.lateMovePrunes;
+                     if constexpr(profile) ++stats.lmpPrunes;
+--- a/modules/xiangqi-engine/src/search_counters.hpp
++++ b/modules/xiangqi-engine/src/search_counters.hpp
+@@ -10,7 +10,7 @@
+ #define XQ_DIAGNOSTIC_TOTALS(F) \
+     F(mainNodes) F(qNodes) F(pvNodes) F(nonPvNodes) F(expandedMain) F(generatedMainMoves) \
+     F(stagedMoves) F(stagedFallbacks) F(searchedMainMoves) F(cutoffs) F(firstMoveCutoffs) F(cutoffRankSum) \
+-    F(ttProbes) F(ttKeyMatches) F(ttRuleKeyMatches) F(ttCutoffs) F(ttDepthInsufficient) \
++    F(ttProbes) F(ttKeyMatches) F(ttRuleKeyMatches) F(ttCutoffs) F(ttLowerCutoffs) F(ttDepthInsufficient) \
+     F(ttBoundRejected) F(ttMoveAvailable) F(ttMoveUsedForOrdering) F(ttMoveAbsentFromGenerated) \
+     F(ttMoveSearches) F(ttMoveCutoffs) F(ttStores) F(ttReplacements) \
+     F(killerSearches) F(killerCutoffs) F(quietSearches) F(quietCutoffs) \

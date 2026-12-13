@@ -1,0 +1,10 @@
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -435,6 +435,7 @@
+         // Parallel sibling order can flip a near tie. Once past the shallow
+         // iterations, ask for another iteration of support.
+         const bool closeChange=verified && shared.deadline && options.threads>1 && !repeated &&
++            row.protectedReply.from<0 &&
+             completed.depth>=shallowAnalysisDepth && iteration.depth<options.depth &&
+             row.challengerScore>row.previousScore && row.challengerScore-row.previousScore<closeRootMargin &&
+             std::abs(iteration.score)<mateThreshold;

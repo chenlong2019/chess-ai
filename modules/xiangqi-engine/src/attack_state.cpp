@@ -7,21 +7,6 @@
 
 namespace xiangqi {
 using attack::Squares;
-namespace {
-struct PieceChange {
-    unsigned group;
-    int phase;
-};
-constexpr auto changeByPiece=[] {
-    std::array<PieceChange,15> table{};
-    for(int color=0;color<2;++color) for(int k=1;k<=7;++k) {
-        const int p=7*color+k;
-        table[p]={1u<<p,k==1?2:(k==2 || k==6)};
-    }
-    return table;
-}();
-}
-
 struct AttackState::Impl {
     // Record touched squares between evaluations. If a move was undone before
     // the next cache miss, the comparison against previous discards it.
@@ -30,7 +15,7 @@ struct AttackState::Impl {
     Squares targets[90], screens[90];
     Squares groups[15], controlled[2], cannonScreen[2];
     Squares cheaperThan[2][8];
-    int counts[2][8]{}, phase=0, placement=0;
+    int counts[2][8]{}, placement=0;
 
     void refresh(const Position& pos) {
         const auto& pieces=pos.pieces;
@@ -41,10 +26,7 @@ struct AttackState::Impl {
             const int s=pending.pop(), old=previous[s], p=pos.cells[s];
             if(old==p) continue;
             previous[s]=p;
-            const auto& before=changeByPiece[old];
-            const auto& after=changeByPiece[p];
-            dirtyGroups |= before.group | after.group;
-            phase+=after.phase-before.phase;
+            dirtyGroups |= ((1u<<old)|(1u<<p)) & ~1u; // Exclude empty squares.
             placement+=detail::signedPlacement(p,s)-detail::signedPlacement(old,s);
             kingMoved |= old==5 || old==12 || p==5 || p==12;
             if(old) --counts[side(old)][kind(old)];
@@ -200,6 +182,10 @@ void AttackState::markChanged(Move m) {
 int AttackState::evaluate(const Position& pos) const {
     impl->refresh(pos);
     return detail::scorePosition(pos,*impl);
+}
+int AttackState::searchScore(const Position& pos) const {
+    impl->refresh(pos);
+    return detail::scorePosition<false,true>(pos,*impl);
 }
 EvalSample AttackState::evalSample(const Position& pos) const {
     impl->refresh(pos);

@@ -12,6 +12,7 @@ import { choosePonderReply, runPonder, type PonderMove } from './ponder';
 import { cloudBookPhase } from './cloudBook';
 import { effectiveMoveTimeMs, defaultMoveTimeMs } from './moveTime';
 import { deepenHint } from './hintSearch';
+import { formatHint, rankCandidates, type HintResult, type RankedMove } from './candidateMoves';
 import { INITIAL_PIECES } from './initialPosition';
 import type { GridPoint, Piece, PieceColor } from './types';
 
@@ -43,11 +44,6 @@ export interface Settings {
 interface Position {
   pieces: Piece[];
   turn: PieceColor;
-}
-
-interface RankedMove {
-  name: string; score: number; depth: number; from: GridPoint; to: GridPoint;
-  solved?: boolean;
 }
 
 interface Sample {
@@ -323,18 +319,20 @@ export function useGame(externallyPaused: boolean) {
   const firstMove = game.resigned || draw ? null : legalMove;
   const computer = game.settings[turn] === 'ai';
   const selfplay = game.settings.red === 'ai' && game.settings.black === 'ai';
+  const humanVsAI = game.settings.red !== game.settings.black;
+  const ponder = humanVsAI && game.settings.ponder === true;
   const moveBudget = effectiveMoveTimeMs(game.settings);
   const searchPosition = useMemo(() => ({
     id: game.id, board, turn, history: game.history, computer, selfplay, opening: game.selfplayOpening,
     budget: moveBudget, threads: game.settings.cppThreads,
-    ponder: game.settings.ponder === true,
+    ponder,
     cloudOpening: game.settings.cloudOpening === true, cloudEndgame: game.settings.cloudEndgame === true,
   }), [game.id, board, turn, game.history, computer, selfplay, game.selfplayOpening, moveBudget, game.settings.cppThreads,
-    game.settings.cloudOpening, game.settings.cloudEndgame, game.settings.ponder]);
+    game.settings.cloudOpening, game.settings.cloudEndgame, ponder]);
   const [hintRequest,setHintRequest] = useState<{position:typeof searchPosition; retry:number} | null>(null);
   const manualHint = hintRequest?.position === searchPosition;
   const showHints = (game.settings.hints || manualHint) && !computer && !!firstMove;
-  const deepHints = showHints && game.settings.red !== game.settings.black;
+  const deepHints = showHints && humanVsAI;
   const quickCandidates = game.settings.candidatePanel || (showHints && !deepHints);
   const [analysis, setAnalysis] = useState<{
     position: typeof searchPosition; moves: RankedMove[];
@@ -351,9 +349,7 @@ export function useGame(externallyPaused: boolean) {
     return () => { active = false; clearTimeout(timer); };
   }, [board, banned, paused, firstMove, turn, quickCandidates, searchPosition, computer, selfplay, moveBudget]);
 
-  const [hint, setHint] = useState<{
-    position:typeof searchPosition; move?:RankedMove; target?:number; proven?:boolean; error?:string;
-  } | null>(null);
+  const [hint, setHint] = useState<(HintResult & { position: typeof searchPosition }) | null>(null);
   const hintRetry = manualHint ? hintRequest.retry : 0;
   useEffect(() => {
     if (!deepHints || paused || background) return;
@@ -362,12 +358,12 @@ export function useGame(externallyPaused: boolean) {
     const input: Input = {board, red:turn==='red', banned, cppThreads:threads, book:false, ply:history.length,
       history:history.map(step => step.hash), reversible:reversibleHistory(board, turn, history)};
     void deepenHint(input, controller.signal, (result, target) => {
-      const {fx, fy, tx, ty, depth, score, proven} = result;
+      const {fx, fy, tx, ty, depth, score, proven, solved} = result;
       const from = {col:fx,row:fy}, to = {col:tx,row:ty};
       if (!pieces.some(p => p.color === turn && same(p.at, from)) || !targets(rules, from, bans).some(p => same(p, to)))
         throw Error('提示着法未通过棋规校验');
       const name = moveToString({fx,fy,tx,ty,piece:board[fy][fx]});
-      setHint({position:searchPosition, target, proven, move:{from,to,name,depth,score}});
+      setHint({position:searchPosition, target, proven, move:{from,to,name,depth,score,solved}});
     }, searchHintToDepth).catch(() => {
       if (!controller.signal.aborted) setHint(current => ({
         ...(current?.position === searchPosition ? current : {}), position:searchPosition, error:'搜索中断，点「提示」重试',
@@ -415,8 +411,11 @@ export function useGame(externallyPaused: boolean) {
   },[background,paused,computer,selfplay,firstMove,deepHints,precedingStep,panelMoves,game.settings.candidatePanel,
     searchPosition,board,turn,banned,pieces,rules,bans]);
 
+  // With a panel or hint, the arrow follows the current top row. Only an
+  // arrow displayed on its own needs a separate forecast search.
+  const standaloneForecast = !computer && game.settings.predictionArrow && !quickCandidates && !deepHints;
   useEffect(() => {
-    if (paused || !firstMove || (!computer && (!game.settings.predictionArrow || deepHints))) return;
+    if (paused || !firstMove || (!computer && !standaloneForecast)) return;
     let active = true;
     const started = performance.now();
     const budget = computer ? searchPosition.budget : 5000;
@@ -530,7 +529,7 @@ export function useGame(externallyPaused: boolean) {
       } finally { clearTimeout(watchdog); }
     }, humanMatch ? 0 : 250);
     return () => { active = false; clearTimeout(timer); clearTimeout(watchdog); controller.abort(); };
-  }, [board, banned, bans, computer, firstMove, game.history, game.settings.cppThreads, game.settings.predictionArrow, paused, pieces, rules, turn, attempt, selfplay, searchPosition, deepHints]);
+  }, [board, banned, bans, computer, firstMove, game.history, game.settings.cppThreads, standaloneForecast, paused, pieces, rules, turn, attempt, selfplay, searchPosition]);
 
   const [invalidMove,setInvalidMove]=useState<{board:number[][]}|null>(null);
   useEffect(()=>{
@@ -625,23 +624,16 @@ export function useGame(externallyPaused: boolean) {
   useGameAudio(line.settings.music, line.settings.soundEffects, line.sound, cursor === null && checkNotice === '绝杀');
   const status = game.resigned ? (game.resigned==='red'?'黑方胜 · 红方认输':'红方胜 · 黑方认输') : draw ? '和棋 · ' + ({threefold:'三次重复局面','60 non-capture plies':'连续60手未吃子','no attacking material':'双方均无攻击子力'}[draw]) : !firstMove ? (turn === 'red' ? '黑方胜' : '红方胜') + (checkNotice ? ' · ' + side + '被' + checkNotice : '')
     : computer ? side + '思考中…' : inCheck ? side + '被将军，请应将' : side + '走棋';
-  const quickMoves = useMemo(() => {
-    const moves = analysis?.position === searchPosition ? analysis.moves : [];
-    if (deepHints || !searchPosition.ponder || pondered?.position !== searchPosition || !moves.length) return moves;
-    const reviewed = pondered.lines.map(line=>line.move).filter(m=>moves.some(move=>same(m.from,move.from) && same(m.to,move.to)));
-    const byScore = [...reviewed].sort((a,b)=>b.score-a.score);
-    let index = 0;
-    // Compare the re-searched candidates among themselves. Other rows retain their quick ranking.
-    return moves.map(move=>reviewed.some(m=>same(m.from,move.from) && same(m.to,move.to)) ? byScore[index++] : move);
-  },[analysis,deepHints,pondered,searchPosition]);
   const currentHint = deepHints && hint?.position === searchPosition ? hint : null;
-  const hintMove = currentHint?.move;
-  const candidates = hintMove ? [hintMove, ...quickMoves.filter(m => !same(m.from, hintMove.from) || !same(m.to, hintMove.to))] : quickMoves;
-  const recommendation = deepHints ? hintMove : candidates[0];
-  const hintText = currentHint?.error ?? (!recommendation ? '正在分析…' : !deepHints ? recommendation.name :
-    currentHint?.proven ? recommendation.name + ' · 已确定结果' :
-    recommendation.name + (recommendation.depth === currentHint?.target ? ' · 已完成 ' + recommendation.depth + ' 层' :
-      ' · 已完成 ' + recommendation.depth + ' / ' + currentHint?.target + ' 层，继续分析中'));
+  const candidates = useMemo(() => {
+    if (!firstMove) return [];
+    const quick = quickCandidates && analysis?.position === searchPosition ? analysis.moves : [];
+    const reviewed = searchPosition.ponder && pondered?.position === searchPosition ? pondered.lines.map(line => line.move) : [];
+    return rankCandidates(quick, reviewed, currentHint);
+  }, [firstMove, quickCandidates, analysis, searchPosition, pondered, currentHint]);
+  const recommendation = candidates[0];
+  const hintText = formatHint(recommendation, currentHint);
+  const prediction = standaloneForecast && forecast?.position === searchPosition ? forecast : recommendation;
   const previous = cursor === null ? game.history[undoIndex(game, !firstMove)] : undefined;
   const lastMove = game.history[game.history.length - 1]?.move;
   const notation = useMemo(() => line.history.map(({ before, move: { from, to }, turn }) => ({
@@ -666,8 +658,7 @@ export function useGame(externallyPaused: boolean) {
     liveEvaluation: computer && !paused && progress?.position === searchPosition ? progress.evaluation : null,
     lastAI: game.history.slice().reverse().find(step => step.computer)?.aiReport,
     samples: game.samples, candidates, finished: !firstMove,
-    prediction: !paused && (manualHint || (deepHints && game.settings.predictionArrow)) ? recommendation ?? null :
-      game.settings.predictionArrow && !paused && firstMove && forecast?.position === searchPosition ? forecast : null,
+    prediction: !paused && !computer && firstMove && (manualHint || game.settings.predictionArrow) ? prediction ?? null : null,
     undoReturnsToAI: !!previous && game.settings[previous.turn] === 'ai',
     requestHint:()=>setHintRequest({position:searchPosition, retry:hintRetry + (currentHint?.error ? 1 : 0)}),
     canUndo: !!previous, settings: game.settings, turn, showHints, hintText };

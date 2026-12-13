@@ -1,0 +1,764 @@
+diff --git a/modules/xiangqi-engine/CMakeLists.txt b/modules/xiangqi-engine/CMakeLists.txt
+--- a/modules/xiangqi-engine/CMakeLists.txt
++++ b/modules/xiangqi-engine/CMakeLists.txt
+@@ -76,6 +76,7 @@
+     add_test(NAME search-root-stability COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_root_stability.py" $<TARGET_FILE:chess-cpp>)
+     add_test(NAME search-modes COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_modes.py" $<TARGET_FILE:chess-cpp>)
+     add_test(NAME search-diagnostics COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_diagnostics.py" $<TARGET_FILE:chess-cpp>)
++    add_test(NAME search-strategy COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_strategy.py" $<TARGET_FILE:chess-cpp>)
+     add_test(NAME search-tempo COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_tempo.py" $<TARGET_FILE:chess-cpp>)
+     add_test(NAME serve-tt COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/serve_tt.py" $<TARGET_FILE:chess-cpp> "${CMAKE_CURRENT_SOURCE_DIR}/models/xiangqi-v3.nnue")
+   endif()
+diff --git a/modules/xiangqi-engine/src/search.cpp b/modules/xiangqi-engine/src/search.cpp
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -4,6 +4,7 @@
+ #include "eval_phase.hpp"
+ #include "search_history.hpp"
+ #include "search_tactics.hpp"
++#include "search_strategy.hpp"
+ #include "search_diagnostics.hpp"
+ #include "exchange_probe.hpp"
+ #include <algorithm>
+@@ -208,6 +209,7 @@
+     TranspositionTable& table;
+     std::optional<Clock::duration> verificationLeft;
+     bool isVerification=false;
++    detail::RootStrategy* strategy=nullptr;
+     Move protectedReply;
+     int protectedIteration=0;
+     int pairedThrough=pairedRootDepth;
+@@ -292,7 +294,8 @@
+     const auto rootSalt=candidateSalt(options,result.best);
+     int followRook=-1;
+     Move move=result.best;
+-    for(int ply=1;ply<=result.depth;++ply) {
++    const int length=options.diagnostics?result.depth:std::min(3,result.depth);
++    for(int ply=1;ply<=length;++ply) {
+         const bool newPin=detail::createsFlyingGeneralPin(pos,move);
+         pin=ply==1 ? newPin : ply<pinCheckExtensionPlies && (pin || (newPin && ply-1<checkExtensionPlies));
+         history.push(pos,move);
+@@ -300,7 +303,7 @@
+         const auto repeat=history.classify(pos);
+         if(ply>1 && repeat==(pos.turn?Repetition::redResponsible:Repetition::blackResponsible)) break;
+         pv.push_back(move);
+-        if(!options.tt || ply==result.depth || repeat!=Repetition::none ||
++        if(!options.tt || ply==length || repeat!=Repetition::none ||
+            quiet>=nonCaptureLimit || !pos.attackingPieces) break;
+         const auto key=pos.hash^shared.modeKey^rootSalt;
+         const bool contact=ply==2 && detail::adjacentEnemyRook(pos);
+@@ -469,6 +472,7 @@
+     const auto initial=verificationNodes;
+     const int target=challenger.depth;
+     SearchDiagnostics nested[2];
++    std::vector<Move> privatePv[2];
+     auto isolated=[&](Move candidate,Result& result,int worker) {
+         Options verify=options;
+         verify.depth=target;
+@@ -506,6 +510,8 @@
+         if(options.tt) child.generation=child.table.nextGeneration();
+         std::vector<Move> only{candidate};
+         result=searchSelected(root,verify,only,child,weights);
++        if(!report && shared.strategy && (result.depth==target || result.proven))
++            privatePv[worker]=diagnosticPv(root,child,verify,result);
+         // A forced move may prove a draw on the very next ply while other
+         // root moves are still playable. Its exact score needs no more depth.
+         return (result.depth==verify.depth || result.proven) && result.best==candidate;
+@@ -559,7 +565,7 @@
+         if(report) {
+             auto& winner=nested[oldMove.score>=newMove.score?0:1].iterations;
+             if(!winner.empty()) row.pv=std::move(winner.back().pv);
+-        }
++        } else if(shared.strategy) row.pv=std::move(privatePv[oldMove.score>=newMove.score?0:1]);
+         // The outer iteration finished at the requested depth. Keep each
+         // candidate's actual proof depth in the diagnostics above.
+         challenger.depth=target;
+@@ -580,6 +586,11 @@
+         const bool mayDefer=shared.deadline && completed.depth>=shallowAnalysisDepth &&
+             std::abs(iteration.score)<mateThreshold;
+         publish(options,iteration,proven,mayDefer,row);
++        if(auto* strategy=shared.strategy; strategy && completed.depth==row.depth) {
++            if(row.pv.empty()) row.pv=diagnosticPv(root,shared,options,completed);
++            strategy->published=row.pv;
++            strategy->update(completed);
++        }
+     }
+ };
+ 
+@@ -763,6 +774,10 @@
+     }
+     int priority(Move m,Move pv,int ply) const {
+         if(m==pv) return 2000000;
++        if(!ply && shared.strategy && shared.strategy->ready) {
++            if(m==shared.strategy->report.previousPv) return 1900000;
++            if(m==shared.strategy->focus) return pos.cells[m.to]?550000:450000;
++        }
+         if(pos.cells[m.to]) {
+             const int attacker=kind(pos.cells[m.from]), victim=kind(pos.cells[m.to]);
+             const int exchangeOrder=16*value[victim]-value[attacker];
+@@ -1581,6 +1596,8 @@
+                 if constexpr(profile && lite) attemptStart=Clock::now();
+                 decayKillers(0);
+                 const auto first=scoreMoves(moves,completed.best,0);
++                if(shared.strategy && shared.strategy->ready && moves.size()>1)
++                    shared.strategy->recordPriority(completed.best);
+                 int high=-infinity;
+                 Move leader;
+                 bool failHigh=false,interrupted=false;
+@@ -1686,6 +1703,11 @@
+                     auto best=std::find(order.begin(),order.end(),completed.best);
+                     if(best!=order.end()) std::rotate(order.begin(),best,order.end());
+                 }
++                // Preserve sibling ownership, bounds and histories throughout
++                // the paired passes. Hints only order the dynamic work queue.
++                const bool paired=workers==2 && depth<=shared.pairedThrough;
++                if(shared.strategy && !paired && completed.depth>=pairedRootDepth)
++                    shared.strategy->prioritize(order);
+                 std::atomic<bool> failedHigh{false};
+                 auto stopped=[&] {return shared.stop.load(std::memory_order_relaxed) ||
+                                         failedHigh.load(std::memory_order_relaxed);};
+@@ -1702,7 +1724,6 @@
+                 };
+                 // Start both workers with the same bound. In the early iterations
+                 // keep sibling ownership and alpha updates independent of timing.
+-                const bool paired=workers==2 && depth<=shared.pairedThrough;
+                 const bool first=completed.depth || paired;
+                 const int initial=first?searchOne(0,0,rootAlpha):rootAlpha;
+                 if(paired && !stopped()) {
+@@ -1903,7 +1924,19 @@
+         report->exchangeSeeds=exchangeSeeds;
+         report->exchangeUs=exchangeUs;
+     }
++    std::optional<detail::RootStrategy> strategy;
++    if(options.rootHeuristics && !learned && !options.nnue && options.tt &&
++       (options.opportunities || options.conversion || (options.plan && options.carryPv))) {
++        const auto planMode=shared.modeKey ^ (std::uint64_t(options.opportunities)<<1) ^
++            (std::uint64_t(options.conversion)<<2) ^ (std::uint64_t(options.carryPv)<<3);
++        strategy.emplace(root,options,planMode,moves);
++        shared.strategy=&*strategy;
++    }
+     auto result=searchSelected(root,options,moves,shared,learned?&options.weights:nullptr);
++    if(strategy) {
++        strategy->save(result);
++        if(options.diagnostics) options.diagnostics->strategy=std::move(strategy->report);
++    }
+     if(options.stats) {
+         options.stats->exchangeSeeds=exchangeSeeds;
+         options.stats->exchangeMs=exchangeUs/1000;
+diff --git a/modules/xiangqi-engine/src/search_diagnostics.hpp b/modules/xiangqi-engine/src/search_diagnostics.hpp
+--- a/modules/xiangqi-engine/src/search_diagnostics.hpp
++++ b/modules/xiangqi-engine/src/search_diagnostics.hpp
+@@ -48,7 +48,13 @@
+     Move previousMove,challenger,protectedReply;
+     int oldDepth=0,newDepth=0,previousScore=0,challengerScore=0;
+ };
++struct StrategyReport {
++    Move previousPv, focus, taken;
++    std::vector<Move> opportunities, retained, lost, atRisk, exchanges, restrictions, advances;
++    bool linked=false, ahead=false, pvPriority=false;
++};
+ struct SearchDiagnostics {
++    StrategyReport strategy;
+     bool deep=false;
+     SearchCounters total{};
+     std::vector<DiagnosticWorker> workers;
+diff --git a/modules/xiangqi-engine/src/search_strategy.hpp b/modules/xiangqi-engine/src/search_strategy.hpp
+new file mode 100644
+--- /dev/null
++++ b/modules/xiangqi-engine/src/search_strategy.hpp
+@@ -0,0 +1,243 @@
++#pragma once
++#include "search_tactics.hpp"
++
++namespace xiangqi::detail {
++
++inline bool containsMove(const std::vector<Move>& moves,Move m) {
++    return std::find(moves.begin(),moves.end(),m)!=moves.end();
++}
++
++// Establish an actual two-ply link. A matching board alone can also be a
++// transposition or a repeated position with different rule history.
++inline bool linkedTurn(const GamePlan::Turn& last,const Position& root,const Options& o,
++                       std::uint64_t mode,Move& reply) {
++    if(last.mode!=mode || last.root.turn!=root.turn || !last.root.isLegal(last.played)) return false;
++    Position next=last.root;
++    const bool capture=next.make(last.played)!=0;
++    const auto& line=o.reversibleHistory;
++    const auto n=line.size();
++    if(!o.history.empty()) {
++        const auto h=o.history.size();
++        if(h<2 || o.history[h-2]!=last.root.hash || o.history.back()!=next.hash) return false;
++    } else if(n<2) return false; // Captures erase the suffix. Require both pre-move hashes.
++    const int them=next.turn;
++    auto from=next.own[them]&~root.own[them],to=root.own[them]&~next.own[them];
++    if(from.count()!=1 || to.count()!=1) return false;
++    reply={from.pop(),to.pop()};
++    if(!next.isLegal(reply)) return false;
++    const auto middle=next.hash;
++    const bool recapture=next.make(reply)!=0;
++    if(next.cells!=root.cells || n!=std::size_t(o.quietPlies)) return false;
++    if(recapture) return n==0;
++    if(!n || line.back().before.hash!=middle || !(line.back().move==reply)) return false;
++    if(capture) return n==1;
++    if(n!=last.reversible.size()+2 || line[n-2].before.hash!=last.root.hash ||
++       !(line[n-2].move==last.played)) return false;
++    for(std::size_t i=0;i<n-2;++i) if(line[i].before.hash!=last.reversible[i]) return false;
++    return true;
++}
++
++inline int advanceRank(int square,int us) { return us?square/9:9-square/9; }
++inline Bitboard strategicReach(const Position& p,int s) {
++    return kind(p.cells[s])==1?attack::lineReach(s,p.ranks[s/9],p.files[s%9]).direct:
++                               attack::stepAttacks(p,s);
++}
++
++// A non-capture has to improve the position of the moving piece and survive
++// an immediate legal capture. These are ordering signals, never score terms.
++inline int opportunity(const Position& root,Move m,const Position& after) {
++    const int us=root.turn,k=kind(root.cells[m.from]);
++    const int rank=advanceRank(m.to,us),old=advanceRank(m.from,us);
++    if(rank<5 || (k!=1 && k!=2 && k!=7)) return 0;
++    const auto targets=strategicReach(after,m.to)&~strategicReach(root,m.from);
++    const auto* enemy=root.pieces.data()+7*(1-us);
++    const int attacks=(targets&(enemy[1]|enemy[2]|enemy[6])).count();
++    const auto guards=attack::stepAttacks(after,after.king[1-us]);
++    const bool control=(targets & guards).any();
++    if(k==1 && rank>old && (attacks || control)) return 4+2*attacks+int(control);
++    if(k==2 && (attacks || control) && rank>=old-1) return 3+2*attacks+int(control);
++    if(k==7 && rank>old && rank<9 && (rank==5 || attacks || control || std::abs(m.to%9-4)<=1))
++        return 2+2*attacks+int(control);
++    return 0;
++}
++inline int safeOpportunity(const Position& p,Move m) {
++    if(p.cells[m.to] || !p.isLegal(m)) return 0;
++    Position after=p;
++    after.make(m);
++    return after.hasLegalCaptureTo(m.to,after.check(after.turn))?0:opportunity(p,m,after);
++}
++
++inline int attackingMaterial(const Position& p,int color) {
++    const auto* pieces=p.pieces.data()+7*color;
++    int material=0;
++    for(int k:{1,2,6,7}) material+=pieces[k].count()*value[k];
++    return material;
++}
++
++// Count distinct safe destinations of enemy mobile attackers. Check evasions
++// and captures can change the count for unrelated reasons and are excluded.
++inline int safeSpace(Position p) {
++    Bitboard space;
++    for(Move m:p.legal()) {
++        if(p.cells[m.to] || !attackingPiece(p.cells[m.from]) || space.has(m.to)) continue;
++        p.make(m);
++        if(!p.hasLegalCaptureTo(m.to,p.check(p.turn))) space.set(m.to);
++        p.undo(m,0);
++    }
++    return space.count();
++}
++
++// Only the root coordinator changes this object, at iteration barriers.
++// All workers use the same snapshot. Isolated comparisons see no order hints.
++struct RootStrategy {
++    struct Candidate { Move move; int threat=0, conversion=0; };
++    std::vector<Candidate> candidates;
++    StrategyReport report;
++    const Position& root;
++    const Options& options;
++    const std::uint64_t mode;
++    Move focus;
++    bool ready=false; // Use single-worker priorities only after the shallow passes.
++    std::vector<Move> published;
++
++    RootStrategy(const Position& p,const Options& o,std::uint64_t key,const std::vector<Move>& moves):
++        root(p),options(o),mode(key) {
++        auto& r=report;
++        const Position* previous=nullptr;
++        Move played,reply;
++        if(o.plan) {
++            const auto& last=o.plan->sides[p.turn];
++            if(linkedTurn(last,p,o,key,reply)) {
++                r.linked=true;
++                previous=&last.root;
++                played=last.played;
++                if(o.carryPv && reply==last.reply && containsMove(moves,last.continuation))
++                    r.previousPv=last.continuation;
++            }
++        }
++        if(!previous && o.reversibleHistory.size()>=2) {
++            const auto& before=o.reversibleHistory[o.reversibleHistory.size()-2];
++            previous=&before.before;
++            played=before.move;
++        }
++        const int us=p.turn,ours=attackingMaterial(p,us);
++        const bool checked=p.check(us);
++        r.ahead=o.conversion && !checked && ours-attackingMaterial(p,1-us)>=150 &&
++            (us?-1:1)*p.searchScore()>=150;
++        int space=0;
++        if(r.ahead) {
++            Position other=p;
++            other.turn^=1;
++            other.hash^=geometry().turnKey;
++            space=safeSpace(other);
++        }
++        if(!checked) for(Move m:moves) {
++            const int k=kind(p.cells[m.from]);
++            if(!attackingPiece(p.cells[m.from])) continue;
++            if(!r.ahead && (!o.opportunities || k==6 || p.cells[m.to] || advanceRank(m.to,us)<5)) continue;
++            Position after=p;
++            const int victim=after.make(m);
++            const bool check=after.check(after.turn);
++            const bool safe=!after.hasLegalCaptureTo(m.to,check);
++            Candidate c{m};
++            if(o.opportunities && !victim && safe) {
++                c.threat=opportunity(p,m,after);
++                if(c.threat) r.opportunities.push_back(m);
++            }
++            if(r.ahead) {
++                // Keep an attacking force after the exchange, including a
++                // surviving rook/horse/cannon or an already advanced pawn.
++                const auto* pieces=after.pieces.data()+7*us;
++                auto remaining=pieces[1]|pieces[2]|pieces[6];
++                remaining.reset(m.to);
++                bool canConvert=remaining.any();
++                pieces[7].forEach([&](int s){canConvert|=advanceRank(s,us)>=5 && advanceRank(s,us)<9;});
++                if(k!=7 && canConvert && ((victim && kind(victim)==k && !safe) ||
++                    (!victim && newlyAttacksLooseRook(p,m,true)))) {
++                    c.conversion=7;
++                    r.exchanges.push_back(m);
++                }
++                if(!victim && safe && !check) {
++                    if(k==7 && advanceRank(m.to,us)>advanceRank(m.from,us) && advanceRank(m.to,us)<9) {
++                        c.conversion=4;
++                        r.advances.push_back(m);
++                    }
++                    if(space>=4) {
++                        const int loss=space-safeSpace(after);
++                        if(loss>=3 && loss*4>=space) {
++                            c.conversion=std::max(c.conversion,5+std::min(3,loss/3));
++                            r.restrictions.push_back(m);
++                        }
++                    }
++                }
++            }
++            if(c.threat || c.conversion) candidates.push_back(c);
++        }
++        if(o.opportunities && previous && previous->turn==us && !previous->check(us)) {
++            for(Move m:previous->legal()) {
++                const int k=kind(previous->cells[m.from]);
++                if((k!=1 && k!=2 && k!=7) || advanceRank(m.to,us)<5 || !safeOpportunity(*previous,m)) continue;
++                if(m==played) r.taken=m;
++                else if(containsMove(r.opportunities,m)) r.retained.push_back(m);
++                else r.lost.push_back(m);
++            }
++        }
++    }
++
++    // Project only the published line. A threat that goes away after the
++    // predicted reply is worth testing early in the next iteration.
++    void update(const Result& result) {
++        focus={};
++        report.atRisk.clear();
++        ready=result.depth>=pairedRootDepth && options.threads==1;
++        if(result.depth<pairedRootDepth && !options.diagnostics) return;
++        if(result.depth<4 || candidates.empty()) return;
++        Position forecast=root;
++        const bool known=published.size()>=2;
++        if(known) { forecast.make(published[0]); forecast.make(published[1]); }
++        int best=0;
++        for(const auto& c:candidates) {
++            if(c.move==result.best) continue;
++            const bool retained=c.threat && containsMove(report.retained,c.move);
++            const bool closing=c.threat && known && c.move.from!=result.best.from &&
++                (forecast.cells[c.move.from]!=root.cells[c.move.from] || !safeOpportunity(forecast,c.move));
++            if(closing) report.atRisk.push_back(c.move);
++            const int pressure=(closing || retained)?c.threat+2*closing+int(retained):0;
++            const int simplify=result.score>=150?c.conversion:0;
++            const int priority=std::max(pressure,simplify);
++            if(priority>best) { best=priority; focus=c.move; }
++        }
++    }
++    void recordPriority(Move leader) {
++        report.focus=focus;
++        report.pvPriority=report.previousPv.from>=0 && !(report.previousPv==leader);
++    }
++    // The current leader always remains first. Change the order only after
++    // the deterministic paired passes, before distributing deep subtrees.
++    void prioritize(std::vector<Move>& order) {
++        recordPriority(order.front());
++        const auto promote=[&](Move m) {
++            if(m.from<0) return;
++            auto it=std::find(order.begin()+1,order.end(),m);
++            if(it!=order.end()) std::rotate(order.begin()+1,it,it+1);
++        };
++        promote(focus);
++        promote(report.previousPv);
++    }
++    void save(const Result& result) const {
++        if(!options.plan || !result.depth || !options.banned.empty() ||
++           (options.cancel && options.cancel->load(std::memory_order_relaxed))) return;
++        auto& last=options.plan->sides[root.turn];
++        last={};
++        if(options.reversibleHistory.size()!=std::size_t(options.quietPlies)) return;
++        last.root=root;
++        last.mode=mode;
++        last.played=result.best;
++        for(const auto& step:options.reversibleHistory) last.reversible.push_back(step.before.hash);
++        if(published.size()>=3 && published.front()==result.best) {
++            last.reply=published[1];
++            last.continuation=published[2];
++        }
++    }
++};
++}
+diff --git a/modules/xiangqi-engine/src/xiangqi.hpp b/modules/xiangqi-engine/src/xiangqi.hpp
+--- a/modules/xiangqi-engine/src/xiangqi.hpp
++++ b/modules/xiangqi-engine/src/xiangqi.hpp
+@@ -96,6 +96,17 @@
+ Repetition adjudicateRepetition(const Position& p,const std::vector<StepRecord>& line);
+ class NnueModel;
+ struct SearchDiagnostics;
++// Owned by one serial game/search session, never by a worker or a shared TT.
++// Retain only the last published plan for each side. Reset on a new game.
++struct GamePlan {
++    struct Turn {
++        Position root;
++        std::uint64_t mode=0;
++        std::vector<std::uint64_t> reversible;
++        Move played, reply, continuation;
++    };
++    std::array<Turn,2> sides{};
++};
+ struct Options {
+     int depth=32, milliseconds=5000, threads=1;
+     std::vector<Move> banned;
+@@ -119,6 +130,9 @@
+     bool pvs=true, lmr=true, tt=true, nmp=true;
+     bool explicitWeights=false; // A v1 file with zero deltas still selects the v1 baseline.
+ 
++    GamePlan* plan=nullptr; // Optional, caller-owned. The caller serializes searches on it.
++    bool opportunities=true, conversion=true, carryPv=true; // Classical gameplay only.
++
+     void setGameplayPreset(bool enabled) {
+         rootVerification=enabled;
+         forwardPruning=enabled;
+diff --git a/modules/xiangqi-engine/cli/diagnostics_report.hpp b/modules/xiangqi-engine/cli/diagnostics_report.hpp
+--- a/modules/xiangqi-engine/cli/diagnostics_report.hpp
++++ b/modules/xiangqi-engine/cli/diagnostics_report.hpp
+@@ -341,6 +341,17 @@
+             });
+         });
+         j.object("config",[&](auto& config){writeConfig(config,req,o);});
++        if(o.rootHeuristics && !o.nnue && !o.explicitWeights) j.object("strategy",[&](auto& s) {
++            const auto& x=d.strategy;
++            s.field("opportunitiesEnabled",o.opportunities); s.field("conversionEnabled",o.conversion);
++            s.field("carryPvEnabled",o.carryPv && o.plan!=nullptr);
++            s.field("linked",x.linked); s.field("ahead",x.ahead); s.field("pvPriority",x.pvPriority);
++            s.field("previousPv",x.previousPv); s.field("focus",x.focus); s.field("taken",x.taken);
++            s.field("opportunities",x.opportunities); s.field("retained",x.retained);
++            s.field("lost",x.lost); s.field("atRisk",x.atRisk);
++            s.field("exchanges",x.exchanges); s.field("restrictions",x.restrictions);
++            s.field("advances",x.advances);
++        });
+         j.object("result",[&](auto& res) {
+             res.field("bestMove",r.best); res.field("score",r.score); res.field("completedDepth",r.depth);
+             res.field("seldepth",r.seldepth); res.field("workers",r.workers); res.field("nodes",r.nodes);
+diff --git a/modules/xiangqi-engine/cli/search.cpp b/modules/xiangqi-engine/cli/search.cpp
+--- a/modules/xiangqi-engine/cli/search.cpp
++++ b/modules/xiangqi-engine/cli/search.cpp
+@@ -116,7 +116,7 @@
+     return p.attackingPieces && !seen(p);
+ }
+ 
+-int searchCommand(int argc,char**argv,bool persistent=false) {
++int searchCommand(int argc,char**argv,GamePlan* plan=nullptr) {
+     std::string board=argc>2?argv[2]:"start",sideName=argc>3?argv[3]:"red";
+     if(sideName!="red" && sideName!="black") throw std::invalid_argument("invalid side");
+     Position p=Position::parse(board=="start"?initial:board,sideName=="black");
+@@ -124,7 +124,8 @@
+     Options o;
+     std::unique_ptr<SearchDiagnostics> diagnostic;
+     cli::ReportRequest report;
+-    report.persistent=persistent;
++    report.persistent=plan!=nullptr;
++    o.plan=plan;
+     if(const char* stable=std::getenv("CHESS_CPP_STABLE_ROOT"))
+         o.setGameplayPreset(std::string(stable)!="0");
+     const char* skipGraph=std::getenv("CHESS_CPP_SKIP_ROOT_GRAPH");
+@@ -162,6 +163,7 @@
+         }
+         else if(flag=="--root-verification" || flag=="--forward-pruning" ||
+            flag=="--singular-extension" || flag=="--root-heuristics" ||
++           flag=="--opportunities" || flag=="--conversion" || flag=="--carry-pv" ||
+            flag=="--pvs" || flag=="--lmr" || flag=="--nmp" || flag=="--tt") {
+             if(arg!="0" && arg!="1") throw std::invalid_argument(flag+" expects 0 or 1");
+             const bool enabled=arg=="1";
+@@ -169,6 +171,9 @@
+             else if(flag=="--forward-pruning") o.forwardPruning=enabled;
+             else if(flag=="--singular-extension") o.singularExtension=enabled;
+             else if(flag=="--root-heuristics") o.rootHeuristics=enabled;
++            else if(flag=="--opportunities") o.opportunities=enabled;
++            else if(flag=="--conversion") o.conversion=enabled;
++            else if(flag=="--carry-pv") o.carryPv=enabled;
+             else if(flag=="--pvs") o.pvs=enabled;
+             else if(flag=="--lmr") o.lmr=enabled;
+             else if(flag=="--nmp") o.nmp=enabled;
+@@ -262,6 +267,7 @@
+ }
+ 
+ int serveCommand() {
++    GamePlan plan;
+     std::string line;
+     while(std::getline(std::cin,line)) {
+         if(line.empty()) continue;
+@@ -278,7 +284,7 @@
+         args.reserve(words.size());
+         for(auto& value:words) args.push_back(value.data());
+         try {
+-            searchCommand(int(args.size()),args.data(),true);
++            searchCommand(int(args.size()),args.data(),&plan);
+             std::cout<<std::flush;
+         } catch(const std::exception& error) {
+             std::cout<<"error\t"<<request<<'\t'<<error.what()<<'\n'<<std::flush;
+@@ -296,6 +302,7 @@
+                      <<"search accepts --reversible BOARD,SIDE,MOVES (concatenated XYXY moves; - for none), --no-exchange-probe, --no-root-graph, --no-aspiration\n"
+                      <<"search options --root-verification, --forward-pruning, --singular-extension and --root-heuristics take 0 or 1 and override the CHESS_CPP_STABLE_ROOT preset\n"
+                      <<"search accepts --fixed-depth (1..64); ignore MS and search to depth or a proven outcome\n"
++                     <<"--opportunities, --conversion and --carry-pv take 0 or 1 for classical gameplay (carry requires serve)\n"
+                      <<"--nodes N uses a fixed visit budget, ignores MS and requires one thread\n"
+                      <<"--diagnostics lite|deep prints JSON; --diagnostics-table lite|deep prints a summary\n"
+                      <<"--run-id ID --experiment-id ID --position-id ID label a diagnostic report\n"
+diff --git a/modules/xiangqi-engine/tests/engine_tests.cpp b/modules/xiangqi-engine/tests/engine_tests.cpp
+--- a/modules/xiangqi-engine/tests/engine_tests.cpp
++++ b/modules/xiangqi-engine/tests/engine_tests.cpp
+@@ -5,6 +5,7 @@
+ #include "endgame_key.hpp"
+ #include "search_history.hpp"
+ #include "search_tactics.hpp"
++#include "search_strategy.hpp"
+ #include <chrono>
+ #include <thread>
+ #include <fstream>
+@@ -770,9 +771,60 @@
+             "no playable move takes precedence at root");
+ }
+ 
++void strategyTests() {
++    Options o;
++    const auto p=Position::parse(initial,0);
++    const auto moves=p.legal();
++    detail::RootStrategy strategy(p,o,0,moves);
++    require(!strategy.report.ahead,"balanced material is not a conversion opportunity");
++    strategy.report.previousPv=moves.back();
++    strategy.focus=moves[5];
++    auto order=moves;
++    strategy.prioritize(order);
++    require(order[0]==moves.front() && order[1]==moves.back() && order[2]==moves[5],
++            "deep priority must leave current PV first, then test the plan and opportunity");
++    for(auto m:moves) require(std::count(order.begin(),order.end(),m)==1,"candidate lost or duplicated");
++    strategy.report.previousPv=moves.front();
++    strategy.focus=moves.front();
++    order=moves;
++    strategy.prioritize(order);
++    require(order==moves,"shared plan and PV must not disturb ordering");
++
++    // A plan is private to the caller, remains untouched on cancel and cannot
++    // be re-used when either the reply or the reversible history disagrees.
++    GamePlan plan;
++    o.plan=&plan;
++    std::atomic<bool> cancel{true};
++    o.cancel=&cancel;
++    strategy.save({moves.front(),0,5});
++    require(plan.sides[0].played.from<0,"cancelled plan escaped");
++    cancel=false;
++    Position after=p;
++    auto first=moves.front();
++    after.make(first);
++    const auto second=after.legal().front();
++    after.make(second);
++    const auto third=after.legal().front();
++    strategy.published={first,second,third};
++    strategy.save({first,0,5});
++    auto actual=p;
++    auto live=replay(actual,{first,second},o);
++    require(detail::RootStrategy(actual,live,0,actual.legal()).report.previousPv==third,"linked plan missing");
++    require(!detail::RootStrategy(actual,live,1,actual.legal()).report.linked,"unrelated search mode");
++    live.history[0]^=1;
++    require(!detail::RootStrategy(actual,live,0,actual.legal()).report.linked,"conflicting hashes");
++    live.history.clear();
++    live.reversibleHistory[0].before.hash^=1;
++    require(!detail::RootStrategy(actual,live,0,actual.legal()).report.linked,"conflicting suffix");
++    strategy.published={first,second};
++    strategy.save({first,0,2});
++    require(plan.sides[0].continuation.from<0,"a short PV inherited a prior continuation");
++}
++
+ int main(int argc,char** argv) {
+     try {
+         require(argc==2,"need fixtures");
++        strategyTests();
+         std::ifstream in(argv[1]);
+         std::string line;
+         int rows=0;
+diff --git a/modules/xiangqi-engine/tests/search_strategy.py b/modules/xiangqi-engine/tests/search_strategy.py
+new file mode 100644
+--- /dev/null
++++ b/modules/xiangqi-engine/tests/search_strategy.py
+@@ -0,0 +1,158 @@
++"""Classical gameplay across real turns, including declined plans and captures."""
++import json
++import os
++import subprocess
++import sys
++
++ENGINE = sys.argv[1]
++ENV = {**os.environ, 'CHESS_CPP_STABLE_ROOT': '1'}
++
++
++def request(board, turn, depth, line='', threads=2, detail='lite', extra=()):
++    args = ['search', board, turn, str(depth), '0', str(threads), '--fixed-depth',
++            '--no-root-graph', '--no-exchange-probe', *extra]
++    for i in range(0, len(line), 4):
++        args.extend(('--play', line[i:i+4]))
++    if detail:
++        args.extend(('--diagnostics', detail))
++    return args
++
++
++def serve(*args):
++    commands = ''.join('\t'.join([str(i), *a]) + '\n' for i, a in enumerate(args))
++    lines = subprocess.check_output([ENGINE, 'serve'], text=True, input=commands,
++                                    timeout=30, env=ENV).splitlines()
++    assert len(lines) == len(args)
++    return [json.loads(line) if line.startswith('{') else line for line in lines]
++
++
++# CCPD 8c13d57. Keep six black turns warm. Promoting the prior continuation
++# in the shallow paired order used to replace 4344 with a forced loss (-M11).
++origin = '00a0c0000/000000006/002ba7000/000000000/700000080/000000000/000000090/000d30010/000050000/000400000'
++history = '47693733484974713948334349397181777681616987'
++commands = [request(origin, 'red', 5, history[:n]) for n in range(4, len(history)+1, 8)]
++for repeat in range(2):
++    reports = serve(*commands)
++    assert reports[-2]['result']['pv'][:3] == ['8161', '6987', '6164']
++    assert reports[-1]['strategy']['previousPv'] == '6164'
++    assert reports[-1]['result']['bestMove'] == '4344'
++
++# Two captures clear the suffix. The two previous hashes still establish a
++# real link. A stronger new line must prevail even after the expected reply.
++origin = '000bc0a00/0000b0000/0900a000d/00007000e/e00000000/000070000/788021007/009600003/000040000/001054000'
++first = request(origin, 'black', 7, '1224')
++second = request(origin, 'black', 7, '122443426042')
++a, b = serve(first, second)
++assert a['result']['pv'][:3] == ['4342', '6042', '5676']
++assert b['config']['reversiblePlies'] == 0 and b['strategy']['previousPv'] == '5676'
++assert b['result']['bestMove'] == '4544' and '5654' in b['strategy']['atRisk']
++assert b['iterations'][-1]['rootVerification']['status'] == 'completed'
++# At the first dynamic layer the current leader stays first. The old plan
++# and the threatened rook move are distinct, legal siblings, in that order.
++for threads in (1, 2):
++    deep = request(origin, 'black', 8, '122443426042', threads=threads, detail='deep')
++    search = serve(first, deep)[1]
++    assert search['strategy']['pvPriority']
++    ranks = {r['rank']: r['move'] for w in search['workers'] for r in w['roots']
++             if r['depth'] == 8 and r['attempt'] == 1}
++    assert (ranks[1], ranks[2]) == ('4544', '5676')
++    if threads == 2:
++        assert ranks[3] == '5654'
++
++# Production (without diagnostics) must also retain a legal published line.
++raw, reused = serve(first[:-2], second)
++assert raw.startswith('bestmove 4342 ') and reused['strategy']['previousPv'] == '5676'
++for flags in (['--ban', '5676'], ['--carry-pv', '0'], ['--nmp', '0']):
++    rejected = serve(first, second+flags)[1]
++    assert rejected['strategy']['previousPv'] == 'none'
++for flags in ((), ('--history', '1', '--history', '2')):
++    same = request(b['position']['board'], 'red', 7, extra=flags)
++    rejected = serve(first, same)[1]
++    assert not rejected['strategy']['linked'] and rejected['strategy']['previousPv'] == 'none'
++
++# A carried pawn plan competes with a retained rook incursion. The early
++# paired comparisons are unchanged, with no promotion on a fail-low.
++origin = '000bc0008/0008b0000/a070a0900/0000e000e/e00000e00/000000010/700070707/000030600/000040000/100054300'
++first = request(origin, 'red', 7, '06053136')
++second = request(origin, 'red', 7, '0605313605043646')
++a, b = serve(first, second)
++s = b['strategy']
++assert a['result']['pv'][:3] == ['0504', '3646', '6665']
++assert s['linked'] and s['previousPv'] == '6665' and '7572' in s['retained']
++assert not s['pvPriority'] and s['focus'] == 'none'
++assert b['result']['bestMove'] == '6665'
++assert b['iterations'][-1]['rootVerification']['status'] == 'none'
++# Deep siblings can be promoted, with no change to the incumbent or set.
++deep = request(origin, 'red', 8, '0605313605043646', detail='deep')
++deeper = serve(first, deep)[1]
++roots = [x for w in deeper['workers'] for x in w['roots'] if x['depth']==8 and x['attempt']==1]
++order = [r['move'] for r in sorted(roots, key=lambda x:x['rank'])]
++assert deeper['strategy']['focus'] == '7572' and order[:2] == ['6665', '7572']
++assert len(set(order)) == len(order)
++# A different reply preserves opportunity tracking, but invalidates the old PV.
++other = serve(first, request(origin, 'red', 7, '0605313605048050'))[1]
++assert other['strategy']['linked'] and other['strategy']['previousPv'] == 'none'
++
++# The verified private line is longer than the shared TT line here. Check
++# that a non-diagnostic worker exports the same third move to the next turn.
++position = '890bcba80/000000000/0000a0900/e0e0e0e0e/000000000/00d000700/7000700d7/260060200/000000000/103454310'
++verified = request(position, 'red', 7)
++report = serve(verified)[0]
++assert report['iterations'][-1]['rootVerification']['status'] == 'completed'
++pv = report['result']['pv']
++assert len(pv) >= 3
++next_turn = request(position, 'red', 7, ''.join(pv[:2]))
++assert serve(verified[:-2], next_turn)[1]['strategy']['previousPv'] == pv[2]
++
++# No external history is needed when the reversible suffix itself links both moves.
++for threads in (1, 2):
++    first = request('start', 'red', 5, threads=threads)
++    a = serve(first)[0]
++    pv = a['result']['pv']
++    assert len(pv) >= 3
++    second = request('start', 'red', 5, ''.join(pv[:2]), threads=threads)
++    b = serve(first[:-2], second)[1]
++    assert b['strategy']['previousPv'] == pv[2]
++    if b['config']['reversiblePlies'] == 2:
++        suffix = a['position']['board'] + ',red,' + ''.join(pv[:2])
++        args = request(b['position']['board'], 'red', 5, threads=threads, extra=['--reversible', suffix])
++        assert serve(first, args)[1]['strategy']['previousPv'] == pv[2]
++
++for flag in ('--opportunities', '--conversion', '--carry-pv'):
++    bad = subprocess.run([ENGINE, *first, flag, '2'], capture_output=True, text=True, timeout=10)
++    assert bad.returncode and flag in bad.stderr
++
++# Strategic geometry and the conversion gate are symmetric under rotation
++# with colour swap. Each classification stays inside the filtered root list.
++def rotated(board):
++    return board[::-1].translate(str.maketrans('123456789abcde', '89abcde1234567'))
++
++
++def opposite(code):
++    return ''.join(str(8 + i % 2 - int(v)) for i, v in enumerate(code))
++
++
++cases = [
++    ('890bcba00/080000000/00d0a090d/00e0e0e0e/e00000000/067000000/700070707/002060200/000000000/013454310',
++     'red', 'opportunities', '7972'),
++    ('000bcba00/080900000/0000a000d/0000e000e/e00709e00/060070700/708020017/002060000/000040000/01d054300',
++     'black', 'opportunities', '5435'),
++    ('000bcba00/080900000/0000a000d/0000e000e/e00700000/060970e00/708021007/002060000/000040000/01d054300',
++     'red', 'opportunities', '3433'),
++    ('000bc0a00/0009b0000/0000a000d/0007e000e/e00000000/000070000/788021007/009600003/000040000/001054000',
++     'black', 'exchanges', '1619'),
++    ('000bc0a00/0009b0000/0000a000d/0007e000e/e00000000/000070000/788021007/009600003/000040000/001054000',
++     'black', 'advances', '8384'),
++    ('000bc0a00/0000b0000/00007000d/00000000e/e09000000/000070000/788021007/009600003/000040000/001054000',
++     'black', 'restrictions', '2436'),
++]
++for board, turn, category, move in cases:
++    other = 'black' if turn == 'red' else 'red'
++    for p, side, m in ((board, turn, move), (rotated(board), other, opposite(move))):
++        normal = request(p, side, 3)
++        flag = '--opportunities' if category == 'opportunities' else '--conversion'
++        on, off, banned = serve(normal, normal + [flag, '0'], normal + ['--ban', m])
++        assert m in on['strategy'][category], (category, m, on['strategy'])
++        assert not off['strategy'][category] and m not in banned['strategy'][category]
++        if category != 'opportunities':
++            assert on['strategy']['ahead'] and not off['strategy']['ahead']

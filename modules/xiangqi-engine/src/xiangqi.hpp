@@ -49,10 +49,13 @@ struct Position {
     void legal(std::vector<Move>& out,bool capturesOnly=false) const;
     void legal(std::vector<Move>& out,bool capturesOnly,bool inCheck) const;
     void legalCapturesTo(std::vector<Move>& out,int target) const;
+    bool hasLegalCaptureTo(int target,bool inCheck) const;
+    bool isLegal(Move move) const;
     bool hasLegalMove() const;
     bool hasLegalMove(bool inCheck) const;
     Move firstLegalMove(bool inCheck) const;
-    int evaluate() const;
+    int evaluate() const; // JS reference and the fixed baseline for v1 weights.
+    int searchScore() const; // Calibrated classical score, red perspective.
     EvalSample evalSample() const;
 };
 // Worker-local evaluation state. Notify after every make and undo on its board.
@@ -64,6 +67,7 @@ public:
     ~AttackState();
     void markChanged(Move);
     int evaluate(const Position&) const;
+    int searchScore(const Position&) const;
     EvalSample evalSample(const Position&) const;
 };
 std::uint64_t perft(Position& p,int depth);
@@ -92,6 +96,17 @@ enum class Repetition { none, draw, redResponsible, blackResponsible };
 Repetition adjudicateRepetition(const Position& p,const std::vector<StepRecord>& line);
 class NnueModel;
 struct SearchDiagnostics;
+// Owned by one serial game/search session, never by a worker or a shared TT.
+// Retain only the last published plan for each side. Reset on a new game.
+struct GamePlan {
+    struct Turn {
+        Position root;
+        std::uint64_t mode=0;
+        std::vector<std::uint64_t> reversible;
+        Move played, reply, continuation;
+    };
+    std::array<Turn,2> sides{};
+};
 struct Options {
     int depth=32, milliseconds=5000, threads=1;
     std::vector<Move> banned;
@@ -113,6 +128,10 @@ struct Options {
     SearchDiagnostics* diagnostics=nullptr;
     std::uint64_t nodeLimit=0; // Exact visit budget for single-worker comparisons, including verification.
     bool pvs=true, lmr=true, tt=true, nmp=true;
+    bool explicitWeights=false; // A v1 file with zero deltas still selects the v1 baseline.
+
+    GamePlan* plan=nullptr; // Optional, caller-owned. The caller serializes searches on it.
+    bool opportunities=true, conversion=true, carryPv=true; // Classical gameplay only.
 
     void setGameplayPreset(bool enabled) {
         rootVerification=enabled;

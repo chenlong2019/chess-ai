@@ -121,6 +121,13 @@ std::vector<Move> exercise(Position& p, Totals& totals) {
         expect(p.check(color) == attacked(original, p.king[color], 1-color, true), p, "check detection");
     const auto expected = referenceMoves(p);
     expect(p.legal() == expected, p, "legal moves or order");
+    std::array<Bitboard,90> destinations{};
+    for (Move m : expected) destinations[m.from].set(m.to);
+    for (int from = 0; from < 90; ++from) if (original[from]) {
+        for (int to = 0; to < 90; ++to)
+            expect(p.isLegal({from,to}) == destinations[from].has(to), p, "single hash move legality");
+    }
+    expect(!p.isLegal({}) && !p.isLegal({p.king[turn],90}), p, "out-of-range hash move");
     expect(p.hasLegalMove() == !expected.empty(), p, "early-exit legal witness");
     expect(p.hasLegalMove(p.check(turn)) == !expected.empty(), p, "legal witness with known check status");
     expect(p.firstLegalMove(p.check(turn)) == (expected.empty() ? Move{} : expected.front()), p, "first legal witness or no move");
@@ -141,6 +148,14 @@ std::vector<Move> exercise(Position& p, Totals& totals) {
         checkState(p, original, turn);
     }
     expect(p.legal(true) == captures, p, "capture list or order");
+    const bool inCheck = p.check(turn);
+    for (int to = 0; to < 90; ++to) if (original[to] && side(original[to]) != turn) {
+        std::vector<Move> subset, targeted;
+        for (Move m : captures) if (m.to == to) subset.push_back(m);
+        p.legalCapturesTo(targeted, to);
+        expect(targeted == subset, p, "targeted capture list or order");
+        expect(p.hasLegalCaptureTo(to, inCheck) == !subset.empty(), p, "legal capture witness");
+    }
     checkState(p, original, turn);
     ++totals.positions;
     totals.moves += static_cast<int>(expected.size());

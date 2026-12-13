@@ -1,0 +1,786 @@
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -1,6 +1,7 @@
+ #include "xiangqi.hpp"
+ #include "nnue.hpp"
+ #include "eval_fingerprint.hpp"
++#include "eval_phase.hpp"
+ #include "search_history.hpp"
+ #include "search_tactics.hpp"
+ #include "search_diagnostics.hpp"
+@@ -24,12 +25,13 @@
+ constexpr int mateThreshold=mate-maxPly-graphWinScore;
+ constexpr int checkExtensionPlies=4, pinCheckExtensionPlies=checkExtensionPlies+2;
+ constexpr int shallowAnalysisDepth=5, verificationMinDepth=7;
+-constexpr int pairedRootDepth=7;
++using detail::pairedRootDepth;
+ // The incumbent is searched first in every completed attempt after depth one.
+ // Keep its reply in the coordinator, independent of TT collisions and later siblings.
+ struct RootLine {
+     Move move,reply;
+     int score=0;
++    bool givesCheck=false;
+ };
+ constexpr auto verificationMinTime=std::chrono::milliseconds(100);
+ constexpr auto verificationMaxTime=std::chrono::milliseconds(150);
+@@ -208,6 +210,7 @@
+     bool isVerification=false;
+     Move protectedReply;
+     int protectedIteration=0;
++    int pairedThrough=pairedRootDepth;
+     explicit Shared(TranspositionTable& tt):table(tt) {}
+     std::uint16_t generation=0;
+     std::uint64_t modeKey=0;
+@@ -216,6 +219,39 @@
+     }
+     template<bool observe> TTWrite store(Entry entry) {
+         return table.store<observe>(std::move(entry),generation);
++    }
++};
++
++// During a paired batch the workers read the shared table but stage their
++// own writes. A small direct-mapped cache is enough for shallow siblings.
++// Preserve deeper entries on collisions and publish only touched slots.
++class PairedTable {
++    static constexpr unsigned capacity=1u<<13;
++    std::vector<Entry> entries;
++    std::vector<std::uint16_t> touched;
++public:
++    Entry probe(std::uint64_t key) const {
++        if(entries.empty()) return {};
++        const auto& slot=entries[key&(capacity-1)];
++        return slot.key==key?slot:Entry{};
++    }
++    TTWrite store(const Entry& entry) {
++        if(entries.empty()) entries.resize(capacity);
++        const auto index=static_cast<std::uint16_t>(entry.key&(capacity-1));
++        auto& slot=entries[index];
++        if(slot.depth>entry.depth) return TTWrite::ignored;
++        const bool occupied=slot.depth>=0;
++        if(!occupied) touched.push_back(index);
++        const bool replaced=occupied && (slot.key!=entry.key || slot.ruleKey!=entry.ruleKey);
++        slot=entry;
++        return replaced?TTWrite::replaced:TTWrite::stored;
++    }
++    void merge(Shared& shared) {
++        for(auto index:touched) {
++            shared.store<false>(entries[index]);
++            entries[index].depth=-1;
++        }
++        touched.clear();
+     }
+ };
+ 
+@@ -401,8 +437,14 @@
+     if(line.move==previous.best) row.mainLead=challenger.score-line.score;
+     if(shared.deadline) {
+         if(*shared.deadline-start<=verificationMinTime) return skip(Verification::time);
+-        const bool deep=challenger.depth>pairedRootDepth && !weights && !options.nnue;
++        const bool classical=!weights && !options.nnue;
++        const bool deep=classical && challenger.depth>pairedRootDepth;
++        const bool paired=classical && pool && options.threads==2 &&
++            challenger.depth>=pairedRootDepth && challenger.depth<=shared.pairedThrough;
+         row.forcingChallenge=deep && detail::forcingRootMove(root,challenger.best);
++        row.checkingIncumbent=(deep || paired) && line.move==previous.best && line.givesCheck;
++        row.pairedEndgame=paired && deep;
++        row.rookExchange=row.pairedEndgame && detail::endgameRookExchange(root,challenger.best);
+         // The first pair sets the ceiling for the whole move. Even a later
+         // forcing challenge cannot replenish an exhausted allowance.
+         if(!shared.verificationLeft) {
+@@ -412,7 +454,9 @@
+         // Keep a small margin for the periodic clock check and unwinding the last probe.
+         constexpr auto margin=std::chrono::milliseconds(1);
+         if(*shared.verificationLeft<=margin) return skip(Verification::budget);
+-        row.parallelVerification=row.forcingChallenge && pool;
++        // Use the idle helper for paired iterations. A quiet exchange offer
++        // still shares the ordinary allowance, even with both probes running.
++        row.parallelVerification=paired || (row.forcingChallenge && pool);
+         const auto remaining=row.forcingChallenge?*shared.verificationLeft:
+             std::min<Clock::duration>(*shared.verificationLeft,verificationMaxTime);
+         cutoff=std::min(*shared.deadline,start+remaining)-margin;
+@@ -505,6 +549,7 @@
+     if(complete) {
+         row.previousScore=oldMove.score;
+         row.challengerScore=newMove.score;
++        row.confirmCheckingLine=row.pairedEndgame && detail::confirmEndgameCheck(root,row);
+         challenger=oldMove.score>=newMove.score?oldMove:newMove;
+         // The outer iteration finished at the requested depth. Keep each
+         // candidate's actual proof depth in the diagnostics above.
+@@ -571,6 +616,7 @@
+     std::optional<NnueAccumulator> nnue;
+     const EvalWeights* weights;
+     Shared& shared;
++    PairedTable* pairedTable=nullptr;
+     // The key includes the side to move. Both fields describe the board alone.
+     static constexpr std::size_t cacheSlots=1<<16;
+     std::vector<CachedPosition> positions=std::vector<CachedPosition>(cacheSlots);
+@@ -911,7 +957,8 @@
+             if constexpr(profile) ++stats.ttProbes;
+             {
+                 SectionTimer<detailed> timer(counters.ttProbeNs);
+-                entry=shared.probe(tableKey,ruleKey);
++                if(pairedTable) entry=pairedTable->probe(tableKey);
++                if(entry.depth<0) entry=shared.probe(tableKey,ruleKey);
+             }
+             if constexpr(lite) {
+                 ++counters.ttProbes;
+@@ -1383,7 +1430,8 @@
+             int v=best;
+             if(v>=mateThreshold) v+=ply;
+             if(v<=-mateThreshold) v-=ply;
+-            const auto written=shared.store<detailed>({tableKey,bestMove,depth,v,best<=original?upper:best>=beta?lower:exact,ruleKey});
++            const Entry item{tableKey,bestMove,depth,v,best<=original?upper:best>=beta?lower:exact,ruleKey};
++            const auto written=pairedTable?pairedTable->store(item):shared.store<detailed>(item);
+             if constexpr(detailed) {
+                 counters.ttStores+=written!=TTWrite::ignored;
+                 counters.ttReplacements+=written==TTWrite::replaced;
+@@ -1392,6 +1440,7 @@
+         return best;
+     }
+ public:
++    void stageWrites(PairedTable* table) { pairedTable=table; }
+     RootLine firstLine;
+     SearchCounters counters;
+     DiagnosticOrdering ordering;
+@@ -1449,7 +1498,7 @@
+         undo(move,captured);
+         if(score!=0 && std::abs(score)<mateThreshold) score-=rootPenalty;
+         if(shared.stop.load(std::memory_order_relaxed)) return result;
+-        if(rank==1) firstLine={move,rootReply,score};
++        if(rank==1) firstLine={move,rootReply,score,givesCheck};
+         result.score=score;
+         result.depth=depth;
+         result.nodes=nodes;
+@@ -1596,8 +1645,13 @@
+             return n;
+         };
+         RootWorkers pool(workers);
++        PairedTable staged[2];
++        // Sparse classical positions can afford two more deterministic iterations.
++        if(workers==2 && !weights && !options.nnue && classicalPhase(root).endgame>=EvalPhase::full/2)
++            shared.pairedThrough=detail::pairedEndgameDepth;
+         std::vector<Move> order;
+         std::vector<detail::RootCandidate> candidates(moves.size());
++        Move displacedCapture;
+         for(int depth=1;depth<=options.depth;++depth) {
+             DiagnosticIteration row;
+             row.depth=depth;
+@@ -1636,15 +1690,32 @@
+                 };
+                 // Start both workers with the same bound. In the early iterations
+                 // keep sibling ownership and alpha updates independent of timing.
+-                const bool paired=workers==2 && depth<=pairedRootDepth;
++                const bool paired=workers==2 && depth<=shared.pairedThrough;
+                 const bool first=completed.depth || paired;
+                 const int initial=first?searchOne(0,0,rootAlpha):rootAlpha;
+                 if(paired && !stopped()) {
++                    // The principal move has finished. No sibling can publish a
++                    // TT write to the other worker until both lanes have stopped.
++                    const bool isolate=!weights && !options.nnue;
+                     pool.run([&](int id) {
++                        auto& context=*contexts[id];
++                        if(isolate && options.tt) context.stageWrites(&staged[id]);
+                         int alpha=initial;
+-                        for(std::size_t index=2-id;index<order.size() && !stopped();index+=2)
++                        for(std::size_t index=2-id;index<order.size();index+=2) {
++                            if(shared.stop.load(std::memory_order_relaxed)) break;
++                            if(!isolate && failedHigh.load(std::memory_order_relaxed)) break;
+                             alpha=searchOne(id,index,alpha);
++                            // Finish each lane up to its own fail-high so retries
++                            // inherit identical histories regardless of timing.
++                            if(candidates[index].bound==detail::RootBound::lower) break;
++                        }
++                        context.stageWrites(nullptr);
+                     });
++                    if(isolate && options.tt && !shared.stop.load(std::memory_order_relaxed)) {
++                        // Worker 1 owns the first challenger, worker 0 the next.
++                        staged[1].merge(shared);
++                        staged[0].merge(shared);
++                    }
+                 } else if(!stopped()) {
+                     // Deep subtrees vary greatly in cost. Let the first idle
+                     // worker take the next sibling and share improved bounds.
+@@ -1690,7 +1761,22 @@
+                 }
+                 const bool proven=finalPly || std::abs(best.score)>=mateThreshold;
+                 // Node limits are restricted to the single-thread driver.
+-                progress.accept(root,options,shared,weights,contexts.front()->firstLine,best,proven,0,row,&pool);
++                const Move incumbent=completed.best;
++                const auto& line=contexts.front()->firstLine;
++                // A quiet replacement can mask the former capture for the rest
++                // of a sparse search. Use the last paired iteration's one
++                // comparison only when no new leader needs it. Leave the score
++                // with the incumbent so the bound contributes no main lead.
++                if(paired && depth==detail::pairedEndgameDepth && !proven && options.rootVerification &&
++                   displacedCapture.from>=0 && best.best==incumbent && line.move==incumbent &&
++                   !line.givesCheck && !root.cells[incumbent.to]) {
++                    row.captureUpperGap=detail::captureUpperGap(candidates,displacedCapture,best);
++                    if(row.captureUpperGap>=0) best.best=displacedCapture;
++                }
++                progress.accept(root,options,shared,weights,line,best,proven,0,row,&pool);
++                if(depth>=pairedRootDepth && depth<shared.pairedThrough &&
++                   row.verification==Verification::completed && !(completed.best==incumbent))
++                    displacedCapture=root.cells[incumbent.to]?incumbent:Move{};
+                 accepted=true;
+                 stopIteration=proven;
+             }
+--- a/modules/xiangqi-engine/src/search_diagnostics.hpp
++++ b/modules/xiangqi-engine/src/search_diagnostics.hpp
+@@ -43,7 +43,8 @@
+     Verification verification=Verification::none;
+     std::uint64_t verifyNodes=0, verifyUs=0, verifyBudgetUs=0;
+     bool verifyTimeout=false, deferred=false, parallelVerification=false, forcingChallenge=false;
+-    int mainLead=0;
++    bool pairedEndgame=false, checkingIncumbent=false, rookExchange=false, confirmCheckingLine=false;
++    int mainLead=0, captureUpperGap=-1;
+     Move previousMove,challenger,protectedReply;
+     int oldDepth=0,newDepth=0,previousScore=0,challengerScore=0;
+ };
+--- a/modules/xiangqi-engine/src/search_tactics.hpp
++++ b/modules/xiangqi-engine/src/search_tactics.hpp
+@@ -6,6 +6,7 @@
+ 
+ namespace xiangqi::detail {
+ 
++inline constexpr int pairedRootDepth=7, pairedEndgameDepth=9;
+ inline constexpr int closeRootMargin=value[7]/4;
+ // Only called for a completed pair. A clear main-search lead corroborated
+ // by a smaller independent win does not require a third search.
+@@ -17,6 +18,34 @@
+     return !forcing && 2*verifiedLead<closeRootMargin;
+ }
+ 
++// For a completed pair, judge two corroborating leads independently of
++// elapsed time. Parallel probes can finish in less than half the allowance
++// even if the next iteration will not fit. Require stronger main support
++// after depth seven, or a well-supported offer to exchange rooks.
++inline bool supportedPairedWin(const DiagnosticIteration& row) {
++    if(row.verification!=Verification::completed || row.checkingIncumbent) return false;
++    const int lead=row.challengerScore-row.previousScore;
++    if(row.depth==pairedRootDepth)
++        return 4*row.mainLead>=closeRootMargin && 4*lead>=3*closeRootMargin;
++    if(!row.pairedEndgame || row.depth<=pairedRootDepth || row.depth>pairedEndgameDepth) return false;
++    if(2*row.mainLead>=closeRootMargin && 4*lead>=3*closeRootMargin) return true;
++    return row.rookExchange && 4*row.mainLead>=3*closeRootMargin && lead>0 &&
++           row.mainLead+lead>=closeRootMargin;
++}
++
++// In a sparse ending, a threat against a loose piece can look better
++// than continuing a check for a single iteration. Require a second win
++// for a non-capturing, non-checking switch below half a pawn.
++inline bool confirmEndgameCheck(const Position& root,const DiagnosticIteration& row) {
++    if(!row.checkingIncumbent || row.depth<=pairedRootDepth || row.depth>pairedEndgameDepth ||
++       row.verification!=Verification::completed || row.challengerScore<=row.previousScore ||
++       std::max(row.mainLead,row.challengerScore-row.previousScore)>=2*closeRootMargin ||
++       root.cells[row.challenger.to]) return false;
++    auto next=root;
++    next.make(row.challenger);
++    return !next.check(next.turn);
++}
++
+ enum class RootBound { exact, upper, lower };
+ struct RootCandidate {
+     Result result;
+@@ -39,6 +68,16 @@
+     }
+     return best.result;
+ }
++// Only nominate the previous capture for an independent comparison. Its
++// fail-low is an upper bound, never evidence that it beats the incumbent.
++inline int captureUpperGap(const std::vector<RootCandidate>& candidates,Move displaced,const Result& leader) {
++    for(const auto& c:candidates) {
++        if(c.result.depth!=leader.depth || !(c.result.best==displaced) || c.bound!=RootBound::upper) continue;
++        const int gap=leader.score-c.result.score;
++        return gap>=0 && gap<=closeRootMargin?gap:-1;
++    }
++    return -1;
++}
+ // A narrow win can require another consecutive, complete comparison. A
+ // repeated main-search move alone never establishes a verified change.
+ struct RootPublication {
+@@ -48,10 +87,14 @@
+                  DiagnosticIteration& row) {
+         const bool verified=row.verification==Verification::completed;
+         const bool repeated=pendingDepth==iteration.depth-1 && pendingLeader==iteration.best;
+-        const bool lowBudget=row.verifyBudgetUs && 2*row.verifyUs>=row.verifyBudgetUs;
+-        row.deferred=verified && mayDefer && options.threads>1 && iteration.depth<options.depth &&
+-            !repeated && needsRootConfirmation(row.mainLead,row.challengerScore-row.previousScore,
+-                                                lowBudget,row.forcingChallenge);
++        // A quiet alternative can miss the continuation of a checking line.
++        // Budget pressure alone must not waive the extra confirmation here.
++        const bool lowBudget=row.verifyBudgetUs && 2*row.verifyUs>=row.verifyBudgetUs &&
++            (!row.checkingIncumbent || row.forcingChallenge);
++        const bool supported=options.threads==2 && row.parallelVerification && supportedPairedWin(row);
++        row.deferred=verified && !supported && mayDefer && options.threads>1 && iteration.depth<options.depth &&
++            !repeated && (row.confirmCheckingLine || needsRootConfirmation(row.mainLead,
++                row.challengerScore-row.previousScore,lowBudget,row.forcingChallenge));
+         pendingDepth=row.deferred?iteration.depth:0;
+         if(row.deferred) {
+             pendingLeader=iteration.best;
+@@ -167,7 +210,8 @@
+ }
+ 
+ // Called before a legal move. The rook must open a new line to an undefended enemy rook.
+-inline bool newlyAttacksLooseRook(const Position& pos,Move move) {
++// For an exchange offer, also require a legal capture and a legal recapture.
++inline bool newlyAttacksLooseRook(const Position& pos,Move move,bool requireExchange=false) {
+     if(kind(pos.cells[move.from])!=1 || pos.cells[move.to]) return false;
+     auto targets=pos.pieces[1+7*(1-pos.turn)];
+     while(targets.any()) {
+@@ -181,9 +225,20 @@
+         if(blockers) continue;
+         // After the hypothetical capture the intermediate square is empty again.
+         // Its occupancy is equivalent to going from the original square to target.
+-        if(!pos.captureTargetDefended({move.from,target})) return true;
+-    }
+-    return false;
+-}
+-
+-}
++        if(pos.captureTargetDefended({move.from,target})) continue;
++        if(!requireExchange) return true;
++        Position next=pos;
++        next.make(move);
++        const Move take{target,move.to};
++        if(next.check(next.turn) || !next.isLegal(take)) continue;
++        next.make(take);
++        if(next.hasLegalCaptureTo(move.to,next.check(next.turn))) return true;
++    }
++    return false;
++}
++
++inline bool endgameRookExchange(const Position& root,Move move) {
++    return root.attackingPieces<=6 && newlyAttacksLooseRook(root,move,true);
++}
++
++}
+--- a/modules/xiangqi-engine/cli/diagnostics_report.hpp
++++ b/modules/xiangqi-engine/cli/diagnostics_report.hpp
+@@ -267,6 +267,11 @@
+         if(i.challenger.from>=0) {
+             v.field("previous",i.previousMove); v.field("challenger",i.challenger);
+             v.field("mainLead",i.mainLead); v.field("forcing",i.forcingChallenge);
++            if(i.captureUpperGap>=0) v.field("captureUpperGap",i.captureUpperGap);
++            if(i.checkingIncumbent) v.field("checkingIncumbent",true);
++            if(i.pairedEndgame) v.field("pairedEndgame",true);
++            if(i.rookExchange) v.field("rookExchange",true);
++            if(i.confirmCheckingLine) v.field("confirmCheckingLine",true);
+         }
+         if(i.verifyAttempts) {
+             if(i.protectedReply.from>=0) v.field("protectedReply",i.protectedReply);
+--- a/modules/xiangqi-engine/tests/engine_tests.cpp
++++ b/modules/xiangqi-engine/tests/engine_tests.cpp
+@@ -79,6 +79,36 @@
+           1,blackRook,false,"second red rook defends B0");
+     check("000000000/0000c0000/000000000/080000000/000000000/000000000/000000000/000000000/000000000/010500000",
+           1,{28,37},false,"sliding down the same open file adds no threat");
++}
++void checkEndgameRookExchange() {
++    // a6b098f. E6-E2 gives the F2 rook a choice to exchange. Red can
++    // recapture with the G4 elephant only if its eye at F3 is clear.
++    const std::string board="000c0ba00/0000b0000/0000a0000/000010000/000000000/000000300/000000000/000008000/00000e000/000050060";
++    const Move offer{31,67};
++    auto exchange=[&](const std::string& code,bool expected,const char* label) {
++        const auto pos=Position::parse(code,0);
++        require(pos.isLegal(offer) && detail::endgameRookExchange(pos,offer)==expected,label);
++    };
++    exchange(board,true,"rook exchange with a legal recapture");
++    auto blocked=board;
++    blocked[65]='7';
++    exchange(blocked,false,"blocked elephant cannot recapture");
++    auto exposed=board;
++    exposed[56]='0';
++    exchange(exposed,false,"rook offer without support");
++    auto busy=board;
++    busy[60]=busy[62]='7';
++    exchange(busy,true,"six attacking pieces");
++    busy[68]='7';
++    exchange(busy,false,"seven attacking pieces disable the exchange exception");
++    auto mirrored=board;
++    std::reverse(mirrored.begin(),mirrored.end());
++    for(char& piece:mirrored) if(piece!='/' && piece!='0') {
++        const int code=piece<='9'?piece-'0':piece-'a'+10;
++        piece="0123456789abcde"[code<=7?code+7:code-7];
++    }
++    const auto black=Position::parse(mirrored,1);
++    require(black.isLegal({58,22}) && detail::endgameRookExchange(black,{58,22}),"black rook exchange");
+ }
+ void checkRootTactics() {
+     auto red=Position::parse("00ab0c000/0006b0600/080d00000/e000e0000/000100a0e/021000e00/700070007/000020d00/000050000/003008000",1);
+@@ -160,6 +190,37 @@
+     require(detail::needsRootConfirmation(13,1,false,true),"can afford to confirm a close threat");
+     require(!detail::needsRootConfirmation(13,1,true,true),"completed forcing win with little budget");
+ 
++    // 5071255. A 7-point main lead and a 21-point cold lead at depth 7
++    // used to hold back the winning comparison until after the budget ran out.
++    DiagnosticIteration row;
++    row.depth=7;
++    row.mainLead=7;
++    row.previousScore=70;
++    row.challengerScore=91;
++    for(auto status:{Verification::partial,Verification::timeout,Verification::budget,
++                     Verification::time,Verification::aborted,Verification::shallow,Verification::none}) {
++        row.verification=status;
++        require(!detail::supportedPairedWin(row),"both independent scores are mandatory");
++    }
++    row.verification=Verification::completed;
++    require(detail::supportedPairedWin(row),"5071255: releasable completed win");
++    row.depth=8;
++    require(!detail::supportedPairedWin(row),"dynamic iterations retain their margin");
++    row.depth=7;
++    row.mainLead=5;
++    row.challengerScore=90;
++    require(!detail::supportedPairedWin(row),"3ecb6d7: insufficient main support");
++    row.mainLead=7;
++    row.challengerScore=88;
++    require(!detail::supportedPairedWin(row),"weak verification lead");
++    row.challengerScore=89;
++    require(detail::supportedPairedWin(row),"both minimum integer margins");
++    row.mainLead=6;
++    require(!detail::supportedPairedWin(row),"below the main threshold");
++    row.mainLead=7;
++    row.checkingIncumbent=true;
++    require(!detail::supportedPairedWin(row),"protect the checking line at depth seven");
++
+     // Main and isolated scores from the old depth-seven failure on 6bb9035.
+     require(!detail::needsRootConfirmation(368-315,329-315),"two supporting searches suffice");
+     require(!detail::needsRootConfirmation(25,1),"clear main advantage at boundary");
+@@ -174,6 +235,135 @@
+     require(detail::needsRootConfirmation(0,1),"missing main line gives no support");
+     require(!detail::needsRootConfirmation(70,0) && !detail::needsRootConfirmation(70,-2),
+             "no delay when recheck retains the incumbent");
++}
++void checkPairedPublication() {
++    Options options;
++    options.rootVerification=true;
++    options.threads=2;
++    options.depth=32;
++    const Move oldMove{31,28},newMove{31,67};
++    DiagnosticIteration row;
++    row.depth=7;
++    row.verification=Verification::completed;
++    row.parallelVerification=true;
++    row.mainLead=7;
++    row.previousScore=70;
++    row.challengerScore=91;
++    row.verifyUs=20000;
++    row.verifyBudgetUs=149000;
++    auto publishes=[&](DiagnosticIteration step) {
++        detail::RootPublication state;
++        state.completed={oldMove,step.previousScore,step.depth-1,0};
++        state.publish(options,{newMove,step.challengerScore,step.depth,0},false,true,step);
++        return !step.deferred && state.completed.best==newMove && state.completed.depth==step.depth;
++    };
++    require(publishes(row),"publish the 5071255 comparison before the next round");
++    row.parallelVerification=false;
++    require(!publishes(row),"serial comparisons retain their confirmation policy");
++    row.parallelVerification=true;
++    options.threads=3;
++    require(!publishes(row),"only the classical paired workers use the exception");
++    options.threads=2;
++    // ddf857d. The same full comparison got deferred when the two probes
++    // ran in parallel and used less than half the available wall time.
++    row.depth=8;
++    row.mainLead=17;
++    row.previousScore=-644;
++    row.challengerScore=-624;
++    require(!publishes(row),"normal dynamic comparisons still need confirmation");
++    row.pairedEndgame=true;
++    require(publishes(row),"corroborated endgame switch with time left");
++    row.checkingIncumbent=true;
++    require(!publishes(row),"do not relax confirmation against a check");
++    row.checkingIncumbent=false;
++    row.mainLead=12;
++    require(!publishes(row),"less than half the main margin");
++    row.mainLead=13;
++    row.challengerScore=-626;
++    require(!publishes(row),"less than three quarters of the verification margin");
++    row.challengerScore=-625;
++    require(publishes(row),"two sufficient endgame leads");
++    row.depth=9;
++    row.mainLead=21;
++    row.previousScore=-254;
++    row.challengerScore=-248;
++    require(!publishes(row),"a quiet alternative still needs confirmation");
++    row.rookExchange=true;
++    require(publishes(row),"a6b098f: publish the verified exchange");
++    row.checkingIncumbent=true;
++    require(!publishes(row),"an exchange cannot displace a check on a narrow lead");
++    row.checkingIncumbent=false;
++    row.depth=10;
++    require(!publishes(row),"dynamic searches retain their confirmation policy");
++    row.depth=8;
++    row.mainLead=18;
++    row.challengerScore=-245;
++    require(!publishes(row),"exchange with too little main support");
++    row.mainLead=19;
++    row.challengerScore=-249;
++    require(!publishes(row),"combined exchange lead below the margin");
++    row.challengerScore=-248;
++    require(publishes(row),"combined exchange lead at the margin");
++    for(auto status:{Verification::partial,Verification::timeout,Verification::time,
++                     Verification::budget,Verification::aborted}) {
++        row.verification=status;
++        require(!publishes(row),"both scores are mandatory for an exchange");
++    }
++}
++void checkEndgameConfirmation() {
++    // 11cbff1. The rook threat H1-H7 wins one comparison, but the
++    // checking horse E2-C1 is back on top on the next iteration.
++    auto root=Position::parse("000bc0000/000000000/000b60000/000000000/000001700/000000000/000000000/000090000/000000080/000050000",1);
++    const Move check{67,74},threat{79,25};
++    require(root.isLegal(check) && root.isLegal(threat) && detail::forcingRootMove(root,threat),
++            "legal checking horse and rook threat");
++    DiagnosticIteration row;
++    row.depth=8;
++    row.verification=Verification::completed;
++    row.previousMove=check;
++    row.challenger=threat;
++    row.checkingIncumbent=true;
++    row.forcingChallenge=true;
++    row.parallelVerification=true;
++    row.mainLead=26;
++    row.previousScore=90;
++    row.challengerScore=122;
++    row.confirmCheckingLine=detail::confirmEndgameCheck(root,row);
++    require(row.confirmCheckingLine,"a threat is not itself a check");
++    Options options;
++    options.depth=32;
++    options.threads=2;
++    options.rootVerification=true;
++    detail::RootPublication state;
++    state.completed={check,68,7,0};
++    state.publish(options,{threat,122,8,0},false,true,row);
++    require(row.deferred && state.completed.best==check && state.completed.depth==7,
++            "one completed comparison retains the checking horse");
++    row.depth=9;
++    state.publish(options,{threat,122,9,0},false,true,row);
++    require(!row.deferred && state.completed.best==threat,"the same threat can win twice");
++    row.depth=10;
++    require(!detail::confirmEndgameCheck(root,row),"dynamic depths use normal confirmation");
++    row.depth=7;
++    require(!detail::confirmEndgameCheck(root,row),"the first comparison keeps its usual margin");
++    row.depth=9;
++    row.mainLead=50;
++    require(!detail::confirmEndgameCheck(root,row),"half a pawn in main search");
++    row.mainLead=49;
++    row.challengerScore=140;
++    require(!detail::confirmEndgameCheck(root,row),"half a pawn in verification");
++    row.challengerScore=139;
++    require(detail::confirmEndgameCheck(root,row),"below both margins");
++    row.checkingIncumbent=false;
++    require(!detail::confirmEndgameCheck(root,row),"only protect a check");
++    row.checkingIncumbent=true;
++    row.challenger={79,88};
++    require(root.isLegal(row.challenger) && !detail::confirmEndgameCheck(root,row),
++            "a checking rook move is exempt");
++    row.challenger=threat;
++    auto capture=Position::parse("000bc0000/000000000/000b60070/000000000/000001700/000000000/000000000/000090000/000000080/000050000",1);
++    require(capture.isLegal(threat) && !detail::confirmEndgameCheck(capture,row),
++            "a legal capture is exempt");
+ }
+ void checkRootPublication() {
+     // 6201e3c. After 8260, the main search repeatedly preferred 4656, but
+@@ -234,6 +424,22 @@
+     close.verification=Verification::completed;
+     state.publish(options,{challenger,-454,12,0},false,true,close);
+     require(state.completed.best==challenger && !close.deferred,"a verified win may publish with low budget");
++    state.completed=oldMove;
++    // 7cb9e42. A quiet alternative narrowly beat a checking continuation
++    // at depth nine. A second complete win can still displace the check.
++    close.checkingIncumbent=true;
++    close.forcingChallenge=false;
++    close.mainLead=18;
++    close.previousScore=557;
++    close.challengerScore=572;
++    state.publish(options,{challenger,572,11,0},false,true,close);
++    require(close.deferred && state.completed.best==oldMove.best,"keep the checking line on one narrow result");
++    state.publish(options,{challenger,572,12,0},false,true,close);
++    require(!close.deferred && state.completed.best==challenger,"two comparisons still displace a check");
++    state.completed=oldMove;
++    close.forcingChallenge=true;
++    state.publish(options,{challenger,572,11,0},false,true,close);
++    require(!close.deferred && state.completed.best==challenger,"a counter-threat keeps the budget waiver");
+     state.completed=oldMove;
+     options.rootVerification=false;
+     next(11,Verification::none);
+@@ -627,7 +833,10 @@
+         checkShortMate();
+         checkFlyingGeneralPins();
+         checkLooseRookThreats();
++        checkEndgameRookExchange();
+         checkRootTactics();
++        checkPairedPublication();
++        checkEndgameConfirmation();
+         checkRootPublication();
+         checkPalaceCongestion();
+         checkEvaluationEdgeCases();
+@@ -657,6 +866,20 @@
+                 require(detail::rootBound(score,score-10,score)==detail::RootBound::lower,
+                         "a fail-high at beta needs a wider root search");
+             }
++        }
++        {
++            const Result leader{{35,44},-527,9,100};
++            const Move capture{88,84};
++            auto gap=[&](int score,detail::RootBound bound,int depth=9) {
++                const Result other{capture,score,depth,80};
++                return detail::captureUpperGap({{other,bound}},capture,leader);
++            };
++            require(gap(-543,detail::RootBound::upper)==16,"495efe5: reconsider the displaced capture");
++            require(gap(-552,detail::RootBound::upper)==25 && gap(-553,detail::RootBound::upper)<0,
++                    "only a close capture upper bound qualifies");
++            require(gap(-527,detail::RootBound::exact)<0 && gap(-527,detail::RootBound::lower)<0 &&
++                    gap(-527,detail::RootBound::upper,8)<0 && detail::captureUpperGap({},capture,leader)<0,
++                    "only a current completed fail-low can nominate a capture");
+         }
+         // Removing a cannon screen also uncovers a horse leg. The rook takes
+         // the cannon and the horse recaptures; later both kings move.
+--- a/modules/xiangqi-engine/tests/search_diagnostics.py
++++ b/modules/xiangqi-engine/tests/search_diagnostics.py
+@@ -204,10 +204,11 @@
+                 assert iteration["publishedDepth"] < iteration["depth"]
+                 assert "deferred" not in check and "challengerScore" not in check
+             elif check["deferred"]:
+-                if 2 * check["elapsedUs"] >= check["budgetUs"]:
++                if 2 * check["elapsedUs"] >= check["budgetUs"] and not check.get("checkingIncumbent"):
+                     assert min(check["mainLead"], check["challengerScore"] - check["previousScore"]) < 13
+-                assert threads > 1 and check["mainLead"] < 25
+-                assert 0 < check["challengerScore"] - check["previousScore"] < 25
++                margin = 50 if check.get("confirmCheckingLine") else 25
++                assert threads > 1 and check["mainLead"] < margin
++                assert 0 < check["challengerScore"] - check["previousScore"] < margin
+                 assert iteration["publishedDepth"] < iteration["depth"]
+             else:
+                 assert iteration["publishedDepth"] == iteration["depth"]
+@@ -283,8 +284,128 @@
+                 assert disabled["counters"]["cannonReplyProtections"] == disabled["counters"]["rookFollowupProtections"] == 0
+ 
+ 
+-# 3ecb6d7. The opposing cannon is already across the river. Avoid
+-# asserting a particular move in this scheduling-sensitive position.
++# CCPD fc52485. A racing sibling used to turn 3152 into an upper bound
++# and send 3948 to verification instead. Check both the aspiration retry
++# and the exact score on the completed window, across cold processes.
++position = "0800cba00/907200000/000ba0080/e000e000e/000000e00/000000000/700070007/000001900/000000000/001450300"
++args = [exe, "search", position, "red", "7", "0", "2", "--fixed-depth", "--no-root-graph", "--no-exchange-probe"]
++signatures = set()
++for mode in ("deep", "lite", "deep", "lite"):
++    data = json.loads(subprocess.check_output(args + ["--diagnostics", mode], env=env, text=True, timeout=15))
++    last = data["iterations"][-1]
++    pair = last["rootVerification"]
++    assert last["publishedDepth"] == 7 and last["bestMove"] == "3152"
++    assert pair["status"] == "completed" and pair["challenger"] == "3152" and pair["previous"] == "5767"
++    assert pair["challengerScore"] > pair["previousScore"]
++    signatures.add(tuple((i["bestMove"], i["score"], i["nodes"], i["aspiration"]["attempts"]) for i in data["iterations"]))
++    if mode == "deep":
++        attempt = last["aspiration"]["attempts"]
++        roots = [r for worker in data["workers"] for r in worker["roots"] if r["depth"] == 7]
++        assert attempt > 1 and any(r["score"] >= r["beta"] for r in roots if r["attempt"] < attempt)
++        horse, = [r for r in roots if r["move"] == "3152" and r["attempt"] == attempt]
++        assert horse["completed"] and horse["alpha"] < horse["score"] < horse["beta"]
++assert len(signatures) == 1
++
++# CCPD 5071255. Keep the reversible moves that preceded the horse advance.
++position = "890bcba08/000000000/00d0a090d/e000e0e0e/000002000/00e000700/700070007/060000602/000000000/103454301"
++suffix = "89abcba08/000000000/00d00090d/e000e0e0e/000000000/00e200700/700070007/060000062/000000000/103454301,red,355420427767"
++args = [exe, "search", position, "black", "7", "0", "2", "--fixed-depth", "--no-root-graph",
++        "--no-exchange-probe", "--reversible", suffix, "--diagnostics", "lite"]
++data = json.loads(subprocess.check_output(args, env=env, text=True, timeout=15))
++assert data["result"]["completedDepth"] == 7 and data["result"]["bestMove"] == "1031"
++
++# CCPD 900f44d. A mid-iteration merge can hide 4132 from the final
++# comparison. Check the two independent margins used in timed play.
++position = "0800cba00/0000bd000/0000a0009/e002e0e0e/000107000/000008000/700070007/006030000/000040000/001054300"
++suffix = ("0800cba00/0000b0000/0000ad009/e000e0e0e/020100700/000008000/700070007/060030000/000040000/001054300,"
++          "black,103014335251645430101727")
++args = [exe, "search", position, "black", "7", "0", "2", "--fixed-depth", "--no-root-graph",
++        "--no-exchange-probe", "--reversible", suffix, "--diagnostics", "lite"]
++data = json.loads(subprocess.check_output(args, env=env, text=True, timeout=20))
++pair = data["iterations"][-1]["rootVerification"]
++assert pair["status"] == "completed" and pair["challenger"] == data["result"]["bestMove"] == "4132"
++assert 7 <= pair["mainLead"] < 25 and 19 <= pair["challengerScore"] - pair["previousScore"] < 25
++
++# CCPD a6b098f. Fairy-Stockfish finds a forced loss after 4313. The
++# supported rook offer 4347 wins both comparisons on the ninth ply.
++position = "000c0ba00/0000b0000/0000a0000/000010000/000000000/000000300/000000000/000008000/00000e000/000050060"
++args = [exe, "search", position, "red", "9", "0", "2", "--fixed-depth", "--no-root-graph", "--no-exchange-probe"]
++signatures = set()
++for mode in ("lite", "deep"):
++    data = json.loads(subprocess.check_output(args + ["--diagnostics", mode], env=env, text=True, timeout=30))
++    assert data["position"]["classicalPhase"]["endgame"] == 14
++    assert data["result"]["bestMove"] == "4347" and data["result"]["completedDepth"] == 9
++    pair = data["iterations"][-1]["rootVerification"]
++    assert pair["status"] == "completed" and pair["previous"] == "4313" and pair["challenger"] == "4347"
++    assert pair["challengerScore"] > pair["previousScore"] and not pair["parallel"]
++    signatures.add(tuple((i["bestMove"], i["score"], i["nodes"]) for i in data["iterations"]))
++    if mode == "deep":
++        for worker in data["workers"]:
++            assert all((r["rank"] - 1) % 2 == worker["id"] for r in worker["roots"])
++assert len(signatures) == 1
++
++# Timed rechecks reuse the idle worker. A slow host may run out of time
++# before the comparison finishes, but must never publish a partial result.
++args = [exe, "search", position, "red", "32", "1200", "2", "--no-root-graph", "--no-exchange-probe", "--diagnostics", "lite"]
++data = json.loads(subprocess.check_output(args, env=env, text=True, timeout=20))
++assert data["result"]["nodes"] == sum(w["nodes"] for w in data["workers"])
++for index, iteration in enumerate(data["iterations"]):
++    check = iteration["rootVerification"]
++    if not check["attempts"] or iteration["depth"] > 9:
++        continue
++    assert check["parallel"] and 0 < check["budgetUs"] <= 149000
++    if check["status"] != "completed":
++        check_held(data["iterations"][index - 1], iteration)
++    elif iteration["depth"] == 9 and check["previous"] == "4313" and check["challenger"] == "4347":
++        assert check["rookExchange"] and not check["forcing"] and not check["deferred"]
++        assert iteration["bestMove"] == "4347" and iteration["publishedDepth"] == 9
++
++# 11cbff1. Keep the first complete checking line even if the quiet rook
++# threat qualifies for the higher time allowance. A slow host can time out.
++position = "000bc0000/000000000/000b60000/000000000/000001700/000000000/000000000/000090000/000000080/000050000"
++suffix = position[:-9] + "000005000,red,5949"
++args = [exe, "search", position, "black", "32", "1000", "2", "--no-root-graph", "--no-exchange-probe",
++        "--reversible", suffix, "--diagnostics", "lite"]
++data = json.loads(subprocess.check_output(args, env=env, text=True, timeout=20))
++for index, iteration in enumerate(data["iterations"]):
++    pair = iteration["rootVerification"]
++    if iteration["depth"] == 8 and pair["status"] == "completed" and pair["previous"] == "4728":
++        assert pair["challenger"] == "7872" and pair["checkingIncumbent"] and pair["forcing"]
++        assert pair["confirmCheckingLine"] and pair["deferred"]
++        check_held(data["iterations"][index - 1], iteration)
++
++# ddf857d. The complete rook comparison must not depend on how fast the
++# two threads finish. An interrupted comparison still retains the old move.
++position = "0000cba00/0000b0700/0000a0000/e0000000e/000800000/700000000/000000001/3000e0000/000940000/000054000"
++args = [exe, "search", position, "red", "32", "1000", "2", "--no-root-graph", "--no-exchange-probe",
++        "--reversible", "0000cba00/0000b0700/0000a0000/e0000000e/000800000/700000000/000000001/3000e0000/000940000/000054000,red,-", "--diagnostics", "lite"]
++data = json.loads(subprocess.check_output(args, env=env, text=True, timeout=20))
++for index, iteration in enumerate(data["iterations"]):
++    pair = iteration["rootVerification"]
++    if iteration["depth"] != 8 or pair.get("challenger") != "8687":
++        continue
++    if pair["status"] != "completed":
++        check_held(data["iterations"][index - 1], iteration)
++    else:
++        assert pair["pairedEndgame"] and pair["parallel"] and not pair["deferred"]
++        assert pair["mainLead"] >= 13 and pair["challengerScore"] - pair["previousScore"] >= 19
++        assert iteration["bestMove"] == "8687" and iteration["publishedDepth"] == 8
++
++# 495efe5. The pawn hides the previous cannon capture behind a fail-low.
++# Nominate the capture only for a fresh comparison with the same budget.
++position = "00a000000/00020c000/000070000/00000000e/e00000000/000000000/709000007/000030000/000050060/0034040d0"
++suffix = "00a000000/00020c000/000070000/00000000e/e00000000/000090000/700000007/000030000/000500060/0034040d0,black,45263848"
++args = [exe, "search", position, "black", "9", "0", "2", "--fixed-depth", "--no-root-graph", "--no-exchange-probe",
++        "--reversible", suffix, "--diagnostics", "deep"]
++data = json.loads(subprocess.check_output(args, env=env, text=True, timeout=20))
++pair = data["iterations"][-1]["rootVerification"]
++assert pair["previous"] == "8384" and pair["challenger"] == "7939" and pair["status"] == "completed"
++assert pair["mainLead"] == 0 and pair["captureUpperGap"] == 16 and pair["challengerScore"] > pair["previousScore"]
++assert data["result"]["bestMove"] == "7939" and data["result"]["score"] == pair["challengerScore"]
++capture = next(r for worker in data["workers"] for r in worker["roots"] if r["depth"] == 9 and r["move"] == "7939")
++assert capture["completed"] and capture["score"] <= capture["alpha"]
++
++# 3ecb6d7. A cannon that has crossed the river needs no home-side protection.
+ position = "000bc0a80/0080b0000/a000d0009/e16000e0e/00e000000/000d60000/707070007/200030000/000040000/003450001"
+ suffix = ("000bc0a80/0080b0000/a000d0009/e16060e0e/00e000000/000000d00/707070007/200000000/000040000/003450301,"
+           "red,694765354345")

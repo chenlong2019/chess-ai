@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { createHash } from 'node:crypto';
 import { access, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { canMove, isCheck } from '../../src/xiangqi/engine/ChessPieceRule.js';
 import { drawReason, reversibleHistory } from '../../src/xiangqi/engine/draw.js';
@@ -140,7 +142,57 @@ function moveRecord(turn, code) {
     return [turn, ...Array.from(code, Number)];
 }
 
-async function search(engine, player, board, turn, limits, state, signal, reversible, extraBans = []) {
+// A short TT prefix is useful evidence only when it belongs to this decision.
+// Never feed the prediction back to the players or fill gaps with later moves.
+function checkPv(step, game) {
+    assert.ok(Array.isArray(step.pv) && step.pv[0] === step.code &&
+        step.pv.length <= Math.max(1, step.depth) && step.pv.every(m => typeof m === 'string' && movePattern.test(m)),
+        'invalid principal variation');
+    const branch = { ...game, history: [...game.history] };
+    for (const code of step.pv) {
+        assert.ok(!drawReason(branch.board, sideToMove(branch), branch.history, branch.rulesVersion >= 2),
+            'principal variation continued after a draw');
+        checkedMove(branch, code, new Set(input(branch).banned));
+    }
+}
+
+// A session belongs to one seat of one game, including when both seats use
+// the same binary. A resumed checkpoint starts with fresh search caches.
+function startSession(engine, signal) {
+    const child = spawn(engine, ['serve'], { signal, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    const reader = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    const lines = reader[Symbol.asyncIterator]();
+    let failure, id = 0;
+    const close = () => {
+        reader.close();
+        child.kill();
+    };
+    const fail = error => { failure ??= error; close(); };
+    child.on('error', fail);
+    child.stdin.on('error', fail);
+    return {
+        close,
+        async request(args, timeout) {
+            signal.throwIfAborted();
+            if (failure) throw failure;
+            assert.ok(args.every(word => !/[\t\r\n]/.test(word)), 'invalid serve argument');
+            const timer = setTimeout(() => fail(new Error('arena search timed out')), timeout);
+            try {
+                child.stdin.write([++id, ...args].join('\t') + '\n');
+                const line = await lines.next();
+                signal.throwIfAborted();
+                if (failure) throw failure;
+                assert.ok(!line.done, 'arena engine exited during search');
+                if (line.value.startsWith('error\t')) throw new Error(line.value);
+                return line.value;
+            } finally {
+                clearTimeout(timer);
+            }
+        },
+    };
+}
+
+async function search(engine, player, board, turn, limits, state, signal, reversible, extraBans, sessions) {
     const args = ['search', board, turn, String(limits.depth), String(limits.timeMs), String(limits.threads)];
     for (const [name, flag] of Object.entries(searchModeFlags)) {
         if (limits[name] !== undefined) args.push(flag, limits[name] ? '1' : '0');
@@ -153,7 +205,20 @@ async function search(engine, player, board, turn, limits, state, signal, revers
         const from = Math.floor(key / 90), to = key % 90;
         args.push('--ban', [from % 9, Math.floor(from / 9), to % 9, Math.floor(to / 9)].join(''));
     }
-    const { stdout } = await run(engine, args, { signal, windowsHide: true, timeout: limits.timeMs + 15000 });
+    if (limits.recordPv) args.push('--diagnostics', 'lite');
+    const timeout = limits.timeMs + 15000;
+    if (limits.persistent && !sessions.has(turn)) sessions.set(turn, startSession(engine, signal));
+    const stdout = limits.persistent ? await sessions.get(turn).request(args, timeout) :
+        (await run(engine, args, { signal, windowsHide: true, timeout })).stdout;
+    if (limits.recordPv) {
+        const { schemaVersion, position, result, strategy, config } = JSON.parse(stdout);
+        if (limits.persistent) assert.equal(config.ttLifecycle, 'shared-process');
+        assert.ok(schemaVersion === 1 && position.board === board && position.sideToMove === turn,
+            'unexpected search diagnostics');
+        return { code: result.bestMove, score: result.score, depth: result.completedDepth,
+            nodes: result.nodes, ms: Math.floor(result.elapsedUs / 1000), threads: result.workers, pv: result.pv,
+            ...(limits.persistent && strategy ? { strategy } : {}) };
+    }
     const match = /^bestmove ([0-8][0-9][0-8][0-9]) score (-?\d+) depth (\d+) nodes (\d+) ms (\d+) threads (\d+)$/.exec(stdout.trim());
     assert.ok(match, 'no valid search result for playable position: ' + stdout.trim());
     return { code: match[1], score: Number(match[2]), depth: Number(match[3]),
@@ -165,7 +230,16 @@ async function search(engine, player, board, turn, limits, state, signal, revers
 async function publish(path, text) {
     const tmp = path + '.tmp';
     await writeFile(tmp, text);
-    await rename(tmp, path);
+    // A Windows reader can briefly lock the old snapshot. Retry the atomic
+    // replacement only, leaving the previous checkpoint intact on failure.
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await rename(tmp, path);
+        } catch (error) {
+            if (process.platform !== 'win32' || attempt >= 3 || !['EPERM', 'EBUSY'].includes(error.code)) throw error;
+            await delay(10 * 2 ** attempt);
+        }
+    }
 }
 
 async function optionalJson(path) {
@@ -214,6 +288,8 @@ async function restoreLine(plan, task, timeline, signal) {
         assert.equal(step.ply, moves.length + 1, 'saved ply mismatch');
         for (const key of diversityBans(plan, task, i, playable)) bans.add(key);
         const player = plan.players[seat(step.turn, red)];
+        if (!step.source && (player.search?.recordPv ?? plan.search.recordPv)) checkPv(step, game);
+        else assert.ok(!('pv' in step), 'unexpected saved principal variation');
         if (!cloudSource(step.source)) assert.ok(!('bookMs' in step), 'unexpected saved cloud lookup time');
         if (plan.version >= 3 && playable.length === 1 && !plan.scoreForcedMoves) {
             assert.equal(step.source, 'forced', 'missing forced move marker');
@@ -233,7 +309,10 @@ async function restoreLine(plan, task, timeline, signal) {
             assert.equal(step.source, undefined, 'invalid saved move source');
             assert.ok(Number.isSafeInteger(step.score), 'invalid saved score');
             integer('saved depth', step.depth, 0, player.search?.depth ?? plan.search.depth);
-            integer('saved threads', step.threads, 1, player.search?.threads ?? plan.search.threads);
+            // A root graph proof visits positions without starting alpha-beta workers.
+            const graphProof = step.depth === 0 && game.pieces.length <= 4 && step.nodes > 0 &&
+                (step.score === 0 || (Math.abs(step.score) >= 998904 && Math.abs(step.score) <= 998999));
+            integer('saved threads', step.threads, graphProof ? 0 : 1, player.search?.threads ?? plan.search.threads);
             integer('saved nodes', step.nodes, 0, Number.MAX_SAFE_INTEGER);
             integer('saved elapsed time', step.ms, 0, Number.MAX_SAFE_INTEGER);
         }
@@ -301,6 +380,15 @@ async function recoverCompleted(plan, task, signal) {
 }
 
 async function playGame(plan, task, signal, lookups) {
+    const sessions = new Map();
+    try {
+        return await playLine(plan, task, signal, lookups, sessions);
+    } finally {
+        for (const session of sessions.values()) session.close();
+    }
+}
+
+async function playLine(plan, task, signal, lookups, sessions) {
     const { opening, pairId, red, file } = task;
     const checkpoint = join(plan.output, '.checkpoints', file);
     const saved = plan.resume ? await optionalJson(checkpoint) : null;
@@ -343,7 +431,10 @@ async function playGame(plan, task, signal, lookups) {
                 if (hit) report = {source:hit.book, code:hit.move, bookMs:hit.elapsedMs};
                 else limits.timeMs = Math.max(1, limits.timeMs - Math.ceil(performance.now() - started));
             }
-            if (!report) report = await search(engine, competitor, board, turn, limits, state, signal, reversible, extraBans);
+            if (!report) {
+                report = await search(engine, competitor, board, turn, limits, state, signal, reversible, extraBans, sessions);
+                if (limits.recordPv) checkPv(report, game);
+            }
         }
         checkedMove(game, report.code, bans);
         moves.push(moveRecord(turn, report.code));
@@ -406,7 +497,7 @@ async function runPlan(plan, controller) {
     await access(plan.engine);
     const lookups = new Map();
     for (const limits of [plan.search, plan.players.a.search, plan.players.b.search]) {
-        for (const name of Object.keys(searchModeFlags)) {
+        for (const name of [...Object.keys(searchModeFlags), 'recordPv', 'persistent']) {
             if (limits?.[name] !== undefined) assert.equal(typeof limits[name], 'boolean', 'invalid ' + name);
         }
     }

@@ -314,6 +314,26 @@ test('a defender completing the third occurrence leaves the checker to vary unde
     await assert.rejects(legacy.run(), e => e.stderr.includes('terminal position'));
 });
 
+test('resume accepts zero workers only for graph results on a small board', async t => {
+    const board = '000000000/000c00000/000000000/000000000/000000000/000000000/000000000/000000000/000050000/000060000';
+    const f = await fixture(t, board, 'black', []);
+    Object.assign(f.plan, { resume: true, singleGamePerStart: true, maxPlies: 1 });
+    await f.save();
+    await f.run();
+    const file = 'pair-00001-red-a.json';
+    const record = await f.read(file);
+    const step = record.learning.timeline[0];
+    assert.equal(step.depth, 0);
+    assert.equal(step.threads, 0);
+    assert.ok(step.nodes > 0);
+    await f.run();
+    for (const invalid of [{ depth: 1 }, { nodes: 0 }, { score: 15 }]) {
+        record.learning.timeline[0] = { ...step, ...invalid };
+        await writeFile(join(f.output, file), JSON.stringify(record));
+        await assert.rejects(f.run(), e => e.stderr.includes('invalid saved threads'));
+    }
+});
+
 test('resumable batch continues a paused game from its last published ply', async t => {
     const f = await fixture(t, standard, 'red', []);
     const pauseFile = join(f.dir, 'pause');
@@ -397,4 +417,59 @@ test('a supervisor disconnect aborts ongoing engine searches and preserves the c
     }
     assert.equal((await f.read('summary.json')).complete, false);
     assert.equal((await f.read(checkpoint)).pairId, 'pair');
+});
+
+test('principal variations follow the searched seat and survive replay validation', async t => {
+    const f = await fixture(t, standard, 'red', []);
+    f.plan.resume = true;
+    f.plan.maxPlies = 4;
+    f.plan.search = { depth: 5, timeMs: 3000, threads: 2, recordPv: true };
+    f.plan.players.b.search = { recordPv: false };
+    await f.save();
+    await f.run();
+    await f.run();
+    for (const game of (await f.read('summary.json')).games) {
+        const record = await f.read(game.file);
+        const { timeline } = record.learning;
+        for (const step of timeline) {
+            if (step.turn === (game.red === 'a' ? 'red' : 'black')) {
+                assert.equal(step.pv[0], step.code);
+                assert.ok(step.pv.length <= step.depth);
+            } else assert.equal(step.pv, undefined);
+        }
+        if (game.red === 'a') {
+            assert.ok(timeline[0].pv.length >= 3);
+            timeline[0].pv[0] = '0000';
+            await writeFile(join(f.output, game.file), JSON.stringify(record));
+        }
+    }
+    await assert.rejects(f.run(), e => e.stderr.includes('invalid principal variation'));
+});
+
+test('persistent games reuse one engine per seat and never share a plan across games', async t => {
+    const f = await fixture(t, standard, 'red', []);
+    f.plan.resume = true;
+    f.plan.maxPlies = 6;
+    f.plan.search = { depth: 5, timeMs: 1000, threads: 2, rootHeuristics: true, persistent: true, recordPv: true };
+    await f.save();
+    const preload = ['--import', 'data:text/javascript,' + encodeURIComponent(`
+        import { ChildProcess } from 'node:child_process';
+        const spawn = ChildProcess.prototype.spawn;
+        ChildProcess.prototype.spawn = function(options) {
+            if (options.args[1] === 'serve') console.log('arena session');
+            return spawn.call(this, options);
+        };
+    `)];
+    const result = await f.run(preload);
+    assert.equal(result.stdout.match(/arena session/g)?.length, 4);
+    for (const game of (await f.read('summary.json')).games) {
+        const { timeline } = (await f.read(game.file)).learning;
+        for (const [i, step] of timeline.entries()) {
+            assert.equal(step.strategy.linked, i >= 2);
+            const pv = timeline[i - 2]?.pv;
+            const expected = pv?.length >= 3 && pv[1] === timeline[i - 1].code ? pv[2] : 'none';
+            assert.equal(step.strategy.previousPv, expected);
+        }
+    }
+    assert.doesNotMatch((await f.run(preload)).stdout, /arena session/);
 });

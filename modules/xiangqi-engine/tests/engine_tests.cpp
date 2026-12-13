@@ -5,6 +5,7 @@
 #include "endgame_key.hpp"
 #include "search_history.hpp"
 #include "search_tactics.hpp"
+#include "search_strategy.hpp"
 #include <chrono>
 #include <thread>
 #include <fstream>
@@ -13,6 +14,32 @@
 #include <stdexcept>
 using namespace xiangqi;
 void require(bool ok,const std::string& message) { if(!ok) throw std::runtime_error(message); }
+// Short enough that neither the 60-ply clock nor threefold repetition can
+// intervene from a fresh board. No TT, static scores, reductions or pruning.
+bool blackWinsWithin(Position& p,int plies) {
+    if(!plies) return !p.turn && !p.hasLegalMove();
+    const auto moves=p.legal();
+    if(moves.empty()) return !p.turn;
+    if(!p.attackingPieces) return false;
+    for(Move move:moves) {
+        const int captured=p.make(move);
+        const bool wins=blackWinsWithin(p,plies-1);
+        p.undo(move,captured);
+        if(p.turn && wins) return true;
+        if(!p.turn && !wins) return false;
+    }
+    return !p.turn;
+}
+void checkShortMate() {
+    auto p=Position::parse("000bcba00/000000000/0090a0009/00e0e0e0e/000200000/007000707/000070000/000000008/000086000/600005000",1);
+    for(const Move move : {Move{71,65},Move{71,64},Move{71,67}}) {
+        require(p.isLegal(move),"mate test legal rook move");
+        const int captured=p.make(move);
+        require(!blackWinsWithin(p,2),"no win in three plies");
+        require(blackWinsWithin(p,4)==(move.code()!="8747"),"shortest rook win: "+move.code());
+        p.undo(move,captured);
+    }
+}
 void checkFlyingGeneralPins() {
     auto check=[](const char* board,int turn,Move move,bool expected,const char* description) {
         const auto position=Position::parse(board,turn);
@@ -54,6 +81,371 @@ void checkLooseRookThreats() {
     check("000000000/0000c0000/000000000/080000000/000000000/000000000/000000000/000000000/000000000/010500000",
           1,{28,37},false,"sliding down the same open file adds no threat");
 }
+void checkEndgameRookExchange() {
+    // a6b098f. E6-E2 gives the F2 rook a choice to exchange. Red can
+    // recapture with the G4 elephant only if its eye at F3 is clear.
+    const std::string board="000c0ba00/0000b0000/0000a0000/000010000/000000000/000000300/000000000/000008000/00000e000/000050060";
+    const Move offer{31,67};
+    auto exchange=[&](const std::string& code,bool expected,const char* label) {
+        const auto pos=Position::parse(code,0);
+        require(pos.isLegal(offer) && detail::endgameRookExchange(pos,offer)==expected,label);
+    };
+    exchange(board,true,"rook exchange with a legal recapture");
+    auto blocked=board;
+    blocked[65]='7';
+    exchange(blocked,false,"blocked elephant cannot recapture");
+    auto exposed=board;
+    exposed[56]='0';
+    exchange(exposed,false,"rook offer without support");
+    auto busy=board;
+    busy[60]=busy[62]='7';
+    exchange(busy,true,"six attacking pieces");
+    busy[68]='7';
+    exchange(busy,false,"seven attacking pieces disable the exchange exception");
+    auto mirrored=board;
+    std::reverse(mirrored.begin(),mirrored.end());
+    for(char& piece:mirrored) if(piece!='/' && piece!='0') {
+        const int code=piece<='9'?piece-'0':piece-'a'+10;
+        piece="0123456789abcde"[code<=7?code+7:code-7];
+    }
+    const auto black=Position::parse(mirrored,1);
+    require(black.isLegal({58,22}) && detail::endgameRookExchange(black,{58,22}),"black rook exchange");
+}
+void checkRootTactics() {
+    auto red=Position::parse("00ab0c000/0006b0600/080d00000/e000e0000/000100a0e/021000e00/700070007/000020d00/000050000/003008000",1);
+    const auto cannon=[](const Position& pos,Move move,bool expected,const char* description) {
+        require(pos.isLegal(move) && detail::rookBackedCannonReply(pos,move)==expected,description);
+    };
+    cannon(red,{21,25},true,"D7-H7 keeps the B7 rook behind the cannon");
+    cannon(red,{21,20},true,"D7-C7 moves towards its supporting rook");
+    cannon(red,{21,30},false,"D7-D6 leaves the B7 rook's line");
+    cannon(red,{69,68},false,"the other cannon is not attacked by a rook");
+    const auto swapped=Position::parse("000100a00/0000c0000/006090000/e000e000e/007000890/703008000/000070007/000006010/00d04d000/000504300",0);
+    cannon(swapped,{68,64},true,"the same counter against a black rook");
+    const auto advanced=Position::parse("080bcba80/000000000/0d90a0900/e1e0e000e/000000e00/007000000/7000707d7/602600200/000000000/003454310",1);
+    cannon(advanced,{61,34},false,"3a59529: an advanced cannon returning along the rook file");
+    cannon(advanced,{19,18},false,"B7-A7 loses the B9 rook's support");
+    cannon(advanced,{19,10},true,"B7-B8 stays on the B9 rook's file");
+    const auto crossed=Position::parse("000bc0a00/0080b0000/a000d0009/e16000e0e/00e000000/000d60000/707070087/200030000/000040000/003450001",0);
+    cannon(crossed,{29,30},false,"3ecb6d7: a red cannon across the river is already active");
+    const auto river=Position::parse("0000c0000/000000000/000000000/000000000/80d00e070/000000000/000000000/001000000/000000000/000500000",1);
+    cannon(river,{38,39},true,"the last home rank is eligible");
+    cannon(river,{38,43},false,"C5-H5 is a capture over the F5 pawn");
+    const auto beyond=Position::parse("0000c0000/000000000/000000000/000000000/000000000/80d00e070/000000000/001000000/000000000/000500000",1);
+    cannon(beyond,{47,48},false,"the first rank beyond the river is excluded");
+    const auto unsupported=Position::parse("0000c0000/000000000/000000000/000000000/00d00e070/000000000/000000000/001000000/000000000/000500000",1);
+    cannon(unsupported,{38,39},false,"no friendly rook behind the cannon");
+    const auto unthreatened=Position::parse("0000c0000/000000000/000000000/000000000/80d00e070/000000000/000000000/000000000/000000000/000500000",1);
+    cannon(unthreatened,{38,39},false,"no opposing rook attacking the cannon");
+    require(!detail::adjacentEnemyRook(red),"black king has no adjacent red rook");
+    const Move check{86,77};
+    require(red.isLegal(check),"F0-F1 is a legal check");
+    red.make(check);
+    require(detail::adjacentEnemyRook(red) && red.check(0),"rook gives a contact check");
+    require(red.legal()==std::vector<Move>{{76,85}},"only E1-E0 evades the check");
+    red.make({76,85});
+    require(!detail::adjacentEnemyRook(red),"no contact with black king after forced escape");
+    require(red.isLegal({77,68}),"F1-F2 is a legal follow-up");
+    red.make({77,68});
+    require(detail::rookTargetsMinor(red,68),"rook follows up by attacking the horse on E2");
+
+    const auto threat=[](const char* board,int turn,Move move,bool expected) {
+        const auto pos=Position::parse(board,turn);
+        require(pos.isLegal(move) && detail::generalSupportsRookThreat(pos,move)==expected,
+                "general-backed rook threat: "+move.code());
+    };
+    threat("0000cb000/000000000/000000000/000000000/000000000/000000000/010000000/000000000/000005000/000000000",
+           0,{55,59},true);
+    threat("000000000/000c00000/000000000/000000080/000000000/000000000/000000000/000000000/000000000/000450000",
+           1,{34,30},true);
+    threat("0000cb000/000000000/000000000/000000000/000000000/000000000/010000000/000007000/000005000/000000000",
+           0,{55,59},false); // Blocked support.
+    threat("0000cb000/000000000/000000000/00000e000/000000000/000000000/010000000/000000000/000005000/000000000",
+           0,{55,59},false); // Blocked attack.
+    threat("0000cb000/000000000/000000000/000000000/000000000/000000000/010000000/000000000/000500000/000000000",
+           0,{55,59},false); // General on another file.
+
+    require(detail::crossedPawn(river,43,0) && !detail::crossedPawn(beyond,52,0),"red river boundary");
+    require(detail::crossedPawn(beyond,50,1) && !detail::crossedPawn(river,41,1),"black river boundary");
+    require(!detail::crossedPawn(beyond,47,1),"a crossed cannon is not a pawn");
+    const auto forcing=[](const char* board,Move move,bool expected) {
+        const auto pos=Position::parse(board,1);
+        require(pos.isLegal(move) && detail::forcingRootMove(pos,move)==expected,
+                "forcing root challenge " + move.code());
+    };
+    // 3da9e94. H3-H8 creates an attack on the loose C8 cannon.
+    forcing("00ab0b000/006000000/00d00cd00/e00000100/000000000/007070700/700000087/000030000/000000000/000454300",
+            {61,16},true);
+    forcing("0000c0000/000000000/000000000/000000000/000008000/000000000/000000000/000000000/000000000/120500000",
+            {41,37},false); // The A0 rook defends B0.
+    forcing("0000c0000/000000000/000000000/080000000/000000000/000000000/000000000/000000000/000000000/020500000",
+            {28,37},false); // Same file, no new attack.
+    forcing("0000c0000/000000000/000000000/080000000/000000000/000000000/000000000/000000000/000000000/020500000",
+            {28,82},true); // Capture.
+    forcing("0000c0000/000000000/000000000/080000000/000000000/000000000/000000000/000000000/000000000/020500000",
+            {28,30},true); // Check.
+    // 6201e3c. A quiet pawn shuffle cannot expand the verification budget.
+    forcing("000600000/000700000/0000c020a/000000700/000008000/000000000/0000e0007/000000000/000040000/000054300",
+            {58,59},false);
+    require(detail::needsRootConfirmation(12,1,true,true),"threat without enough main support");
+    require(detail::needsRootConfirmation(13,1,false,true),"can afford to confirm a close threat");
+    require(!detail::needsRootConfirmation(13,1,true,true),"completed forcing win with little budget");
+
+    // 5071255. A 7-point main lead and a 21-point cold lead at depth 7
+    // used to hold back the winning comparison until after the budget ran out.
+    DiagnosticIteration row;
+    row.depth=7;
+    row.mainLead=7;
+    row.previousScore=70;
+    row.challengerScore=91;
+    for(auto status:{Verification::partial,Verification::timeout,Verification::budget,
+                     Verification::time,Verification::aborted,Verification::shallow,Verification::none}) {
+        row.verification=status;
+        require(!detail::supportedPairedWin(row),"both independent scores are mandatory");
+    }
+    row.verification=Verification::completed;
+    require(detail::supportedPairedWin(row),"5071255: releasable completed win");
+    row.depth=8;
+    require(!detail::supportedPairedWin(row),"dynamic iterations retain their margin");
+    row.depth=7;
+    row.mainLead=5;
+    row.challengerScore=90;
+    require(!detail::supportedPairedWin(row),"3ecb6d7: insufficient main support");
+    row.mainLead=7;
+    row.challengerScore=88;
+    require(!detail::supportedPairedWin(row),"weak verification lead");
+    row.challengerScore=89;
+    require(detail::supportedPairedWin(row),"both minimum integer margins");
+    row.mainLead=6;
+    require(!detail::supportedPairedWin(row),"below the main threshold");
+    row.mainLead=7;
+    row.checkingIncumbent=true;
+    require(!detail::supportedPairedWin(row),"protect the checking line at depth seven");
+
+    // Main and isolated scores from the old depth-seven failure on 6bb9035.
+    require(!detail::needsRootConfirmation(368-315,329-315),"two supporting searches suffice");
+    require(!detail::needsRootConfirmation(25,1),"clear main advantage at boundary");
+    require(!detail::needsRootConfirmation(1,25),"clear verification advantage at boundary");
+    require(detail::needsRootConfirmation(24,24),"two narrow wins can still require confirmation");
+    require(detail::needsRootConfirmation(5,20,true),"3ecb6d7: a weak main lead cannot release 0220");
+    require(detail::needsRootConfirmation(20,5,true),"a weak recheck cannot waive the wait");
+    require(detail::needsRootConfirmation(12,13,true),"below half a margin");
+    require(!detail::needsRootConfirmation(13,13,true),"both leads at half a margin with little budget");
+    require(detail::needsRootConfirmation(16,16) && !detail::needsRootConfirmation(16,16,true),
+            "two concordant wins when a second comparison may not fit");
+    require(detail::needsRootConfirmation(0,1),"missing main line gives no support");
+    require(!detail::needsRootConfirmation(70,0) && !detail::needsRootConfirmation(70,-2),
+            "no delay when recheck retains the incumbent");
+}
+void checkPairedPublication() {
+    Options options;
+    options.rootVerification=true;
+    options.threads=2;
+    options.depth=32;
+    const Move oldMove{31,28},newMove{31,67};
+    DiagnosticIteration row;
+    row.depth=7;
+    row.verification=Verification::completed;
+    row.parallelVerification=true;
+    row.mainLead=7;
+    row.previousScore=70;
+    row.challengerScore=91;
+    row.verifyUs=20000;
+    row.verifyBudgetUs=149000;
+    auto publishes=[&](DiagnosticIteration step) {
+        detail::RootPublication state;
+        state.completed={oldMove,step.previousScore,step.depth-1,0};
+        state.publish(options,{newMove,step.challengerScore,step.depth,0},false,true,step);
+        return !step.deferred && state.completed.best==newMove && state.completed.depth==step.depth;
+    };
+    require(publishes(row),"publish the 5071255 comparison before the next round");
+    row.parallelVerification=false;
+    require(!publishes(row),"serial comparisons retain their confirmation policy");
+    row.parallelVerification=true;
+    options.threads=3;
+    require(!publishes(row),"only the classical paired workers use the exception");
+    options.threads=2;
+    // ddf857d. The same full comparison got deferred when the two probes
+    // ran in parallel and used less than half the available wall time.
+    row.depth=8;
+    row.mainLead=17;
+    row.previousScore=-644;
+    row.challengerScore=-624;
+    require(!publishes(row),"normal dynamic comparisons still need confirmation");
+    row.pairedEndgame=true;
+    require(publishes(row),"corroborated endgame switch with time left");
+    row.checkingIncumbent=true;
+    require(!publishes(row),"do not relax confirmation against a check");
+    row.checkingIncumbent=false;
+    row.mainLead=12;
+    require(!publishes(row),"less than half the main margin");
+    row.mainLead=13;
+    row.challengerScore=-626;
+    require(!publishes(row),"less than three quarters of the verification margin");
+    row.challengerScore=-625;
+    require(publishes(row),"two sufficient endgame leads");
+    row.depth=9;
+    row.mainLead=21;
+    row.previousScore=-254;
+    row.challengerScore=-248;
+    require(!publishes(row),"a quiet alternative still needs confirmation");
+    row.rookExchange=true;
+    require(publishes(row),"a6b098f: publish the verified exchange");
+    row.checkingIncumbent=true;
+    require(!publishes(row),"an exchange cannot displace a check on a narrow lead");
+    row.checkingIncumbent=false;
+    row.depth=10;
+    require(!publishes(row),"dynamic searches retain their confirmation policy");
+    row.depth=8;
+    row.mainLead=18;
+    row.challengerScore=-245;
+    require(!publishes(row),"exchange with too little main support");
+    row.mainLead=19;
+    row.challengerScore=-249;
+    require(!publishes(row),"combined exchange lead below the margin");
+    row.challengerScore=-248;
+    require(publishes(row),"combined exchange lead at the margin");
+    for(auto status:{Verification::partial,Verification::timeout,Verification::time,
+                     Verification::budget,Verification::aborted}) {
+        row.verification=status;
+        require(!publishes(row),"both scores are mandatory for an exchange");
+    }
+}
+void checkEndgameConfirmation() {
+    // 11cbff1. The rook threat H1-H7 wins one comparison, but the
+    // checking horse E2-C1 is back on top on the next iteration.
+    auto root=Position::parse("000bc0000/000000000/000b60000/000000000/000001700/000000000/000000000/000090000/000000080/000050000",1);
+    const Move check{67,74},threat{79,25};
+    require(root.isLegal(check) && root.isLegal(threat) && detail::forcingRootMove(root,threat),
+            "legal checking horse and rook threat");
+    DiagnosticIteration row;
+    row.depth=8;
+    row.verification=Verification::completed;
+    row.previousMove=check;
+    row.challenger=threat;
+    row.checkingIncumbent=true;
+    row.forcingChallenge=true;
+    row.parallelVerification=true;
+    row.mainLead=26;
+    row.previousScore=90;
+    row.challengerScore=122;
+    row.confirmCheckingLine=detail::confirmEndgameCheck(root,row);
+    require(row.confirmCheckingLine,"a threat is not itself a check");
+    Options options;
+    options.depth=32;
+    options.threads=2;
+    options.rootVerification=true;
+    detail::RootPublication state;
+    state.completed={check,68,7,0};
+    state.publish(options,{threat,122,8,0},false,true,row);
+    require(row.deferred && state.completed.best==check && state.completed.depth==7,
+            "one completed comparison retains the checking horse");
+    row.depth=9;
+    state.publish(options,{threat,122,9,0},false,true,row);
+    require(!row.deferred && state.completed.best==threat,"the same threat can win twice");
+    row.depth=10;
+    require(!detail::confirmEndgameCheck(root,row),"dynamic depths use normal confirmation");
+    row.depth=7;
+    require(!detail::confirmEndgameCheck(root,row),"the first comparison keeps its usual margin");
+    row.depth=9;
+    row.mainLead=50;
+    require(!detail::confirmEndgameCheck(root,row),"half a pawn in main search");
+    row.mainLead=49;
+    row.challengerScore=140;
+    require(!detail::confirmEndgameCheck(root,row),"half a pawn in verification");
+    row.challengerScore=139;
+    require(detail::confirmEndgameCheck(root,row),"below both margins");
+    row.checkingIncumbent=false;
+    require(!detail::confirmEndgameCheck(root,row),"only protect a check");
+    row.checkingIncumbent=true;
+    row.challenger={79,88};
+    require(root.isLegal(row.challenger) && !detail::confirmEndgameCheck(root,row),
+            "a checking rook move is exempt");
+    row.challenger=threat;
+    auto capture=Position::parse("000bc0000/000000000/000b60070/000000000/000001700/000000000/000000000/000090000/000000080/000050000",1);
+    require(capture.isLegal(threat) && !detail::confirmEndgameCheck(capture,row),
+            "a legal capture is exempt");
+}
+void checkRootPublication() {
+    // 6201e3c. After 8260, the main search repeatedly preferred 4656, but
+    // ran out of time to compare both moves. Keep the published score too.
+    Options options;
+    options.rootVerification=true;
+    options.threads=2;
+    options.depth=14;
+    const Result oldMove{{26,6},-470,10,0};
+    const Move challenger{58,59};
+    detail::RootPublication state;
+    DiagnosticIteration first;
+    state.publish(options,oldMove,false,false,first);
+    auto next=[&](int depth,Verification status,bool proven=false) {
+        DiagnosticIteration row;
+        row.verification=status;
+        if(status==Verification::completed) {
+            row.previousScore=-470;
+            row.challengerScore=-460;
+            row.mainLead=12;
+        }
+        state.publish(options,{challenger,-460,depth,0},proven,true,row);
+        return row.deferred;
+    };
+    for(auto interrupted:{Verification::partial,Verification::timeout,Verification::aborted}) {
+        state.completed=oldMove;
+        require(!next(11,interrupted) && !next(12,Verification::budget) &&
+                !next(13,Verification::budget) && !next(14,Verification::time),"only a complete pair may defer");
+        require(state.completed.best==oldMove.best && state.completed.depth==10 && state.completed.score==-470,
+                "neither repeated skips nor target depth may authorize a change");
+    }
+    require(next(11,Verification::completed) && !next(12,Verification::budget) &&
+            next(13,Verification::completed) && state.completed.best==oldMove.best,
+            "a skip must break consecutive close wins");
+    require(!next(14,Verification::completed) && state.completed.best==challenger,"complete target comparison");
+    state.completed=oldMove;
+    require(next(11,Verification::completed) && !next(12,Verification::completed) &&
+            state.completed.depth==12,"consecutive complete close wins before target");
+    state.completed=oldMove;
+    require(!next(14,Verification::completed) && state.completed.depth==14,"no extra wait at target");
+    state.completed=oldMove;
+    next(11,Verification::budget);
+    state.publish(options,{oldMove.best,-475,12,0},false,true,first);
+    require(state.completed.depth==12 && state.completed.score==-475,"incumbent can still deepen");
+    next(13,Verification::none,true);
+    require(state.completed.best==challenger && state.completed.proven,"a proof needs no comparison");
+    state.completed=oldMove;
+    DiagnosticIteration close;
+    close.verifyBudgetUs=100000;
+    close.verifyUs=50000;
+    close.mainLead=16;
+    close.previousScore=-470;
+    close.challengerScore=-454;
+    close.forcingChallenge=true;
+    close.verification=Verification::partial;
+    state.publish(options,{challenger,-454,11,0},false,true,close);
+    require(state.completed.best==oldMove.best,"the budget rule cannot waive the comparison");
+    close.verification=Verification::completed;
+    state.publish(options,{challenger,-454,12,0},false,true,close);
+    require(state.completed.best==challenger && !close.deferred,"a verified win may publish with low budget");
+    state.completed=oldMove;
+    // 7cb9e42. A quiet alternative narrowly beat a checking continuation
+    // at depth nine. A second complete win can still displace the check.
+    close.checkingIncumbent=true;
+    close.forcingChallenge=false;
+    close.mainLead=18;
+    close.previousScore=557;
+    close.challengerScore=572;
+    state.publish(options,{challenger,572,11,0},false,true,close);
+    require(close.deferred && state.completed.best==oldMove.best,"keep the checking line on one narrow result");
+    state.publish(options,{challenger,572,12,0},false,true,close);
+    require(!close.deferred && state.completed.best==challenger,"two comparisons still displace a check");
+    state.completed=oldMove;
+    close.forcingChallenge=true;
+    state.publish(options,{challenger,572,11,0},false,true,close);
+    require(!close.deferred && state.completed.best==challenger,"a counter-threat keeps the budget waiver");
+    state.completed=oldMove;
+    options.rootVerification=false;
+    next(11,Verification::none);
+    require(state.completed.best==challenger,"verification disabled");
+}
 void checkPalaceCongestion() {
     const auto open=Position::parse(
         "000bc0000/000000000/0090d0000/000000000/000000000/000000000/000000000/000000000/000000000/000500000",0);
@@ -73,6 +465,19 @@ void checkTranspositionPersistence() {
     const auto second=search(position,options);
     require(first.best==second.best,"persistent TT changed the selected move");
     require(second.nodes*2<first.nodes,"persistent TT did not retain useful depth");
+    // A fresh candidate namespace must not inherit even a move-order hint
+    // from the warmed main TT. At depth one the child is a qsearch node.
+    QStats stats;
+    options.stats=&stats;
+    options.depth=1;
+    options.ttIsolation=true;
+    search(position,options);
+    require(stats.ttProbes>0 && stats.ttHits==0,"isolated roots inherited main TT moves");
+    // An explicit v1 file with all zero deltas still has a different baseline.
+    options.ttIsolation=false;
+    options.explicitWeights=true;
+    search(position,options);
+    require(stats.ttProbes>0 && stats.ttHits==0,"zero v1 weights reused calibrated TT entries");
 }
 void checkHistoryReload() {
     auto p=Position::parse(initial,0);
@@ -90,6 +495,16 @@ void checkHistoryReload() {
         require(history.signature()==signature,"reloading the same reversible line changed its signature");
         require(history.classify(p)==(lap==0?Repetition::none:Repetition::draw),"wrong repetition after reload");
     }
+    const auto beforePass=history.signature();
+    history.pushNull();
+    require(!history.hasDoubles() && !history.mayRepeat(p.hash) && history.signature()==0 &&
+            history.classify(p)==Repetition::none,"a null move must isolate previous game repetitions");
+    for(const auto& step:line) history.push(step.before,step.move);
+    require(history.classify(p)==Repetition::draw,"new repetitions inside a null subtree still count");
+    for(std::size_t i=0;i<line.size();++i) history.pop();
+    history.pop();
+    require(history.signature()==beforePass && history.classify(p)==Repetition::draw,
+            "undoing a null move must restore the parent's history");
     history.init({});
     require(!history.hasDoubles() && history.signature()==0,"empty history must reset previous cycles");
 }
@@ -112,9 +527,91 @@ void requireAttackScore(const Position& p,const AttackState& attacks,const std::
     const int expected=p.evaluate(),actual=attacks.evaluate(p);
     if(actual!=expected) throw std::runtime_error(label+" hash "+std::to_string(p.hash)+
         " incremental score "+std::to_string(actual)+" expected "+std::to_string(expected));
+    require(p.searchScore()==attacks.searchScore(p),label+" incremental classical search score");
     const auto full=p.evalSample(),incremental=attacks.evalSample(p);
     require(full.base==expected && incremental.base==expected && full.features==incremental.features,
             label+" incremental model features");
+}
+
+void checkEvaluationPhases() {
+    auto expect=[](const Position& p,int opening,int middle,int ending) {
+        const auto phase=classicalPhase(p);
+        require(phase.opening==opening && phase.middlegame()==middle && phase.endgame==ending,
+                "classical phase weights");
+        requireAttackScore(p,AttackState(p),"phase parity");
+    };
+    auto start=Position::parse(initial,0);
+    expect(start,16,0,0);
+    // CCPD 33f3f88. Develop a rook with all twelve major pieces still on
+    // the board. Four are at home before the move, three afterwards.
+    auto startOfTurn=Position::parse("08abcba08/000000000/0090dd900/e0e0e000e/000000e00/007200000/700070707/000630260/000000000/103454001",0);
+    expect(startOfTurn,16,0,0);
+    const Move develop{81,72};
+    require(startOfTurn.isLegal(develop),"opening rook development");
+    const int prior=startOfTurn.searchScore(),captured=startOfTurn.make(develop);
+    expect(startOfTurn,15,1,0);
+    startOfTurn.undo(develop,captured);
+    expect(startOfTurn,16,0,0);
+    require(startOfTurn.searchScore()==prior,"restored opening evaluation");
+    // Both sides still have all six major pieces but none is at home.
+    auto developed=Position::parse("00abcba00/0000d0000/089000900/e010e0e0e/0d0000800/007000600/700070707/002060200/000000000/013454300",1);
+    expect(developed,0,16,0);
+    // Early exchange caps development even with eleven pieces at home.
+    std::string early=initial;
+    early[0]='0';
+    expect(Position::parse(early,0),12,4,0);
+
+    // CCPD f328586. Capturing the cannon crosses the former 6 to 5 switch.
+    const char* board="00abc0a00/0000b0000/0000d0000/e0000000e/007000000/000000e07/700010780/000030006/000040000/003054000";
+    auto p=Position::parse(board,0);
+    expect(p,0,15,1);
+    AttackState attacks(p);
+    const Move capture{58,22};
+    require(p.isLegal(capture),"phase transition capture");
+    const int score=p.searchScore(),victim=p.make(capture);
+    attacks.markChanged(capture);
+    expect(p,0,9,7);
+    requireAttackScore(p,attacks,"transition after capture");
+    p.undo(capture,victim);
+    attacks.markChanged(capture);
+    requireAttackScore(p,attacks,"transition after undo");
+    require(p.searchScore()==score,"transition score restored");
+    // Hold major pieces constant and thin out the remaining material.
+    std::string thin=board;
+    for(char& piece:thin) if(piece=='7' || piece=='e') piece='0';
+    expect(Position::parse(thin,0),0,8,8);
+    for(char& piece:thin) if(piece=='3' || piece=='4' || piece=='a' || piece=='b') piece='0';
+    expect(Position::parse(thin,0),0,4,12);
+    expect(Position::parse("0000c0000/000000000/000000000/0000e0000/000000000/000000000/000070000/000000000/000000000/000050000",0),0,0,16);
+    auto swapColours=[](std::string opposite) {
+        std::reverse(opposite.begin(),opposite.end());
+        for(char& piece:opposite) if(piece!='/' && piece!='0') {
+            const int code=piece<='9'?piece-'0':piece-'a'+10;
+            piece="0123456789abcde"[code<=7?code+7:code-7];
+        }
+        return Position::parse(opposite,1);
+    };
+    const auto swapped=swapColours(board);
+    expect(swapped,0,15,1);
+    require(swapped.searchScore()==-score,"phase colour symmetry");
+    // A pawn blocks only the leg from 49 to 66.
+    const char* horses="000c00000/000000000/000000000/000000000/000000000/000020000/000070000/000200000/000000000/000050000";
+    const auto pair=Position::parse(horses,0),oppositePair=swapColours(horses);
+    require(pair.searchScore()==-oppositePair.searchScore(),"one-way horse protection colour symmetry");
+    requireAttackScore(pair,AttackState(pair),"one-way horse protection parity");
+    // Isolate the calibrated offsets against the unchanged v1 endpoints.
+    // The black general is off-centre in both positions. Only the horse
+    // ending permits the 24-point reduction in its 30-point penalty.
+    const auto rookEnd=Position::parse("000c00000/000000000/000000000/000000000/000000000/000000000/100000000/000000000/000000000/000050000",0);
+    const auto horseEnd=Position::parse("000c00000/000000000/000000000/000000000/000000000/000000000/000000000/002000000/000000000/000050000",0);
+    expect(rookEnd,0,0,16);
+    expect(horseEnd,0,0,16);
+    require(rookEnd.searchScore()-rookEnd.evaluate()==100+30,"rook keeps full king safety penalty");
+    require(horseEnd.searchScore()-horseEnd.evaluate()==-40+6,"king mobility in rookless ending");
+    const auto guardEnd=Position::parse("0000c0000/000000000/000000000/000000000/000000000/000000000/000070000/000000000/000000000/003050000",0);
+    require(guardEnd.searchScore()-guardEnd.evaluate()==-90-32,"reduced elephant value in pawn ending");
+    const EvalPhase half{0,8};
+    require(half.adjustment(0,-1)==-1 && half.adjustment(0,1)==1,"symmetric phase rounding");
 }
 
 void checkEvaluationEdgeCases() {
@@ -133,6 +630,21 @@ void checkEvaluationEdgeCases() {
     require(sample.features[cannonRookTarget]==1 && sample.features[cannonMinorTarget]==2,
             "screened cannon threatens a defended enemy rook and an undefended enemy horse");
     requireAttackScore(cannon,AttackState(cannon),"mixed cannon targets");
+
+    // Remove one piece at a time, or advance the general one square. The
+    // calibration must have opposite signs for the two sides, even on turn changes.
+    constexpr int change[]={0,100,-40,-90,-70,30,-40,0};
+    for(int c=0;c<2;++c) for(int k=1;k<=7;++k) {
+        std::string board=initial;
+        const auto square=board.find("0123456789abcde"[k+c*7]);
+        if(k==5) board[c?14:84]=board[square];
+        board[square]='0';
+        for(int turn=0;turn<2;++turn) {
+            const auto p=Position::parse(board,turn);
+            require(p.searchScore()-p.evaluate()==(c?1:-1)*change[k],"classical piece adjustment");
+            requireAttackScore(p,AttackState(p),"classical adjustment parity");
+        }
+    }
 }
 
 void checkAttackLine(const char* board,const std::vector<Move>& line) {
@@ -219,10 +731,17 @@ void checkNonCaptureClock() {
     }
     options.banned.clear();
     std::atomic<bool> cancelled{true};
-    options.cancel=&cancelled;
-    auto immediate=search(position,options);
-    require(immediate.best.from>=0 && immediate.score==0,"interrupted clock-boundary fallback");
-    options.cancel=nullptr;
+    for(int threads:{1,2,4}) {
+        options.threads=threads;
+        auto result=search(position,options);
+        require(result.score==0 && result.proven && result.depth==1 && result.nodes==legal.size() &&
+                result.workers==threads,"all clock-boundary moves proven after one iteration");
+        options.cancel=&cancelled;
+        auto immediate=search(position,options);
+        require(immediate.best.from>=0 && immediate.score==0 && !immediate.depth && !immediate.proven,
+                "interrupted clock-boundary fallback");
+        options.cancel=nullptr;
+    }
     options.quietPlies=nonCaptureLimit;
     auto drawn=search(position,options);
     require(drawn.best.from<0 && drawn.score==0,"already drawn root");
@@ -252,9 +771,60 @@ void checkNonCaptureClock() {
             "no playable move takes precedence at root");
 }
 
+void strategyTests() {
+    Options o;
+    const auto p=Position::parse(initial,0);
+    const auto moves=p.legal();
+    detail::RootStrategy strategy(p,o,0,moves);
+    require(!strategy.report.ahead,"balanced material is not a conversion opportunity");
+    strategy.report.previousPv=moves.back();
+    strategy.focus=moves[5];
+    auto order=moves;
+    strategy.prioritize(order);
+    require(order[0]==moves.front() && order[1]==moves.back() && order[2]==moves[5],
+            "deep priority must leave current PV first, then test the plan and opportunity");
+    for(auto m:moves) require(std::count(order.begin(),order.end(),m)==1,"candidate lost or duplicated");
+    strategy.report.previousPv=moves.front();
+    strategy.focus=moves.front();
+    order=moves;
+    strategy.prioritize(order);
+    require(order==moves,"shared plan and PV must not disturb ordering");
+
+    // A plan is private to the caller, remains untouched on cancel and cannot
+    // be re-used when either the reply or the reversible history disagrees.
+    GamePlan plan;
+    o.plan=&plan;
+    std::atomic<bool> cancel{true};
+    o.cancel=&cancel;
+    strategy.save({moves.front(),0,5});
+    require(plan.sides[0].played.from<0,"cancelled plan escaped");
+    cancel=false;
+    Position after=p;
+    auto first=moves.front();
+    after.make(first);
+    const auto second=after.legal().front();
+    after.make(second);
+    const auto third=after.legal().front();
+    strategy.published={first,second,third};
+    strategy.save({first,0,5});
+    auto actual=p;
+    auto live=replay(actual,{first,second},o);
+    require(detail::RootStrategy(actual,live,0,actual.legal()).report.previousPv==third,"linked plan missing");
+    require(!detail::RootStrategy(actual,live,1,actual.legal()).report.linked,"unrelated search mode");
+    live.history[0]^=1;
+    require(!detail::RootStrategy(actual,live,0,actual.legal()).report.linked,"conflicting hashes");
+    live.history.clear();
+    live.reversibleHistory[0].before.hash^=1;
+    require(!detail::RootStrategy(actual,live,0,actual.legal()).report.linked,"conflicting suffix");
+    strategy.published={first,second};
+    strategy.save({first,0,2});
+    require(plan.sides[0].continuation.from<0,"a short PV inherited a prior continuation");
+}
+
 int main(int argc,char** argv) {
     try {
         require(argc==2,"need fixtures");
+        strategyTests();
         std::ifstream in(argv[1]);
         std::string line;
         int rows=0;
@@ -312,10 +882,17 @@ int main(int argc,char** argv) {
             }
         }
         checkNonCaptureClock();
+        checkShortMate();
         checkFlyingGeneralPins();
         checkLooseRookThreats();
+        checkEndgameRookExchange();
+        checkRootTactics();
+        checkPairedPublication();
+        checkEndgameConfirmation();
+        checkRootPublication();
         checkPalaceCongestion();
         checkEvaluationEdgeCases();
+        checkEvaluationPhases();
         checkTranspositionPersistence();
         checkHistoryReload();
         {
@@ -326,22 +903,6 @@ int main(int argc,char** argv) {
             require(detail::bestCompletedRoot(partialWindow,7).best==failHigh.best,
                     "unfinished candidates must not win a negative aspiration window");
             require(detail::bestCompletedRoot(partialWindow,8).depth==0,"no completed root at this depth");
-        }
-        {
-            Options options;
-            options.depth=20;
-            const Result first{{8,7},125,1,0}, second{{75,25},104,2,0};
-            options.rootVerification=false;
-            require(detail::shouldPublishIteration(options,first,second,false),
-                    "without verification a changed leader must publish at the completed depth");
-            options.rootVerification=true;
-            require(!detail::shouldPublishIteration(options,first,second,false),
-                    "verification may hold an unconfirmed change of leader");
-            require(detail::shouldPublishIteration(options,first,second,true),
-                    "a confirmed change of leader must publish");
-            options.depth=2;
-            require(detail::shouldPublishIteration(options,first,second,false),
-                    "an iteration at the requested depth must publish");
         }
         {
             // B raises alpha before A searches. Both report the same score,
@@ -357,6 +918,20 @@ int main(int argc,char** argv) {
                 require(detail::rootBound(score,score-10,score)==detail::RootBound::lower,
                         "a fail-high at beta needs a wider root search");
             }
+        }
+        {
+            const Result leader{{35,44},-527,9,100};
+            const Move capture{88,84};
+            auto gap=[&](int score,detail::RootBound bound,int depth=9) {
+                const Result other{capture,score,depth,80};
+                return detail::captureUpperGap({{other,bound}},capture,leader);
+            };
+            require(gap(-543,detail::RootBound::upper)==16,"495efe5: reconsider the displaced capture");
+            require(gap(-552,detail::RootBound::upper)==25 && gap(-553,detail::RootBound::upper)<0,
+                    "only a close capture upper bound qualifies");
+            require(gap(-527,detail::RootBound::exact)<0 && gap(-527,detail::RootBound::lower)<0 &&
+                    gap(-527,detail::RootBound::upper,8)<0 && detail::captureUpperGap({},capture,leader)<0,
+                    "only a current completed fail-low can nominate a capture");
         }
         // Removing a cannon screen also uncovers a horse leg. The rook takes
         // the cannon and the horse recaptures; later both kings move.

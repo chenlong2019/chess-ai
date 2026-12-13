@@ -9,8 +9,8 @@ namespace xiangqi {
 // (exclusive) 128, 256, 384, 512, 768, 1024, then 1024+.
 #define XQ_DIAGNOSTIC_TOTALS(F) \
     F(mainNodes) F(qNodes) F(pvNodes) F(nonPvNodes) F(expandedMain) F(generatedMainMoves) \
-    F(searchedMainMoves) F(cutoffs) F(firstMoveCutoffs) F(cutoffRankSum) \
-    F(ttProbes) F(ttKeyMatches) F(ttRuleKeyMatches) F(ttCutoffs) F(ttDepthInsufficient) \
+    F(stagedMoves) F(stagedFallbacks) F(searchedMainMoves) F(cutoffs) F(firstMoveCutoffs) F(cutoffRankSum) \
+    F(ttProbes) F(ttKeyMatches) F(ttRuleKeyMatches) F(ttCutoffs) F(ttLowerCutoffs) F(ttDepthInsufficient) \
     F(ttBoundRejected) F(ttMoveAvailable) F(ttMoveUsedForOrdering) F(ttMoveAbsentFromGenerated) \
     F(ttMoveSearches) F(ttMoveCutoffs) F(ttStores) F(ttReplacements) \
     F(killerSearches) F(killerCutoffs) F(quietSearches) F(quietCutoffs) \
@@ -24,6 +24,7 @@ namespace xiangqi {
     F(futilityEligible) F(futilityPrunes) F(reverseFutilityChecks) F(reverseFutilityPrunes) \
     F(razorChecks) F(razorAttempts) F(razorCuts) F(razorNodes) F(lateMovePrunes) \
     F(seeCalls) F(seePositive) F(seeNegative) F(seeCuts) F(seeRecursionNodes) F(deltaPrunes) \
+    F(pawnReplyProtections) F(cannonReplyProtections) F(rookFollowupProtections) F(forcedEscapeExtensions) F(rookGuardExtensions) \
     F(singularChecks) F(singularVerifications) F(singularExtensions) F(singularVerificationNodes) \
     F(singularExtendedMoveNodes) F(exchangeLookups) F(exchangeHits) \
     F(ttProbeNs) F(orderingNs) F(generationNs) F(evalNs) F(seeNs) F(nmpNs) F(lmrResearchNs) F(pvsResearchNs) F(qsearchNs)

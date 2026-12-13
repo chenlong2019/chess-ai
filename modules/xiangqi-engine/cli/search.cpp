@@ -116,7 +116,7 @@ bool bookMoveAllowed(Position p,Move move,const std::vector<StepRecord>& history
     return p.attackingPieces && !seen(p);
 }
 
-int searchCommand(int argc,char**argv,bool persistent=false) {
+int searchCommand(int argc,char**argv,GamePlan* plan=nullptr) {
     std::string board=argc>2?argv[2]:"start",sideName=argc>3?argv[3]:"red";
     if(sideName!="red" && sideName!="black") throw std::invalid_argument("invalid side");
     Position p=Position::parse(board=="start"?initial:board,sideName=="black");
@@ -124,7 +124,8 @@ int searchCommand(int argc,char**argv,bool persistent=false) {
     Options o;
     std::unique_ptr<SearchDiagnostics> diagnostic;
     cli::ReportRequest report;
-    report.persistent=persistent;
+    report.persistent=plan!=nullptr;
+    o.plan=plan;
     if(const char* stable=std::getenv("CHESS_CPP_STABLE_ROOT"))
         o.setGameplayPreset(std::string(stable)!="0");
     const char* skipGraph=std::getenv("CHESS_CPP_SKIP_ROOT_GRAPH");
@@ -162,6 +163,7 @@ int searchCommand(int argc,char**argv,bool persistent=false) {
         }
         else if(flag=="--root-verification" || flag=="--forward-pruning" ||
            flag=="--singular-extension" || flag=="--root-heuristics" ||
+           flag=="--opportunities" || flag=="--conversion" || flag=="--carry-pv" ||
            flag=="--pvs" || flag=="--lmr" || flag=="--nmp" || flag=="--tt") {
             if(arg!="0" && arg!="1") throw std::invalid_argument(flag+" expects 0 or 1");
             const bool enabled=arg=="1";
@@ -169,6 +171,9 @@ int searchCommand(int argc,char**argv,bool persistent=false) {
             else if(flag=="--forward-pruning") o.forwardPruning=enabled;
             else if(flag=="--singular-extension") o.singularExtension=enabled;
             else if(flag=="--root-heuristics") o.rootHeuristics=enabled;
+            else if(flag=="--opportunities") o.opportunities=enabled;
+            else if(flag=="--conversion") o.conversion=enabled;
+            else if(flag=="--carry-pv") o.carryPv=enabled;
             else if(flag=="--pvs") o.pvs=enabled;
             else if(flag=="--lmr") o.lmr=enabled;
             else if(flag=="--nmp") o.nmp=enabled;
@@ -183,7 +188,7 @@ int searchCommand(int argc,char**argv,bool persistent=false) {
             if(o.quietPlies>nonCaptureLimit) throw std::invalid_argument("quiet plies must be 0..60");
             clockSet=true;
         }
-        else if(flag=="--weights" && !modelSet) { o.weights=readWeights(arg); modelSet=true; report.modelPath=arg; }
+        else if(flag=="--weights" && !modelSet) { o.weights=readWeights(arg); o.explicitWeights=true; modelSet=true; report.modelPath=arg; }
         else if(flag=="--nnue" && !modelSet) { o.nnue=NnueModel::load(arg); modelSet=true; report.modelPath=arg; }
         else if(flag=="--ban" || flag=="--play") {
             if(arg.size()!=4 || arg.find_first_not_of("0123456789")!=arg.npos || arg[0]>'8' || arg[2]>'8') throw std::invalid_argument("invalid move");
@@ -262,6 +267,7 @@ int searchCommand(int argc,char**argv,bool persistent=false) {
 }
 
 int serveCommand() {
+    GamePlan plan;
     std::string line;
     while(std::getline(std::cin,line)) {
         if(line.empty()) continue;
@@ -278,7 +284,7 @@ int serveCommand() {
         args.reserve(words.size());
         for(auto& value:words) args.push_back(value.data());
         try {
-            searchCommand(int(args.size()),args.data(),true);
+            searchCommand(int(args.size()),args.data(),&plan);
             std::cout<<std::flush;
         } catch(const std::exception& error) {
             std::cout<<"error\t"<<request<<'\t'<<error.what()<<'\n'<<std::flush;
@@ -296,12 +302,14 @@ int main(int argc,char** argv) {
                      <<"search accepts --reversible BOARD,SIDE,MOVES (concatenated XYXY moves; - for none), --no-exchange-probe, --no-root-graph, --no-aspiration\n"
                      <<"search options --root-verification, --forward-pruning, --singular-extension and --root-heuristics take 0 or 1 and override the CHESS_CPP_STABLE_ROOT preset\n"
                      <<"search accepts --fixed-depth (1..64); ignore MS and search to depth or a proven outcome\n"
+                     <<"--opportunities, --conversion and --carry-pv take 0 or 1 for classical gameplay (carry requires serve)\n"
                      <<"--nodes N uses a fixed visit budget, ignores MS and requires one thread\n"
                      <<"--diagnostics lite|deep prints JSON; --diagnostics-table lite|deep prints a summary\n"
                      <<"--run-id ID --experiment-id ID --position-id ID label a diagnostic report\n"
                      <<"--pvs, --lmr, --nmp, --tt each accept 0 or 1 for controlled comparisons\n"
                      <<"bookcheck BOARD SIDE MOVE ORIGIN FIRST MOVES prints ok or skip (XYXY moves; - for none)\n"
                      <<"eval and search accept --weights FILE or --nnue FILE\n"
+                     <<"eval BOARD SIDE --search-score prints the classical search evaluation\n"
                      <<"features and nnue-features [--nnue FILE [--search-score]] read BOARD red|black lines from stdin\n"
                      <<"serve reads tab-separated REQUEST search BOARD SIDE DEPTH MS THREADS OPTIONS from stdin\n";
             return 0;
@@ -334,12 +342,14 @@ int main(int argc,char** argv) {
         }
         else if(command=="eval") {
             if(argc<=4) std::cout<<p.evaluate()<<'\n';
+            else if(argc==5 && std::string(argv[4])=="--search-score")
+                std::cout<<p.searchScore()<<'\n';
             else if(argc==6 && std::string(argv[4])=="--weights")
                 std::cout<<p.evalSample().weighted(readWeights(argv[5]))<<'\n';
             else if(argc==6 && std::string(argv[4])=="--nnue") {
                 const auto model=NnueModel::load(argv[5]);
                 std::cout<<NnueAccumulator(*model,p).evaluate(p)<<'\n';
-            } else throw std::invalid_argument("eval expects [--weights FILE | --nnue FILE]");
+            } else throw std::invalid_argument("eval expects [--search-score | --weights FILE | --nnue FILE]");
         }
         else if(command=="hash") std::cout<<std::hex<<p.hash<<'\n';
         else if(command=="perft") {

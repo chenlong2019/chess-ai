@@ -25,6 +25,6 @@ def search(*bans, threads=1):
 # At one second the unstable engine chose B7-B5 at depth eight. Time-limited
 # gameplay must retain the depth-seven choice even if an unrelated root move
 # is banned and changes root ordering.
-assert search()[0] == "7242", search()
-assert search("7082")[0] == "7242", search("7082")
-assert search(threads=2)[0] == "7242", search(threads=2)
+for bans, threads in (((), 1), (("7082",), 1), ((), 2)):
+    result = search(*bans, threads=threads)
+    assert result[0] == "7242", (bans, threads, result)
