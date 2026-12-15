@@ -18,7 +18,9 @@ npm run engine:test
 npm run engine:serve
 ```
 
-四子残局协议测试还需要 Python 3。网页使用 8787 服务。环境变量 `CHESS_CPP_EXE` 可以覆盖默认可执行文件。
+残局协议与建表测试还需要 Python 3。网页使用 8787 服务。环境变量 `CHESS_CPP_EXE` 可以覆盖默认可执行文件。
+
+`chess-tablebase` 负责离线逆推、读盘复验和按块查询。`npm run tablebase:build` 生成移动端内置表及对应原表，`npm run tablebase:build -- --all --reuse --jobs 2` 分阶段复用并扩展到五子。`npm run tablebase:benchmark -- --audit` 用实际对局历史回放，并以 JS 的上下界搜索交叉复核 C++ 规则证明。原有 `chess-endgame` 仍负责按需生成局面图。详见[精确残局表](../../docs/xiangqi-tablebase.md)和[本地残局库](../../docs/xiangqi-endgame-library.md)。
 
 Windows 上切换已有构建的工具链时，先保留原构建目录，用空的 `build/release` 配置。使用 MinGW-w64 和 Ninja 构建 x64 版本时，可在 64 位工具链的终端运行以下命令。`g++ -dumpmachine` 应显示 `x86_64-w64-mingw32`。
 
@@ -109,6 +111,18 @@ $engine = './modules/xiangqi-engine/build/release/chess-cpp.exe'
 
 [B0 基准、决策质量与复算数据](../../play/benchmarks/search-diagnostics-b0-2026-12-11/report.md)
 
+#### 往返将军和停一手后再将
+
+开启 `rootHeuristics`、有多着可选且提供了可逆历史时，引擎检查最近的将军和应将能否原路走回。如果双方各停一手，只有旧的四步将军循环仍能在新盘面合法重演，才会降低重启该循环的优先级。单独一张盘面或哈希列表不足以触发这项判断。云库遇到这类着法时交给本地搜索比较。长将、长捉和重复和棋仍按原规则裁定。
+
+主搜索和独立复核都记录以下计数。同一分支在不同迭代或重搜中可重复计数，不能直接当作实际对局中的循环次数。
+
+- `returnChecks` 记录原本可获得将军延伸、但对手能合法原路应回的回头将。这些着法照常搜索，不额外延伸。
+- `closedCheckLoops` 记录一次应将确实让棋盘和行棋方回到四个半回合之前的单方将军循环。此时将军方的普通估值扣 36 分。
+- `rootCheckPenalties` 记录停一手后重启原将法的根着尝试。该着普通估值扣 24 分。这两项扣分均保留正负号、和棋与已证明胜负的分数，只有一个候选时不启用。
+
+[搜索节点、主变与换色赛复算](../../play/benchmarks/check-loops-2026-12-14/report.md)
+
 #### 根节点复核与走法生成
 
 启用 `--root-verification 1` 时，经典评估从第 7 层开始复核首选变化，目标深度为 6 层时只复核最后一层。NNUE 和外部权重从第 5 层开始复核。所有评估在目标深度不超过 5 层时保留逐层复核。限时搜索在主搜索剩余时间超过 100 ms 时才启动复核。整步的各轮复核共用时间预算，首次启动时取整步时间的 15% 与上限两者中较小的值，每次预留 1 ms 给时钟轮询和递归返回。通常上限为 150 ms。若首次复核属于下面的强制性威胁，上限增至 600 ms。后续复核只可用剩余额度，普通着每轮最多用 150 ms。固定深度不受时间限制，`--nodes` 仍对主搜索和复核合计生效。
@@ -152,6 +166,39 @@ Lite 与 Deep 的 `iterations[].rootVerification` 会列出状态、实际耗时
 置换表的双槽桶按 64 字节对齐，替换时每槽只读取一份快照。深度足够且规则键相同的下界或精确值达到 beta 时，在非静态的零窗搜索中可直接截断。该优化要求双方合计超过 4 个进攻子，并排除杀棋分。`ttLowerCutoffs` 单列这些截断，已计入 `ttCutoffs`。
 
 [第一轮固定深度与换色赛](../../play/benchmarks/search-improvements-2026-12-12/report.md) · [浅层选着、双线程稳定性与 1 秒换色赛](../../play/benchmarks/paired-search-2026-12-12/report.md) · [根复核、搜索效率与教师校准对照](../../play/benchmarks/search-quality-2026-12-12/report.md) · [浅层战术、复核等待与 3 秒换色赛](../../play/benchmarks/tactical-search-2026-12-12/report.md) · [炮应着与复核预算回归](../../play/benchmarks/root-guard-2026-12-12/report.md) · [教师首选对照、并行复核与 5 秒换色赛](../../play/benchmarks/decision-quality-2026-12-13/report.md) · [第 7 层复核、双线程候选与残局换色赛](../../play/benchmarks/paired-endgame-2026-12-13/report.md)
+
+#### 限时复核实验
+
+`--adaptive-verification 1` 只对经典评估、单线程、启用 `--root-verification 1` 的限时搜索生效。比赛计划字段为 `adaptiveVerification`。默认关闭，`CHESS_CPP_STABLE_ROOT=1` 也不会打开它。固定深度、固定节点、外部权重、NNUE 和多线程沿用原策略。
+
+从第 8 层开始记录整轮主搜索耗时，包含窗口失败后的重搜。若首选改变，旧着确实排在本轮首位，剩余时间超过 100 ms 且不超过本轮耗时的两倍，允许在本步原有额度之外再用至多 25% 的搜索时间，额外部分最多 300 ms。按实际用时从同一额度扣除，动用过额外时间后不会再次补发。始终受原落子截止时间限制，保留 1 ms 退栈余量。新旧两着的独立比较规则保持不变。
+
+`--diagnostics lite` 的 `config.adaptiveVerification` 记录请求开关。符合条件的深层比较在 `iterations[].rootVerification` 中记录本轮主搜耗时 `mainIterationUs`、复核前余时 `timeLeftUs` 和预算是否实际放宽 `extended`。`budgetUs` 是本轮可用额度，`elapsedUs` 是实际用时。参见[一秒选着实验与复现步骤](../../play/benchmarks/decision-time-2026-12-14/report.md)。
+
+#### 威胁排序、将军循环与近分复核
+
+下面三个实验开关相互独立，默认都关闭。它们不修改长将、长捉或和棋规则。`CHESS_CPP_STABLE_ROOT=1` 不会自动启用这些实验。命令行接受 `0` 或 `1`，比赛计划在每一方的 `search` 中填写对应布尔值。[网页服务](../../docs/cpp-service.md#试用搜索改动)可在启动时用 `CHESS_CPP_SEARCH_QUALITY` 选择其中一项或多项。
+
+| CLI | C++ 与比赛字段 | 适用范围 |
+|---|---|---|
+| `--threat-ordering` | `threatOrdering` | 根节点中，同为零优先级的静着里优先尝试至多一种应将的将军，以及较安全的攻车、马、炮着法。同时记录首着与对手应着的关联。已识别出往返将军的根局面暂停这两项排序。 |
+| `--cycle-search` | `cycleSearch` | 需要 `--root-heuristics 1`、可重放的历史和多着可选。双方实际走回原局面后，按原折价精确换算窗口，推迟历史不匹配的旧将提示。保留应将原有的搜索深度和所有合法选择。 |
+| `--tactical-verification` | `tacticalVerification` | 需要经典评估、`--root-verification 1` 和 `--lmr 1`。主搜索换了首选，原首选确实排在第一位，且新着领先不足 25 分时，在两边独立复核的最后一轮保护反击和同格连续吃子后的静着，免于晚着降深。沿用原预算，未比完仍保留上一轮。 |
+
+下面复现第 460 题。黑方连将三次，双方各停一手，现在黑方可再次走车4进1。`--reversible` 依次传入可逆历史的起始棋盘、当时的行棋方、完整走法串。仅提供当前棋盘无法复现这段历史。
+
+```powershell
+$engine = './modules/xiangqi-engine/build/release/chess-cpp.exe'
+$board = '000000000/000c00000/000000000/000000000/e00010000/007000000/700000000/000000000/00d800000/000050000'
+$history = '000000000/000c00000/000000000/000000000/e00000001/007000000/700000000/000800000/d00050000/000000000,black,37384849383949483938484908288444'
+foreach ($on in 0,1) {
+    $d = & $engine search $board black 32 1000 1 --root-heuristics 1 --root-verification 1 --forward-pruning 1 --singular-extension 1 --no-root-graph --no-exchange-probe --reversible $history --threat-ordering $on --cycle-search $on --tactical-verification $on --diagnostics lite | ConvertFrom-Json
+    $d.result | Select-Object bestMove,score,completedDepth,nodes,elapsedMs,pv
+    $d.counters | Select-Object closedCheckLoops,closedCheckLoopNodes,narrowedCheckLoops,ignoredLoopHints,deferredLoopChecks
+}
+```
+
+`closedCheckLoopNodes` 统计进入已识别闭环后访问的子树节点，同一路径的内层闭环不重复累计。`narrowedCheckLoops` 记录使用精确换算后窗口宽度为 1 的次数。`ignoredLoopHints` 与 `deferredLoopChecks` 分别统计忽略历史不匹配的旧将提示和推迟旧将排序的次数。`forcingCheckPriorities` 与 `materialThreatPriorities` 记录根节点识别到的候选数。`iterations[].rootVerification.tactical` 标记实际进入近分复核的轮次，`counterReplyProtections` 和 `postExchangeProtections` 统计取消晚着降深的次数。这些计数不能直接用于判断走法优劣。参见[等时搜索、独立评分和换色赛](../../play/benchmarks/search-quality-2026-12-14/report.md)。
 
 #### 跨回合搜索与整盘复盘
 

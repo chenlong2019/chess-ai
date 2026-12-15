@@ -36,6 +36,15 @@ tokens = search(1).split()
 ordinary = dict(zip(tokens[::2], tokens[1::2]))
 lite = report(1, "lite")
 deep = report(1, "deep")
+assert not lite["config"]["adaptiveVerification"]
+opted_in = report(1, "lite", "--adaptive-verification", "1")
+assert opted_in["config"]["adaptiveVerification"]
+assert all("extended" not in row["rootVerification"] for row in opted_in["iterations"])
+for key in ("bestMove", "score", "nodes", "completedDepth", "pv"):
+    assert lite["result"][key] == opted_in["result"][key]
+invalid = subprocess.run([exe, "search", board, "black", "1", "100", "1", "--adaptive-verification", "2"],
+                         env=env, capture_output=True, text=True, timeout=15)
+assert invalid.returncode and "--adaptive-verification expects 0 or 1" in invalid.stderr
 for name, legacy in (("bestMove", "bestmove"), ("score", "score"),
                      ("nodes", "nodes"), ("completedDepth", "depth")):
     assert str(lite["result"][name]) == ordinary[legacy]
@@ -156,6 +165,10 @@ limit = second["nodes"] - 1
 command = [exe, "search", board, "black", "2", "0", "1", "--nodes", str(limit),
            "--no-root-graph", "--no-exchange-probe", "--diagnostics", "lite"]
 interrupted = json.loads(subprocess.check_output(command, env=env, text=True, timeout=15))
+same_limit = json.loads(subprocess.check_output(command + ["--adaptive-verification", "1"],
+                                              env=env, text=True, timeout=15))
+for key in ("bestMove", "score", "nodes", "completedDepth", "pv"):
+    assert interrupted["result"][key] == same_limit["result"][key]
 last = interrupted["iterations"][-1]
 check = last["rootVerification"]
 assert check["status"] == "partial" and check["previousDepth"] == 2 and check["challengerDepth"] < 2

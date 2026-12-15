@@ -7,6 +7,9 @@ import { createCloudBookLookup } from './cloudBook';
 import { searchTimedJsMove } from './timedJsMove';
 
 interface NativeReply {
+  endgameHint?: number;
+  blindTest?: boolean;
+  book?: string;
   error?: string;
   move: string;
   score: number;
@@ -29,15 +32,12 @@ const engine = Platform.OS === 'ios' ? requireOptionalNativeModule<NativeEngine>
 export const usesCpp = engine !== null;
 export const iosCloudBook = Platform.OS === 'ios' ? createCloudBookLookup('http', expoFetch) : null;
 
-export async function requestReviewSearch(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
+export async function requestCpp(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
   if (!engine) throw Error('当前设备未安装 C++ 象棋引擎');
   return nativeSearch(engine, input, signal);
 }
 
-export async function requestCpp(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
-  if (!engine) return requestAnalysis('move', input, undefined, signal);
-  return nativeSearch(engine, input, signal);
-}
+export const requestReviewSearch = requestCpp;
 
 export async function requestPonder(input: Input, signal: AbortSignal): Promise<Jobs['move'] | null> {
   if (!engine) return null;
@@ -72,10 +72,14 @@ async function nativeSearch(native: NativeEngine, input: Input, signal: AbortSig
       board: input.board.map(row => row.map(p => p.toString(16)).join('')).join('/'),
       black: !input.red, ...(hintDepth === undefined ? {timeMs:budget, book:input.book !== false, gameplaySearch:!!input.gameplaySearch} : {hintDepth, book:false}), threads: input.cppThreads ?? 'auto',
       banned: input.banned ?? [], history: input.history?.slice(-128).map(h => h.toString(16)) ?? [],
+      ...(hintDepth === undefined && input.endgameHint !== undefined ? {endgameHint:input.endgameHint} : {}),
+      ...(input.blindTest ? {blindTest:true} : {}),
       ...(input.reversible ? { reversible: input.reversible, quietPlies: input.reversible.moves.length } : {}),
     });
     if (signal.aborted || data.error === 'cancelled') throw Object.assign(Error('Search cancelled'), {name:'AbortError'});
     if (data.error) throw Error(data.error);
+    if (input.blindTest && (data.blindTest !== true || data.graph || data.book || data.endgameHint !== undefined))
+      throw Error('当前 C++ 引擎不支持无库测试，请更新引擎');
     if (hintDepth !== undefined && (data.hintDepth !== hintDepth || data.depth < 0 || data.depth > hintDepth ||
         (data.depth !== hintDepth && data.proven !== true && !data.graph))) throw Error('Incomplete hint search');
     if (!/^[0-8][0-9][0-8][0-9]$/.test(data.move) || !Number.isFinite(data.score) ||
@@ -83,6 +87,7 @@ async function nativeSearch(native: NativeEngine, input: Input, signal: AbortSig
     const [fx,fy,tx,ty] = Array.from(data.move, Number);
     return {best:{fx,fy,tx,ty,score:data.score,depth:data.depth}, timing:{
       path:'cpp',budget,searchMs:data.elapsedMs,workers:data.threads,graph:data.graph,nodes:data.nodes,
+      ...(data.endgameHint !== undefined && data.endgameHint === input.endgameHint ? {endgameHint:data.endgameHint} : {}),
       ...(hintDepth === undefined ? {} : {proven:data.proven === true || !!data.graph}),
     }};
   } finally {

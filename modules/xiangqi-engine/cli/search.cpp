@@ -101,21 +101,6 @@ void printFeatures(bool forNnue,const NnueModel* nnue,bool searchScore) {
     }
     if(std::cin.bad()) throw std::runtime_error("could not read feature input");
 }
-bool bookMoveAllowed(Position p,Move move,const std::vector<StepRecord>& history) {
-    if(!p.attackingPieces || history.size()>=nonCaptureLimit-1 ||
-       adjudicateRepetition(p,history)!=Repetition::none) return false;
-    const auto legal=p.legal();
-    if(std::find(legal.begin(),legal.end(),move)==legal.end() || !repetitionBans(p,history).empty()) return false;
-    const auto seen=[&](const Position& position) {
-        return std::any_of(history.begin(),history.end(),[&](const StepRecord& step) {
-            return step.before.turn==position.turn && step.before.cells==position.cells;
-        });
-    };
-    if(seen(p)) return false;
-    p.make(move);
-    return p.attackingPieces && !seen(p);
-}
-
 int searchCommand(int argc,char**argv,GamePlan* plan=nullptr) {
     std::string board=argc>2?argv[2]:"start",sideName=argc>3?argv[3]:"red";
     if(sideName!="red" && sideName!="black") throw std::invalid_argument("invalid side");
@@ -141,6 +126,7 @@ int searchCommand(int argc,char**argv,GamePlan* plan=nullptr) {
         if(std::string(argv[i])=="--no-exchange-probe") { o.exchangeProbe=false; --i; continue; }
         if(std::string(argv[i])=="--no-aspiration") { o.aspiration=false; --i; continue; }
         if(std::string(argv[i])=="--no-root-graph") { rootGraph=false; --i; continue; }
+        if(std::string(argv[i])=="--fresh-table") { o.freshTable=true; o.plan=nullptr; --i; continue; }
         if(i+1>=argc) throw std::invalid_argument("missing option value");
         std::string flag=argv[i],arg=argv[i+1];
         if(flag=="--diagnostics" || flag=="--diagnostics-table") {
@@ -161,13 +147,18 @@ int searchCommand(int argc,char**argv,GamePlan* plan=nullptr) {
             if(!o.nodeLimit) throw std::invalid_argument("--nodes expects a positive integer");
             o.fixedDepth=true;
         }
-        else if(flag=="--root-verification" || flag=="--forward-pruning" ||
+        else if(flag=="--root-verification" || flag=="--adaptive-verification" || flag=="--forward-pruning" ||
+           flag=="--threat-ordering" || flag=="--cycle-search" || flag=="--tactical-verification" ||
            flag=="--singular-extension" || flag=="--root-heuristics" ||
            flag=="--opportunities" || flag=="--conversion" || flag=="--carry-pv" ||
            flag=="--pvs" || flag=="--lmr" || flag=="--nmp" || flag=="--tt") {
             if(arg!="0" && arg!="1") throw std::invalid_argument(flag+" expects 0 or 1");
             const bool enabled=arg=="1";
             if(flag=="--root-verification") o.rootVerification=enabled;
+            else if(flag=="--adaptive-verification") o.adaptiveVerification=enabled;
+            else if(flag=="--threat-ordering") o.threatOrdering=enabled;
+            else if(flag=="--cycle-search") o.cycleSearch=enabled;
+            else if(flag=="--tactical-verification") o.tacticalVerification=enabled;
             else if(flag=="--forward-pruning") o.forwardPruning=enabled;
             else if(flag=="--singular-extension") o.singularExtension=enabled;
             else if(flag=="--root-heuristics") o.rootHeuristics=enabled;
@@ -180,6 +171,7 @@ int searchCommand(int argc,char**argv,GamePlan* plan=nullptr) {
             else o.tt=enabled;
         }
         else if(flag=="--history") o.history.push_back(std::stoull(arg,nullptr,16));
+        else if(flag=="--endgame-hint") o.endgameHint=parseMove(arg);
         else if(flag=="--reversible" && suffix.empty() && !arg.empty()) suffix=arg;
         else if(flag=="--quiet-plies" && !clockSet) {
             if(arg.empty() || arg.find_first_not_of("0123456789")!=arg.npos)
@@ -300,7 +292,11 @@ int main(int argc,char** argv) {
         if(command=="help" || command=="--help") {
             std::cout<<"chess-cpp legal|eval|hash|perft|search [start|BOARD] [red|black] [depth] [ms] [threads] [--play XYXY] [--ban XYXY] [--history HEX] [--quiet-plies 0..60] [--profile]\n"
                      <<"search accepts --reversible BOARD,SIDE,MOVES (concatenated XYXY moves; - for none), --no-exchange-probe, --no-root-graph, --no-aspiration\n"
+                     <<"--endgame-hint XYXY suggests a root move for ordering only\n"
+                     <<"--fresh-table starts one search with an empty table and no carried game plan\n"
                      <<"search options --root-verification, --forward-pruning, --singular-extension and --root-heuristics take 0 or 1 and override the CHESS_CPP_STABLE_ROOT preset\n"
+                     <<"--adaptive-verification 0|1 shares spare time with late root rechecks (experimental, default 0, classical single-thread timed searches only)\n"
+                     <<"--threat-ordering, --cycle-search and --tactical-verification take 0 or 1 (experimental, default 0)\n"
                      <<"search accepts --fixed-depth (1..64); ignore MS and search to depth or a proven outcome\n"
                      <<"--opportunities, --conversion and --carry-pv take 0 or 1 for classical gameplay (carry requires serve)\n"
                      <<"--nodes N uses a fixed visit budget, ignores MS and requires one thread\n"

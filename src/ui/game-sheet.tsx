@@ -71,6 +71,7 @@ export function GameSheet({ mode, visible, draft, setDraft, side, setSide, sampl
             <FieldGroup.Section title="棋盘辅助">
               <Switch label="预测箭头" value={draft.predictionArrow} onValueChange={predictionArrow => setDraft({ ...draft, predictionArrow })} />
               <Switch label="候选着法面板" value={draft.candidatePanel} onValueChange={candidatePanel => setDraft({ ...draft, candidatePanel })} />
+              <Switch label="显示评分" value={draft.showScore} onValueChange={showScore => setDraft({ ...draft, showScore })} />
               <Switch label="走法提示" value={draft.hints} onValueChange={hints => setDraft({ ...draft, hints })} />
             </FieldGroup.Section>
             <FieldGroup.Section title="引擎">

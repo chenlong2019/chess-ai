@@ -23,5 +23,6 @@ export async function searchTimedJsMove(input: Input, signal?: AbortSignal, onIt
       onIteration?.(iteration);
     }
   }, remaining);
-  return {best, timing:{path:'js', budget, searchMs:Math.round(performance.now() - started)}};
+  return {best, timing:{path:'js', budget, searchMs:Math.round(performance.now() - started),
+    ...(!input.blindTest && input.endgameHint !== undefined ? {endgameHint:input.endgameHint} : {})}};
 }

@@ -5,6 +5,7 @@ const images = {
   '将军': require('../../../assets/xiangqi/check-notice.png'),
   '绝杀': require('../../../assets/xiangqi/mate-notice.png'),
   '困毙': require('../../../assets/xiangqi/stalemate-notice.png'),
+  '和棋': require('../../../assets/xiangqi/draw-notice.png'),
 };
 
 export function CheckNotice({ label }: { label: keyof typeof images }) {

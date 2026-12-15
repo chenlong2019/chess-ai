@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from './AppIcon';
+import { modalOrientations } from './windowLayout';
 import { useAppearance } from './appearance';
 import type { RecordVariation } from './recordFormat';
 import type { ReviewAnalysisMode } from './reviewAnalysis';
@@ -18,6 +19,7 @@ interface Props {
   showHints: boolean;
   onShowHintsChange: (enabled: boolean) => void;
   onOpen: () => void;
+  showPages?: boolean;
   children: (close: (afterDismiss?: () => void) => void) => ReactNode;
 }
 
@@ -37,6 +39,10 @@ function Options<T extends string>({label, options, value, onPick}: {
       {!!detail && <Text style={[styles.detail, {color:colors.secondaryText}]}>{detail}</Text>}
     </Pressable>)}
   </View>;
+}
+
+export function ReviewPagePicker({page,onSelectPage}: Pick<Props,'page'|'onSelectPage'>) {
+  return <Options label="复盘页面" options={pages} value={page} onPick={onSelectPage}/>;
 }
 
 function MenuRow({label, detail, value, selected, onPress}: {
@@ -64,7 +70,7 @@ function RecordActions({children, onClose}: Pick<Props,'children'> & {onClose: (
 }
 
 export function ReviewMenu({page, onSelectPage, lines, lineIndex, onSelectLine, mode, onModeChange,
-  showHints, onShowHintsChange, onOpen, children}: Props) {
+  showHints, onShowHintsChange, onOpen, showPages=true, children}: Props) {
   const colors = useAppearance();
   const insets = useSafeAreaInsets();
   const [section, setSection] = useState<'main' | 'lines' | 'actions' | null>(null);
@@ -98,7 +104,7 @@ export function ReviewMenu({page, onSelectPage, lines, lineIndex, onSelectLine, 
       style={({pressed}) => [styles.trigger, pressed && {backgroundColor:colors.tint}]}>
       <AppIcon name="menu" size={23} color={colors.accent}/>
     </Pressable>
-    <Modal visible={section !== null} transparent animationType="none" onRequestClose={back} onDismiss={finishDismiss}
+    <Modal supportedOrientations={modalOrientations} visible={section !== null} transparent animationType="none" onRequestClose={back} onDismiss={finishDismiss}
       {...(Platform.OS === 'android' ? {statusBarTranslucent:true, navigationBarTranslucent:true} : {})}>
       <View style={[styles.overlay, {backgroundColor:colors.backdrop, paddingTop:insets.top + 8,
         paddingRight:insets.right + 8, paddingBottom:insets.bottom + 8, paddingLeft:insets.left + 8}]}>
@@ -127,7 +133,7 @@ export function ReviewMenu({page, onSelectPage, lines, lineIndex, onSelectLine, 
             <ScrollView key={section} style={styles.scroll} keyboardShouldPersistTaps="handled"
               contentContainerStyle={section === 'actions' ? styles.actions : styles.main}>
               {section === 'actions' ? <RecordActions onClose={close}>{children}</RecordActions> : <>
-                <Options label="复盘页面" options={pages} value={page} onPick={key => {close(); onSelectPage(key);}}/>
+                {showPages && <ReviewPagePicker page={page} onSelectPage={key => {close(); onSelectPage(key);}}/>}
                 {!!lines?.length && <MenuRow label="选择线路" value={activeLine ? branchName(activeLine, lineIndex) : '主线'}
                   onPress={() => setSection('lines')}/>}
                 {page === 'analysis' && <>

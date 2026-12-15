@@ -23,6 +23,8 @@ interface Props {
   exactHit?: boolean;
   /** 不传则使用初始摆放；后续接入规则时由外部状态驱动 */
   state?: BoardState;
+  /** Fired by the mounted board, after any web rendering assets have loaded. */
+  onBoardLayout?: () => void;
   /** 点击交叉点回调：本阶段只提供输入通道，不含任何规则判断 */
   onPressPoint?: (point: GridPoint) => void;
 }
@@ -48,7 +50,7 @@ function PredictionArrow({from,to,cell,label,color}:{from:{x:number;y:number};to
 }
 
 /** 棋盘对外唯一入口：负责尺寸计算与三层组合（Canvas / 文字 / 输入） */
-export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, prediction, predictedReply, variationArrows, onSelectVariation, darkAppearance=false, flipped=false, showTargets=true, exactHit = false, maxWidth }: Props) {
+export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, onBoardLayout, prediction, predictedReply, variationArrows, onSelectVariation, darkAppearance=false, flipped=false, showTargets=true, exactHit = false, maxWidth }: Props) {
   const state=useMemo(()=>flipped ? {...original,
     pieces:original.pieces.map(p=>({...p,at:rotate(p.at)})),
     selected:original.selected && rotate(original.selected),
@@ -68,7 +70,7 @@ export function Board({ state: original = INITIAL_BOARD_STATE, onPressPoint, pre
   ], [state.legalTargets, state.pieces, state.turn]);
 
   return (
-    <View style={[styles.container, { width: metrics.width, height: metrics.height }]}>
+    <View onLayout={onBoardLayout} style={[styles.container, { width: metrics.width, height: metrics.height }]}>
       <BoardCanvas metrics={metrics} state={showTargets ? state : {...state,legalTargets:[]}} darkAppearance={darkAppearance} />
       <RiverLabels metrics={metrics} darkAppearance={darkAppearance} />
       <PieceLayer key={flipped?'black-bottom':'red-bottom'} metrics={metrics} state={state} darkAppearance={darkAppearance} />

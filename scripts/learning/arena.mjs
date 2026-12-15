@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { canMove, isCheck } from '../../src/xiangqi/engine/ChessPieceRule.js';
 import { drawReason, reversibleHistory } from '../../src/xiangqi/engine/draw.js';
 import { ruleHistoryArgs } from '../cpp-rule-history.mjs';
+import { qualityFlags } from '../cpp-search-quality.mjs';
 import { checkBookMove, cloudBookPhase, createBookLookup } from '../chessdb-book.mjs';
 import { moveKey } from '../../src/xiangqi/engine/repetition.js';
 import { advance, input } from '../strength-replay.mjs';
@@ -18,6 +19,8 @@ const run = promisify(execFile);
 const movePattern = /^[0-8][0-9][0-8][0-9]$/;
 const searchModeFlags = {
     rootVerification: '--root-verification',
+    adaptiveVerification: '--adaptive-verification',
+    ...qualityFlags,
     forwardPruning: '--forward-pruning',
     singularExtension: '--singular-extension',
     rootHeuristics: '--root-heuristics',
@@ -213,6 +216,9 @@ async function search(engine, player, board, turn, limits, state, signal, revers
     if (limits.recordPv) {
         const { schemaVersion, position, result, strategy, config } = JSON.parse(stdout);
         if (limits.persistent) assert.equal(config.ttLifecycle, 'shared-process');
+        for (const name of Object.keys(searchModeFlags)) {
+            if (limits[name] !== undefined) assert.equal(config[name], limits[name], 'unexpected ' + name);
+        }
         assert.ok(schemaVersion === 1 && position.board === board && position.sideToMove === turn,
             'unexpected search diagnostics');
         return { code: result.bestMove, score: result.score, depth: result.completedDepth,

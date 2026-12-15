@@ -1,4 +1,5 @@
 import { canMove, isCheck } from './engine/ChessPieceRule.js';
+import { positionHash } from './engine/chess-ai.js';
 import { moveKey, repetitionBans } from './engine/repetition.js';
 import type { RecordMove } from './recordFormat';
 import { encode } from './setup';
@@ -7,6 +8,16 @@ import type { restoreGameRecord } from './useGame';
 
 export function samePoint(a: GridPoint, b: GridPoint) {
   return a.col === b.col && a.row === b.row;
+}
+
+/** Preserve piece identities for long-chase adjudication in both live and study play. */
+export function advanceBoard(position:{pieces:Piece[]; turn:PieceColor}, from:GridPoint, to:GridPoint) {
+  const pieces = position.pieces.filter(p => !samePoint(p.at, to))
+    .map(p => samePoint(p.at, from) ? { ...p, at: to } : p);
+  const before = encode(position.pieces);
+  const snapshot = {pieces:position.pieces, turn:position.turn, move:{from,to}, before,
+    hash:positionHash(before,position.turn==='red'), after:encode(pieces)};
+  return {pieces, snapshot};
 }
 
 // The rules index ranks from Red's baseline. Input points use Black's.

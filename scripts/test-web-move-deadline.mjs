@@ -5,12 +5,13 @@ import test from 'node:test';
 // Metro resolves extensionless modules; the tests run directly in Node.
 const loader = registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === './analysisJobs' || specifier === './timedJsMove') specifier += '.ts';
+    if (specifier === './analysisJobs' || specifier === './timedJsMove' || specifier === './ponder') specifier += '.ts';
     if (specifier === './engine/chess-ai') specifier += '.js';
     return next(specifier, context);
   },
 });
-const { requestCpp, requestPonder } = await import('../src/xiangqi/analysisClient.web.ts');
+const { requestCpp, requestPonder, requestAnalysis } = await import('../src/xiangqi/analysisClient.web.ts');
+const { searchGameMove } = await import('../src/xiangqi/gameEngine.ts');
 const { compute } = await import('../src/xiangqi/analysisJobs.ts');
 loader.deregister();
 
@@ -18,6 +19,30 @@ process.env.EXPO_PUBLIC_CHESS_CPP_URL = 'http://engine.test';
 const input = {board:[], red:true, timeMs:900};
 const move = '0605';
 const searchReply = {engine:'chess-cpp', move, depth:7, score:9, elapsedMs:690, threads:1};
+
+const js = (position, signal) => requestAnalysis('move', position, undefined, signal);
+const automatic = (position, signal) => searchGameMove('auto', position, signal, requestCpp, js);
+
+test('web blind tests reject older or assisted services and only label confirmed ordering hints',async t=>{
+  let extra={};
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    calls.push(JSON.parse(init.body));
+    return Response.json({...searchReply,...extra});
+  });
+  const run=options=>requestCpp({...input,gameplaySearch:true,...options},new AbortController().signal);
+  for (extra of [{},{blindTest:true,graph:{}},{blindTest:true,book:'chessdb-endgame'},{blindTest:true,endgameHint:11}]) {
+    await assert.rejects(run({blindTest:true}),/不支持无库测试/);
+  }
+  extra={blindTest:true};
+  assert.equal((await run({blindTest:true})).timing.path,'cpp');
+  assert.ok(calls.every(c=>c.blindTest && !c.book && c.cloudBook===undefined && c.endgameHint===undefined));
+  extra={};
+  assert.equal((await run({endgameHint:27})).timing.endgameHint,undefined);
+  extra={endgameHint:27};
+  assert.equal((await run({endgameHint:27})).timing.endgameHint,27);
+  assert.equal(calls.at(-1).endgameHint,27);
+});
 
 test('human matches send the selected 1s, 5s or 60s directly and accept delayed delivery', async t => {
   t.mock.timers.enable({apis:['Date','setTimeout'], now:100});
@@ -62,7 +87,7 @@ test('an unavailable service and worker startup leave the human search budget in
   const board = Array.from({length:10}, () => Array(9).fill(0));
   board[9][4] = 5;
   board[0][3] = 12;
-  const result = await requestCpp({board,red:true,timeMs:5000,gameplaySearch:true},new AbortController().signal);
+  const result = await automatic({board,red:true,timeMs:5000,gameplaySearch:true},new AbortController().signal);
   assert.equal(result.timing.path,'worker');
   assert.equal(result.timing.budget,5000);
 });
@@ -87,7 +112,7 @@ test('a stalled service is aborted at the deadline and starts no extra search', 
     requestSignal = init.signal;
     requestSignal.addEventListener('abort', () => reject(requestSignal.reason), {once:true});
   }));
-  const result = requestCpp({...input, moveDeadline:800}, new AbortController().signal);
+  const result = automatic({...input, moveDeadline:800}, new AbortController().signal);
   t.mock.timers.tick(699);
   assert.equal(requestSignal.aborted,false);
   t.mock.timers.tick(1);
@@ -101,7 +126,7 @@ test('a stalled service is aborted at the deadline and starts no extra search', 
 test('less than 50 ms remaining avoids the HTTP request and worker startup', async t => {
   t.mock.timers.enable({apis:['Date'], now:999});
   const fetch = t.mock.method(globalThis, 'fetch', () => assert.fail('late POST'));
-  const result = await requestCpp({...input, moveDeadline:1000},new AbortController().signal);
+  const result = await automatic({...input, moveDeadline:1000},new AbortController().signal);
   assert.equal(fetch.mock.callCount(),0);
   assert.equal(result.best,null);
   assert.equal(result.timing.path,'sync');
@@ -113,7 +138,7 @@ test('a network error near the deadline leaves the JS fallback its original 40 m
     t.mock.timers.tick(160);
     throw new TypeError('network disconnected');
   });
-  const result = await requestCpp({...input, moveDeadline:300},new AbortController().signal);
+  const result = await automatic({...input, moveDeadline:300},new AbortController().signal);
   assert.equal(result.best,null);
   assert.equal(result.timing.budget,40);
 });
@@ -135,7 +160,16 @@ test('cancelling a live fast search propagates to the service and caller', async
   t.mock.method(globalThis, 'fetch', (_, {signal}) => new Promise((_, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason), {once:true});
   }));
-  const result = requestCpp({...input, moveDeadline:Date.now()+1000},controller.signal);
+  const result = automatic({...input, moveDeadline:Date.now()+1000},controller.signal);
   controller.abort();
   await assert.rejects(result,{name:'AbortError'});
+});
+
+test('a forced C++ turn never starts the browser JS fallback when the service fails', async t => {
+  const fetch = t.mock.method(globalThis,'fetch',async () => { throw new TypeError('offline'); });
+  const local = t.mock.fn(js);
+  await assert.rejects(searchGameMove('cpp', {...input,gameplaySearch:true}, new AbortController().signal,
+    requestCpp, local), /无法连接 C\+\+/);
+  assert.equal(fetch.mock.callCount(),1);
+  assert.equal(local.mock.callCount(),0);
 });

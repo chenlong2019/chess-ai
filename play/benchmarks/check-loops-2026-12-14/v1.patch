@@ -1,0 +1,292 @@
+--- a/modules/xiangqi-engine/src/search.cpp
++++ b/modules/xiangqi-engine/src/search.cpp
+@@ -25,6 +25,7 @@
+ // A proven graph continuation can extend beyond the explicit search stack.
+ constexpr int mateThreshold=mate-maxPly-graphWinScore;
+ constexpr int checkExtensionPlies=4, pinCheckExtensionPlies=checkExtensionPlies+2;
++constexpr int repeatCost=48;
+ constexpr int shallowAnalysisDepth=5, verificationMinDepth=7;
+ using detail::pairedRootDepth;
+ // The incumbent is searched first in every completed attempt after depth one.
+@@ -210,6 +211,7 @@
+     std::optional<Clock::duration> verificationLeft;
+     bool isVerification=false;
+     detail::RootStrategy* strategy=nullptr;
++    Move returnCheck, resumedCheck;
+     Move protectedReply;
+     int protectedIteration=0;
+     int pairedThrough=pairedRootDepth;
+@@ -271,7 +273,7 @@
+     return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
+ }
+
+-std::uint64_t searchRuleKey(int ply,int quiet,bool pin,bool contact,int followRook,
++std::uint64_t searchRuleKey(int ply,int quiet,bool pin,bool contact,int followRook,bool checked,
+                             const detail::SearchHistory& repetition) {
+     // Reversible history, the non-capture clock and extension eligibility can
+     // distinguish positions with identical boards.
+@@ -279,7 +281,7 @@
+     const auto replyPhase=ply==1?0x632be59bd9b4e019ULL:0;
+     const auto contactPhase=contact?0x94d049bb133111ebULL:0;
+     const auto followPhase=std::uint64_t(followRook+1)*0xbf58476d1ce4e5b9ULL;
+-    return followPhase ^ contactPhase ^ replyPhase ^ pinPhase ^ (repetition.hasDoubles()?repetition.signature():0) ^
++    return followPhase ^ contactPhase ^ replyPhase ^ pinPhase ^ repetition.ruleKey(checked) ^
+         (std::uint64_t(quiet)*0x9e3779b97f4a7c15ULL);
+ }
+
+@@ -307,7 +309,7 @@
+            quiet>=nonCaptureLimit || !pos.attackingPieces) break;
+         const auto key=pos.hash^shared.modeKey^rootSalt;
+         const bool contact=ply==2 && detail::adjacentEnemyRook(pos);
+-        const auto rules=searchRuleKey(ply,quiet,pin,contact,followRook,history);
++        const auto rules=searchRuleKey(ply,quiet,pin,contact,followRook,pos.check(pos.turn),history);
+         const Entry hit=shared.probe(key,rules);
+         if(hit.depth<result.depth-ply || hit.bound!=exact || hit.key!=key || hit.ruleKey!=rules ||
+            hit.generation!=shared.generation) break;
+@@ -497,6 +499,8 @@
+         child.cancel=shared.cancel;
+         child.nodeLimit=verify.nodeLimit;
+         child.modeKey=shared.modeKey;
++        child.returnCheck=shared.returnCheck;
++        child.resumedCheck=shared.resumedCheck;
+         child.exchange=shared.exchange;
+         // A cold ordering can bury the refutation of the previous leader. If the
+         // main search separated the moves, test that reply at full depth on the
+@@ -664,8 +668,8 @@
+     int tempoWeight=0;
+     bool insideQuietTiming=false;
+     static constexpr bool detailed=profile && lite;
+-    std::uint64_t ttKey(int ply,bool contact,int followRook) const {
+-        return searchRuleKey(ply,quietPliesAt[ply],pinChecksAt[ply],contact,followRook,repetition);
++    std::uint64_t ttKey(int ply,bool contact,int followRook,bool checked) const {
++        return searchRuleKey(ply,quietPliesAt[ply],pinChecksAt[ply],contact,followRook,checked,repetition);
+     }
+     int historyScore(int mover,Move move) const {
+         return static_cast<int>(history[mover][static_cast<std::size_t>(move.from*90+move.to)]);
+@@ -846,8 +850,8 @@
+         }
+         return moves[i];
+     }
+-    int make(Move m) {
+-        repetition.push(pos,m);
++    int make(Move m,bool checked) {
++        repetition.push(pos,m,checked);
+         int captured=pos.make(m);
+         if(nnue) nnue->afterMake(pos,m,captured);
+         else attacks->markChanged(m);
+@@ -886,7 +890,7 @@
+             const auto after=pos.hash^g.turnKey^g.keys[m.from][moving]^g.keys[m.to][moving];
+             // Pushing the current board cannot add an earlier copy of the child.
+             if(after!=pos.hash && !repetition.mayRepeat(after)) return true;
+-            repetition.push(pos,m);
++            repetition.push(pos,m,checked);
+             pos.make(m);
+             const auto status=repetition.classify(pos);
+             pos.undo(m,0);
+@@ -977,7 +981,7 @@
+         Entry entry;
+         const auto tableKey=pos.hash^tableSalt;
+         const bool contact=ply==2 && checked && detail::adjacentEnemyRook(pos);
+-        const auto ruleKey=useTt?ttKey(ply,contact,followRook):0;
++        const auto ruleKey=useTt?ttKey(ply,contact,followRook,checked):0;
+         if(useTt) {
+             if constexpr(profile) ++stats.ttProbes;
+             {
+@@ -1154,7 +1158,7 @@
+                 const bool altPin=detail::createsFlyingGeneralPin(pos,alternative);
+                 pinChecksAt[ply+1]=ply+1<pinCheckExtensionPlies &&
+                     (pinChecksAt[ply] || (altPin && ply<checkExtensionPlies));
+-                int altCapture=make(alternative);
++                int altCapture=make(alternative,checked);
+                 quietPliesAt[ply+1]=altCapture?0:quietPliesAt[ply]+1;
+                 const bool altCheck=pos.check(pos.turn);
+                 const int altScore=-visit(singularDepth,-singularBeta,-singularBeta+1,
+@@ -1201,6 +1205,8 @@
+         const int mover=pos.turn; // LMP and LMR run after make() has switched sides.
+         // At ply 2 the generator always returns the complete evasion list.
+         const bool forcedEscape=contact && !quiet && detail::onlyKingEscape(pos,moves);
++        const auto cycle=!quiet && !checked && quietPliesAt[ply]<nonCaptureLimit-2 ?
++            repetition.returnCheck():detail::CheckReturn{};
+         for(std::size_t i=0;i<moves.size() || staged;++i) {
+             if(staged && i==1) {
+                 // Rebuild only after a failed hash cutoff, including a banned
+@@ -1229,7 +1235,7 @@
+             const bool riskyCapture=capturesOnly && index>=(forwardPruning?1:3) &&
+                 kind(pos.cells[m.from])!=5 &&
+                 value[kind(pos.cells[m.from])]>value[kind(pos.cells[m.to])]+exchangeMargin;
+-            int cap=make(m);
++            int cap=make(m,checked);
+             quietPliesAt[ply+1]=cap?0:quietPliesAt[ply]+1;
+             bool givesCheck=pos.check(pos.turn);
+             if(capturesOnly && !givesCheck) {
+@@ -1283,7 +1289,11 @@
+             // A quiet pin can force counterchecks. Search the ensuing checks for
+             // one extra move by each side, even if a king leaves the file to evade.
+             pinChecksAt[ply+1]=ply+1<pinCheckExtensionPlies && (pinChecksAt[ply] || (pin && ply<checkExtensionPlies));
+-            const bool extendCheck=!quiet && givesCheck && (ply<checkExtensionPlies || pinChecksAt[ply]);
++            // Only the exact reverse check with a legal restoring reply loses
++            // its extension. A new check, capture or countercheck stays forcing.
++            const bool returns=givesCheck && !cap && cycle.matches(m,pos);
++            if constexpr(lite) counters.returnChecks+=returns;
++            const bool extendCheck=!quiet && givesCheck && !returns && (ply<checkExtensionPlies || pinChecksAt[ply]);
+             // A contact check with just one king retreat can hide a second
+             // threat. Follow through one more move by each side, only at ply 2.
+             if constexpr(lite) counters.forcedEscapeExtensions+=forcedEscape;
+@@ -1303,6 +1313,12 @@
+                     counters.lmrEligible+=reducible && depth>=3 && index>=4;
+                 }
+                 reduce=useLmr && reducible?lateQuietReduction(mover,m,entry.best,ply,depth,index,beta-original>1):0;
++                // Probe the loop cheaply. As for LMR, any improvement must
++                // survive an unreduced search before it can change the PV.
++                if(useLmr && returns && depth>=3 && !extension) {
++                    reduce=1;
++                    if constexpr(lite) ++counters.returnCheckReductions;
++                }
+                 // A crossed pawn can attack the palace on its next move. A cold
+                 // PV can order the advance late, then miss it in both attempts.
+                 if(reduce && verifyingClassical && ply<=3 && beta-original>1 &&
+@@ -1340,6 +1356,7 @@
+                     }
+                 }
+                 if(reduce && score>alpha) {
++                    if constexpr(lite) counters.returnCheckResearches+=returns;
+                     SectionTimer<detailed> timer(counters.lmrResearchNs);
+                     const auto before=nodes;
+                     if constexpr(profile) ++stats.lmrResearches;
+@@ -1502,14 +1519,16 @@
+         pinChecksAt[1]=detail::createsFlyingGeneralPin(pos,move);
+         const int tempo=rootTempoPenalty(move,pos.cells[move.to]!=0,options);
+         const bool guardThreat=depth>=3 && detail::generalSupportsRookThreat(pos,move);
+-        int captured=make(move);
++        int captured=make(move,pos.check(pos.turn));
+         quietPliesAt[1]=captured?0:quietPliesAt[0]+1;
+         int cost=0;
+         if(options.reversibleHistory.empty() && !options.history.empty())
+-            cost=48*std::min<int>(3,std::count(options.history.begin(),options.history.end(),pos.hash));
++            cost=repeatCost*std::min<int>(3,std::count(options.history.begin(),options.history.end(),pos.hash));
+         const bool givesCheck=pos.check(pos.turn);
+         const int exposed=rootExposedCannonPenalty(pos,move,captured!=0,givesCheck,options);
+-        const int rootPenalty=(givesCheck?0:tempo)+exposed;
++        const bool repeats=move==shared.returnCheck || move==shared.resumedCheck;
++        if constexpr(lite) counters.rootCheckPenalties+=repeats;
++        const int rootPenalty=(givesCheck?0:tempo)+exposed+(repeats?repeatCost:0);
+         if constexpr(profile) stats.tempoPenalties+=rootPenalty!=0;
+         // search() compares scores after root penalties. A raw fail-high must
+         // clear beta even after all possible deductions. A fail-low already
+@@ -1568,7 +1587,7 @@
+         if(endsAtChild(completed.best)) {
+             // Even if the first iteration is interrupted, this particular move
+             // will end the game. Score its actual result with mate priority.
+-            int captured=make(completed.best);
++            int captured=make(completed.best,pos.check(pos.turn));
+             completed.score=hasPlayableMove(pos.check(pos.turn))?0:mate-1;
+             undo(completed.best,captured);
+         } else completed.score=evaluate();
+@@ -1901,6 +1920,19 @@
+     if(root.attackingPieces==0 || options.quietPlies==nonCaptureLimit ||
+        adjudicateRepetition(root,options.reversibleHistory)==Repetition::draw) return {{},0,0,0,0,0,true};
+     Shared shared(transpositionTable());
++    if(options.rootHeuristics && moves.size()>1 && options.quietPlies<nonCaptureLimit-2 &&
++       options.reversibleHistory.size()>=2 && !root.check(root.turn)) {
++        detail::SearchHistory history;
++        history.init(options.reversibleHistory);
++        auto repeatingMove=[&](detail::CheckReturn cycle) {
++            if(!detail::containsMove(moves,cycle.check) || root.cells[cycle.check.to]) return Move{};
++            auto after=root;
++            after.make(cycle.check);
++            return after.check(after.turn) && cycle.matches(cycle.check,after)?cycle.check:Move{};
++        };
++        shared.returnCheck=repeatingMove(history.returnCheck());
++        shared.resumedCheck=repeatingMove(detail::interruptedChecks(root,options.reversibleHistory));
++    }
+     // Partition the board key itself: a rule-key mismatch can still supply a hash move.
+     shared.modeKey=(std::uint64_t(options.fixedDepth)<<59) | (std::uint64_t(options.rootVerification)<<60) |
+         (std::uint64_t(options.forwardPruning)<<61) | (std::uint64_t(options.singularExtension)<<62) |
+--- a/modules/xiangqi-engine/src/search_history.hpp
++++ b/modules/xiangqi-engine/src/search_history.hpp
+@@ -2,12 +2,40 @@
+ #include "xiangqi.hpp"
+
+ namespace xiangqi::detail {
++// A quiet check and its quiet evasion. Replaying both in reverse can
++// return the same position to the attacker. This is never a rule ban.
++struct CheckReturn {
++    Move check, reply;
++    bool matches(Move move,const Position& after) const {
++        return move==check && !after.cells[reply.to] && after.isLegal(reply);
++    }
++};
++
++// A completed one-sided checking cycle followed by one quiet move per side.
++// The intervening moves may change the board (even advance a pawn), so the
++// caller must verify the check and the old evasion in the new position.
++inline CheckReturn interruptedChecks(const Position& root,const std::vector<StepRecord>& line) {
++    const auto n=line.size();
++    if(n<6 || root.check(root.turn)) return {};
++    const auto& first=line[n-6];
++    const auto& pause=line[n-2].before;
++    if(first.before.hash!=pause.hash || first.before.cells!=pause.cells ||
++       pause.check(root.turn) || line[n-4].before.check(root.turn) ||
++       !line[n-5].before.check(1-root.turn) || !line[n-3].before.check(1-root.turn) ||
++       line[n-1].before.check(1-root.turn)) return {};
++    const Move check=first.move,reply=line[n-5].move;
++    if(root.cells[check.from]!=first.before.cells[check.from] ||
++       root.cells[reply.from]!=first.before.cells[reply.from]) return {};
++    return {check,reply};
++}
++
+ // Keep the common make/undo path small. Only an actual third occurrence
+ // needs the previous boards for deciding long-check and long-chase responsibility.
+ class SearchHistory {
+     struct Frame {
+         std::uint64_t hash, seen, doubled, signature;
+         Move move;
++        bool checked;
+         std::size_t start;
+     };
+     std::vector<Frame> frames;
+@@ -24,8 +52,23 @@
+         return !frames.empty() && (frames.back().doubled&bit(hash));
+     }
+     bool hasDoubles() const { return !frames.empty() && frames.back().doubled; }
+-    void push(const Position& before,Move move) {
+-        Frame f{before.hash,0,0,0,move,start()};
++    CheckReturn returnCheck() const {
++        const auto n=frames.size();
++        if(n<2 || !frames.back().checked || n-start()<2 || frames[n-2].checked) return {};
++        const Move a=frames[n-2].move,b=frames.back().move;
++        return {{a.to,a.from},{b.to,b.from}};
++    }
++    // The next return check depends on how the current position was reached.
++    // Include the previous check on its evasion node as well as after it.
++    std::uint64_t ruleKey(bool checked) const {
++        if(hasDoubles()) return signature();
++        if(frames.size()==start()) return 0;
++        if(checked && !frames.back().checked) return frames.back().hash;
++        return returnCheck().check.from>=0?frames[frames.size()-2].hash:0;
++    }
++    void push(const Position& before,Move move) { push(before,move,before.check(before.turn)); }
++    void push(const Position& before,Move move,bool checked) {
++        Frame f{before.hash,0,0,0,move,checked,start()};
+         // Without a capture, each side's total pawn advancement is monotone.
+         // A forward pawn step thus disconnects *all* earlier layouts from any
+         // future repetition. The independent non-capture clock still advances.
+@@ -49,7 +92,7 @@
+     }
+     // No legal game can contain a pass. Start a new reversible segment for
+     // the speculative side, and restore the parent's segment with pop().
+-    void pushNull() { frames.push_back({0,0,0,0,{},frames.size()+1}); }
++    void pushNull() { frames.push_back({0,0,0,0,{},false,frames.size()+1}); }
+     void pop() { frames.pop_back(); }
+     Repetition classify(const Position& p) const {
+         if(!mayRepeat(p.hash)) return Repetition::none;
+--- a/modules/xiangqi-engine/src/search_counters.hpp
++++ b/modules/xiangqi-engine/src/search_counters.hpp
+@@ -25,6 +25,7 @@
+     F(razorChecks) F(razorAttempts) F(razorCuts) F(razorNodes) F(lateMovePrunes) \
+     F(seeCalls) F(seePositive) F(seeNegative) F(seeCuts) F(seeRecursionNodes) F(deltaPrunes) \
+     F(pawnReplyProtections) F(cannonReplyProtections) F(rookFollowupProtections) F(forcedEscapeExtensions) F(rookGuardExtensions) \
++    F(returnChecks) F(returnCheckReductions) F(returnCheckResearches) F(rootCheckPenalties) \
+     F(singularChecks) F(singularVerifications) F(singularExtensions) F(singularVerificationNodes) \
+     F(singularExtendedMoveNodes) F(exchangeLookups) F(exchangeHits) \
+     F(ttProbeNs) F(orderingNs) F(generationNs) F(evalNs) F(seeNs) F(nmpNs) F(lmrResearchNs) F(pvsResearchNs) F(qsearchNs)

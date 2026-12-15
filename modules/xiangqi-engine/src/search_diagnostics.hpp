@@ -42,6 +42,9 @@ struct DiagnosticIteration {
     int verifyAttempts=0, verifyCompleted=0, verifySkipped=0;
     Verification verification=Verification::none;
     std::uint64_t verifyNodes=0, verifyUs=0, verifyBudgetUs=0;
+    std::uint64_t verifyMainUs=0, verifyRemainingUs=0;
+    bool verifyExtended=false;
+    bool tacticalVerification=false;
     bool verifyTimeout=false, deferred=false, parallelVerification=false, forcingChallenge=false;
     bool pairedEndgame=false, checkingIncumbent=false, rookExchange=false, confirmCheckingLine=false;
     int mainLead=0, captureUpperGap=-1;

@@ -54,6 +54,21 @@ test('ties prefer a solved result then deeper searches, and matching names do no
   assert.equal(rankCandidates(quick,[{...mate,score:-mate.score}]).at(-1).score,-mate.score);
 });
 
+test('forced JS hints stay local and forced C++ hints report unavailability without publishing a JS move', async t => {
+  const board = Array.from({length:10},()=>Array(9).fill(0));
+  board[9][3]=5; board[0][4]=12; board[1][0]=1; board[2][1]=1;
+  const cpp = t.mock.fn(async()=>null);
+  const updates = [];
+  const {signal} = new AbortController();
+  await deepenHint({red:true,board},signal,move=>updates.push(move),cpp,'js');
+  assert.equal(cpp.mock.callCount(),0);
+  assert.equal(updates.length,1);
+  assert.equal(updates[0].proven,true);
+  await assert.rejects(deepenHint({red:true,board},signal,move=>updates.push(move),cpp,'cpp'),/C\+\+ 深度提示/);
+  assert.equal(cpp.mock.callCount(),1);
+  assert.equal(updates.length,1);
+});
+
 test('a proved root draw rules out optimistic estimates but retains all legal moves', async () => {
   const updates=[];
   await deepenHint({red:true,board:INITIAL_RED_BOTTOM_BOARD},new AbortController().signal,

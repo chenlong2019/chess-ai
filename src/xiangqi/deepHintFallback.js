@@ -1,6 +1,6 @@
-import { forcedWinDistance, inspectHintPosition, MATE_SCORE, positionHash,
+import { checkCycleScore, forcedWinDistance, inspectHintPosition, MATE_SCORE, positionHash,
     QUIESCENCE_MAX_PLY, SEARCH_DEPTH_LIMIT, updateZobristMake } from './engine/chess-ai.js'
-import { moveKey, repetitionOffenderSteps } from './engine/repetition.js'
+import { CHECK_LOOP_COST, NON_CAPTURE_LIMIT, RESUMED_CHECK_COST, checkingHistory, moveKey, repetitionOffenderSteps } from './engine/repetition.js'
 
 export const JS_HINT_MAX_DEPTH = SEARCH_DEPTH_LIMIT
 const INF = MATE_SCORE + 1000
@@ -13,14 +13,14 @@ function rootState(board, red) {
     return { board, red, hash: positionHash(board, red), trail: [], hasDuplicate: false, draw: false }
 }
 
-function childState(state, move) {
+function childState(state, move, checked) {
     const { fx, fy, tx, ty, piece, capture } = move
     const board = state.board.slice()
     board[fy] = board[fy].slice()
     if (fy !== ty) board[ty] = board[ty].slice()
     board[fy][fx] = 0
     board[ty][tx] = piece
-    const trail = capture ? [] : [...state.trail, { board: state.board, red: state.red, hash: state.hash, move }]
+    const trail = capture ? [] : [...state.trail, { board: state.board, red: state.red, hash: state.hash, move, checked }]
     return { board, red: !state.red, hash: updateZobristMake(state.hash, fx, fy, tx, ty, piece, capture),
         trail, hasDuplicate: !capture && (state.hasDuplicate || state.trail.some(p => p.hash === state.hash)),
         draw: false }
@@ -56,16 +56,17 @@ function* restore(input) {
     const rev = input.reversible
     if (!rev) return rootState(input.board.map(row => row.slice()), input.red)
     if (!/^[0-9a-e]{9}(\/[0-9a-e]{9}){9}$/.test(rev.origin) ||
-        !['red', 'black'].includes(rev.first) || rev.moves.length > 60) throw Error('Invalid hint history')
+        !['red', 'black'].includes(rev.first) || rev.moves.length > NON_CAPTURE_LIMIT) throw Error('Invalid hint history')
     let state = rootState(rev.origin.split('/').map(row => Array.from(row, p => parseInt(p, 16))), rev.first === 'red')
     for (const code of rev.moves) {
         yield
         if (!/^[0-8][0-9][0-8][0-9]$/.test(code)) throw Error('Invalid hint history move')
         const [fx, fy, tx, ty] = Array.from(code, Number)
-        const move = inspectHintPosition(state.board, state.red).moves.find(m => m.fx === fx &&
+        const { moves, checked } = inspectHintPosition(state.board, state.red)
+        const move = moves.find(m => m.fx === fx &&
             m.fy === fy && m.tx === tx && m.ty === ty && !m.capture)
         if (!move) throw Error('Illegal move in reversible hint history')
-        state = childState(state, move)
+        state = childState(state, move, checked)
     }
     if (state.red !== input.red || !input.board.every((row,y) => row.every((p,x) => p === state.board[y][x])))
         throw Error('Hint history does not reach requested position')
@@ -93,7 +94,7 @@ function* searchNode(state, depth, ply, alpha, beta, context) {
         const allowed = []
         for (const move of moves) {
             if (!move.capture) {
-                const child = childState(state, move)
+                const child = childState(state, move, node.checked)
                 if (!(yield* adjudicate(child))) continue
                 repeatedChildren.set(move, child)
             }
@@ -102,7 +103,8 @@ function* searchNode(state, depth, ply, alpha, beta, context) {
         moves = allowed
         if (!moves.length) return -MATE_SCORE + ply
     }
-    if (state.draw || !node.attackers || state.trail.length >= 60) return 0
+    if (state.draw || !node.attackers || state.trail.length >= NON_CAPTURE_LIMIT) return 0
+    if (ply === 0 && moves.length < 2) context.checks = null
     const quiet = depth <= 0
     if (depth === -QUIESCENCE_MAX_PLY) return node.score
     let best = -INF
@@ -119,9 +121,16 @@ function* searchNode(state, depth, ply, alpha, beta, context) {
     }
     let bestMove = null
     for (const move of moves) {
-        const child = repeatedChildren?.get(move) ?? childState(state, move)
+        const child = repeatedChildren?.get(move) ?? childState(state, move, node.checked)
         const cost = ply === 0 ? 48 * Math.min(3, context.visits.get(child.hash) ?? 0) : 0
-        let score = -(yield* searchNode(child, depth-1, ply+1, -beta, cost ? INF : -alpha, context))
+        const resumed = ply === 0 && context.checks?.resumed && context.checks.check === key(move)
+        const trail = child.trail
+        const restored = context.checks && node.checked && trail.length >= 4 && trail.length < NON_CAPTURE_LIMIT-2 &&
+            trail.at(-4).hash === child.hash && !trail.at(-4).checked && trail.at(-3).checked && !trail.at(-2).checked
+        const window = restored ? Math.min(INF, -alpha + CHECK_LOOP_COST) : -alpha
+        let score = -(yield* searchNode(child, depth-1, ply+1, -beta, cost ? INF : window, context))
+        if (restored) score = -checkCycleScore(-score, CHECK_LOOP_COST)
+        if (resumed) score = checkCycleScore(score, RESUMED_CHECK_COST)
         if (cost && score && forcedWinDistance(score) === null) score -= cost
         if (score > best) {
             best = score
@@ -142,7 +151,9 @@ function* iterations(input, publish) {
     if (!(yield* adjudicate(root))) return null
     const visits = new Map()
     if (!input.reversible) for (const hash of input.history ?? []) visits.set(hash, (visits.get(hash) ?? 0) + 1)
-    const context = { cache: Array(CACHE_SIZE), banned: new Set(input.banned), visits, previous: null, best: null }
+    const checks = checkingHistory(root.board, root.red, input.reversible)
+    const context = { cache: Array(CACHE_SIZE), banned: new Set(input.banned), visits, checks,
+        previous: input.blindTest ? undefined : input.endgameHint, best: null }
     let result = null
     for (let depth = 1; depth <= JS_HINT_MAX_DEPTH; depth++) {
         context.best = null

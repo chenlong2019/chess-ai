@@ -35,7 +35,7 @@ test('moves along one file share a source ring and point to their own intersecti
 
 test('shared corner destination leaves each numbered badge inside the board and independently tappable', () => {
   const arrows = [arrow(1, 0, 1, 0, 0), arrow(2, 1, 2, 0, 0), arrow(3, 2, 1, 0, 0)];
-  for (const width of [205, 288, 560]) {
+  for (const width of [205, 288, 560, 720, 960]) {
     const metrics = createBoardMetrics(width);
     const { badgeRadius, choices } = layoutVariationArrows(metrics, arrows);
     assert.deepEqual(choices.map(choice => choice.arrow), arrows);
@@ -55,7 +55,7 @@ test('flipped and upright arrows share touch coordinates and leave friendly cent
   // A cannon jumps over its own screen and shares the capture square with a horse.
   const choices = [arrow(1,1,7,1,3),arrow(2,2,5,1,3),arrow(3,3,4,1,3)];
   const friendly = [...choices.map(a=>a.from),{col:1,row:5},{col:0,row:3}];
-  for(const width of [165,288,560]) {
+  for(const width of [165,288,560,720,960]) {
     const metrics=createBoardMetrics(width), layout=layoutVariationArrows(metrics,choices,friendly);
     for(const flipped of [false,true]) {
       const hit = p => hitVariationArrow(metrics,layout,flipped?metrics.width-p.x:p.x,flipped?metrics.height-p.y:p.y,flipped);

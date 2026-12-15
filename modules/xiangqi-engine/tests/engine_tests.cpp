@@ -140,6 +140,9 @@ void checkRootTactics() {
     require(!detail::adjacentEnemyRook(red),"black king has no adjacent red rook");
     const Move check{86,77};
     require(red.isLegal(check),"F0-F1 is a legal check");
+    std::vector<Move> evasions;
+    require(detail::quietThreat(red,check,evasions)==detail::QuietThreat::check && evasions.size()==1,
+            "a quiet check with just one escape should break a tie");
     red.make(check);
     require(detail::adjacentEnemyRook(red) && red.check(0),"rook gives a contact check");
     require(red.legal()==std::vector<Move>{{76,85}},"only E1-E0 evades the check");
@@ -366,6 +369,49 @@ void checkEndgameConfirmation() {
     require(capture.isLegal(threat) && !detail::confirmEndgameCheck(capture,row),
             "a legal capture is exempt");
 }
+void checkVerificationBudget() {
+    using namespace std::chrono_literals;
+    using Budget=detail::VerificationBudget;
+    Options options;
+    options.setGameplayPreset(true);
+    require(!Budget::measure(options,false),"the gameplay preset keeps the regular budget");
+    options.adaptiveVerification=true;
+    require(Budget::measure(options,false) && !Budget::measure(options,true),"only classical evaluation opts in");
+    options.threads=2;
+    require(!Budget::measure(options,false),"parallel pairs keep the regular budget");
+    options.threads=1;
+    options.fixedDepth=true;
+    require(!Budget::measure(options,false),"depth and node limits never use time allocation");
+    options.fixedDepth=false;
+    options.rootVerification=false;
+    require(!Budget::measure(options,false),"allocation cannot enable root verification");
+
+    Budget budget;
+    DiagnosticIteration row;
+    require(budget.window(1000ms,800ms,0ms,row)==150ms && !row.verifyExtended,"regular first allowance");
+    budget.charge(60ms);
+    require(budget.window(1000ms,401ms,200ms,row)==90ms && !row.verifyExtended,"time to try another iteration");
+    budget.charge(20ms);
+    row.forcingChallenge=true;
+    require(budget.window(1000ms,400ms,200ms,row)==320ms && row.verifyExtended,"late pair shares the reserve");
+    budget.charge(160ms);
+    row={};
+    require(budget.window(1000ms,160ms,95ms,row)<=0ms && !row.verifyExtended,"borrowed time cannot be renewed");
+
+    Budget limited;
+    require(limited.window(500ms,110ms,60ms,row)==110ms && row.verifyExtended,"cap at the actual deadline");
+    row={};
+    Budget longer;
+    require(longer.window(5000ms,1300ms,700ms,row)==450ms,"extra allowance is capped at 300 ms");
+    row={};
+    row.forcingChallenge=true;
+    Budget tactical;
+    require(tactical.window(5000ms,3000ms,0ms,row)==600ms,"keep the original first forcing ceiling");
+    tactical.charge(90ms);
+    row={};
+    require(tactical.window(5000ms,2000ms,0ms,row)==150ms,"quiet pairs retain the ordinary limit");
+    require(tactical.window(5000ms,120ms,70ms,row)==120ms && !row.verifyExtended,"no extra usable time");
+}
 void checkRootPublication() {
     // 6201e3c. After 8260, the main search repeatedly preferred 4656, but
     // ran out of time to compare both moves. Keep the published score too.
@@ -507,6 +553,87 @@ void checkHistoryReload() {
             "undoing a null move must restore the parent's history");
     history.init({});
     require(!history.hasDoubles() && history.signature()==0,"empty history must reset previous cycles");
+}
+void checkThreatOrdering() {
+    using Threat=detail::QuietThreat;
+    std::vector<Move> evasions;
+    const auto test=[&](const char* board,Move move,Threat expected) {
+        const auto pos=Position::parse(board,1);
+        require(pos.isLegal(move) && !pos.cells[move.to],"expected quiet move "+move.code());
+        require(detail::quietThreat(pos,move,evasions)==expected,"quiet threat from "+std::string(board));
+    };
+    // A rook attacking a loose horse, then a protected horse, then a rook
+    // that can be taken immediately. A shuffle on the same line is neutral.
+    test("0000c0000/000000000/000000000/000000000/000008000/000000000/000000000/000000000/000000000/020500000",
+         {41,37},Threat::material);
+    test("0000c0000/000000000/000000000/000000000/000008000/000000000/000000000/000000000/000000000/120500000",
+         {41,37},Threat::none);
+    test("0000c0000/000000000/000000000/000000000/000008010/000000000/000000000/000000000/000000000/020500000",
+         {41,37},Threat::none);
+    test("0000c0000/000000000/000000000/080000000/000000000/000000000/000000000/000000000/000000000/020500000",
+         {28,37},Threat::none);
+    // The horse needs an open leg. The cannon needs exactly one screen.
+    test("09000c000/000000000/000000000/000010000/000000000/000000000/000000000/000000000/000000000/000500000",
+         {1,20},Threat::material);
+    test("09000c000/000000000/000700000/000010000/000000000/000000000/000000000/000000000/000000000/000500000",
+         {1,20},Threat::none);
+    test("0000c0000/000000000/000000000/000000000/00000d000/000000000/000000000/0e0000000/000000000/010500000",
+         {41,37},Threat::material);
+    test("0000c0000/000000000/000000000/000000000/00000d000/000000000/000000000/000000000/000000000/010500000",
+         {41,37},Threat::none);
+}
+void checkDiscountWindows() {
+    // An exhaustive small domain includes ordinary losses, draws, both
+    // plateaus, exact mate scores and the outer search sentinels.
+    for(int cost:{0,1,24,36,97}) {
+        constexpr int mate=97;
+        const detail::CheckDiscount discount{cost,mate};
+        for(int raw=-110;raw<=110;++raw) {
+            const int adjusted=discount.score(raw);
+            if(!raw || std::abs(raw)>=mate) require(adjusted==raw,"changed an exact result");
+            else require(adjusted<=raw && (adjusted>0)==(raw>0) && std::abs(adjusted)<mate,
+                         "check discount changed the outcome class");
+            for(int bound=-109;bound<=109;++bound) {
+                require((adjusted>=bound)==(raw>=discount.threshold(bound)),"inconsistent check cutoff");
+                require((adjusted>bound)==(raw>discount.threshold(bound+1)-1),"inconsistent check improvement");
+            }
+        }
+    }
+}
+void checkReturningChecks() {
+    auto p=Position::parse("000c00000/000000000/000000000/000010000/000000000/000000000/000000000/000000000/000000000/000005000",0);
+    const Move check{31,30},escape{3,4},back{30,31},restore{4,3};
+    const auto original=p.hash;
+    auto options=replay(p,{check,escape});
+    const auto cycle=checkingCycle(p,options.reversibleHistory);
+    require(cycle.check==back && !cycle.resumed,"the second check can lead straight back");
+    detail::SearchHistory history;
+    history.init(options.reversibleHistory);
+    const auto key=history.ruleKey(false,true);
+    require(key!=0 && !history.ruleKey(false,false),"history separates early check extensions");
+    history.pushNull();
+    require(!history.ruleKey(false,true),"speculative pass cannot inherit a checking line");
+    history.pop();
+    require(history.ruleKey(false,true)==key,"restoring the line restores its TT key");
+    history.push(p,back);
+    p.make(back);
+    require(history.returnCheck(p) && !history.closedCheckLoop(p.hash),"the defender has yet to choose");
+    require(history.ruleKey(true,false)==history.signature(),"returning checks retain history past the extension limit");
+    history.push(p,restore);
+    p.make(restore);
+    require(p.hash==original && history.closedCheckLoop(p.hash),"quiet evasion completes the check loop");
+    require(history.loopStart(p.hash)==check && history.loopStart(p.hash^1).from<0,
+            "only the restored board may defer the old check");
+    require(!history.hasDoubles() && !history.ruleKey(false,false) &&
+            history.ruleKey(false,false,true)==history.signature() && history.signature(),
+            "distinguish a completed checking cycle before pushing its final board");
+    require(history.classify(p)==Repetition::none,"a second occurrence is not a formal ban");
+    history.pushNull();
+    require(!history.closedCheckLoop(p.hash) && history.loopStart(p.hash).from<0,"a pass breaks a completed loop");
+    history.pop();
+    history.pop();
+    p.undo(restore,0);
+    require(history.returnCheck(p) && !history.closedCheckLoop(p.hash),"undo must restore the pending reply");
 }
 void checkEndgameKeys(Position& p,endgame_key::Key parent,int depth,int& captures) {
     for(Move move:p.legal()) {
@@ -889,12 +1016,16 @@ int main(int argc,char** argv) {
         checkRootTactics();
         checkPairedPublication();
         checkEndgameConfirmation();
+        checkVerificationBudget();
         checkRootPublication();
         checkPalaceCongestion();
         checkEvaluationEdgeCases();
         checkEvaluationPhases();
         checkTranspositionPersistence();
         checkHistoryReload();
+        checkThreatOrdering();
+        checkDiscountWindows();
+        checkReturningChecks();
         {
             const Result failHigh{{9,10},-120,7,318};
             const Result shallower{{4,13},-90,6,215};
@@ -1009,6 +1140,9 @@ int main(int argc,char** argv) {
             auto rules=replay(start,line);
             require((std::find(rules.banned.begin(),rules.banned.end(),line[0])!=rules.banned.end())==banned,"cycle adjudication");
             require(rules.history.size()==8,"cycle history");
+            auto colliding=rules.reversibleHistory;
+            for(auto& step:colliding) step.before.hash=0;
+            require(repetitionBans(start,colliding)==rules.banned,"hash collision changed exact repetition bans");
         };
         cycle("000c00000/000000000/000000000/000010000/000000000/000000000/000000000/000000000/000000000/000005000",
               {{31,30},{3,4},{30,31},{4,3}},true);

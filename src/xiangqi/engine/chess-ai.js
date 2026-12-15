@@ -1,4 +1,4 @@
-import { moveKey } from './repetition.js'
+import { CHECK_LOOP_COST, NON_CAPTURE_LIMIT, RESUMED_CHECK_COST, checkingHistory, moveKey } from './repetition.js'
 import { isAttackingPiece } from './draw.js'
 import { openingLines } from './selfplay-openings.js'
 import { squareValues } from './evaluate/evaluate.js'
@@ -118,6 +118,36 @@ const checkedAt = new Uint8Array(MAX_PLY + 2)
 const cyclingAt = new Uint8Array(MAX_PLY + 2)
 let repetitionHits = 0
 let repetitionFloor = 0
+
+function trackCheckPath(checks, ply, move) {
+    checks.moves[ply] = move
+    checks.quiet[ply+1] = move.capture ? 0 : checks.quiet[ply]+1
+}
+
+// Called on a quiet evasion. A countercheck or an intervening capture cannot
+// restore the same un-checked position with the same player to move.
+function closesCheckLoop(checks, ply, childHash) {
+    if (!checks || checks.quiet[ply+1] >= NON_CAPTURE_LIMIT-2) return false
+    if (ply === 1 && repetitionFloor === 0) return checks.beforeHash === childHash
+    return ply - 3 >= repetitionFloor && !checkedAt[ply-3] && checkedAt[ply-2] &&
+        !checkedAt[ply-1] && childHash === pathHashes[ply-3]
+}
+
+function returningCheck(board, move, ply, defenderRed) {
+    const checks = board.checks
+    if (!checks || checks.quiet[ply] >= NON_CAPTURE_LIMIT-2) return false
+    if (ply < repetitionFloor + 2 || checkedAt[ply] || !checkedAt[ply-1] || checkedAt[ply-2] || move.capture) return false
+    const first = checks.moves[ply-2], reply = checks.moves[ply-1]
+    if (first.capture || reply.capture || move.fx !== first.tx || move.fy !== first.ty ||
+        move.tx !== first.fx || move.ty !== first.fy || board[reply.fy][reply.fx]) return false
+    return isMoveLegal(board, createMove(board, reply.tx, reply.ty, reply.fx, reply.fy), defenderRed)
+}
+
+// Score from the checking side. Preserve draws, mate distances and the sign.
+export function checkCycleScore(score, cost) {
+    if (!score || Math.abs(score) >= MATE_THRESHOLD) return score
+    return Math.max(score - cost, score > 0 ? 1 : 1 - MATE_THRESHOLD)
+}
 
 function searchRepetition(hash, ply, checked) {
     pathHashes[ply] = hash
@@ -952,6 +982,12 @@ function orderMoves(moves, board, ttMove, ply, pvMove, deadline, lazy = false) {
             move.orderScore = 1_000_002
             continue
         }
+        // Order already-legal root candidates just below the previous PV. A
+        // study never changes the score, repetition costs or search window.
+        if (ply === 0 && tuning.endgameHint !== undefined && tuning.endgameHint === moveKey(move.fx, move.fy, move.tx, move.ty)) {
+            move.orderScore = 700_000
+            continue
+        }
         move.orderScore = scoreMove(move, ply)
         if (useSee && deadline && move.capture && getVal(move.piece) > getVal(move.capture)) {
             const start = profile ? performance.now() : 0
@@ -1081,16 +1117,19 @@ function quiescence(board, alpha, beta, color, hash, deadline, ply, qDepth = 0, 
 
         if (profile) profile.qSearched++
         // At the horizon still evaluate every legal evasion before stopping.
-        const score = qDepth >= limit ? -staticSideScore(board, color < 0, ply + 1, childHash) : -quiescence(
+        if (board.checks) trackCheckPath(board.checks, ply, move)
+        const restored = inCheck && !move.capture && closesCheckLoop(board.checks, ply, childHash)
+        let score = qDepth >= limit ? -staticSideScore(board, color < 0, ply + 1, childHash) : -quiescence(
             board,
             -beta,
-            -alpha,
+            restored ? Math.min(INF, -alpha + CHECK_LOOP_COST) : -alpha,
             -color,
             childHash,
             deadline,
             ply + 1,
             qDepth + 1, limit
         )
+        if (restored) score = -checkCycleScore(-score, CHECK_LOOP_COST)
 
         undoMoveSafe(board, undo)
 
@@ -1226,6 +1265,7 @@ function searchRoot(board, depth, alpha, beta, color, hash, deadline, position, 
             break
         }
         // 去掉被将军的棋
+        if (board.checks) trackCheckPath(board.checks, 0, move)
         const undo = makeMoveSafe(board, move)
         legalCount++
         const childHash = updateZobristMake(
@@ -1243,7 +1283,8 @@ function searchRoot(board, depth, alpha, beta, color, hash, deadline, position, 
             trace.stack.push(edge)
         }
         // Avoid repeating a played position when a comparable alternative exists.
-        const repeatCost = 48 * Math.min(3, visits.get(childHash) || 0)
+        const resumed = board.checks?.resumedMove === move
+        const repeatCost = 48 * Math.min(3, visits.get(childHash) || 0) || (resumed ? RESUMED_CHECK_COST : 0)
         const childAlpha = repeatCost ? -INF : alpha
         const childBeta = repeatCost ? INF : beta
         const palaceThreat = horseAttacksPalace(board, move)
@@ -1299,7 +1340,8 @@ function searchRoot(board, depth, alpha, beta, color, hash, deadline, position, 
                 )
             }
         }
-        if (score !== 0 && Math.abs(score) < MATE_THRESHOLD) score -= repeatCost
+        if (resumed) score = checkCycleScore(score, repeatCost)
+        else if (score !== 0 && Math.abs(score) < MATE_THRESHOLD) score -= repeatCost
         undoMoveSafe(board, undo)
         if (searchTimedOut) break
         if (board.reviewScores) board.reviewScores.set(move, score)
@@ -1362,6 +1404,11 @@ function negamax(board, depth, alpha, beta, color, hash, deadline, ply = 0, pvMo
     const repetitionStart = repetitionHits
     const repeated = searchRepetition(hash, ply, evadingCheck)
     if (repeated !== null) return repeated
+    // These path-dependent entries can order moves but cannot supply bounds.
+    const checkPath = board.checks && (evadingCheck ?
+        (ply === 1 && board.checks.beforeHash !== undefined) || (ply >= repetitionFloor + 3 &&
+            !checkedAt[ply-3] && checkedAt[ply-2] && !checkedAt[ply-1]) :
+        ply < CHECK_EXTENSION_LIMIT && ply >= repetitionFloor + 2 && checkedAt[ply-1] && !checkedAt[ply-2])
     const index = ttIndex(hash)
     if (profile) profile.ttProbes++
     const probeStart = profile ? performance.now() : 0
@@ -1389,7 +1436,7 @@ function negamax(board, depth, alpha, beta, color, hash, deadline, ply = 0, pvMo
                 trace.ttDepthConflict++
             }
         }
-        if (!cyclingAt[ply] && entry.depth >= depth && !(board.reviewReplies && ply === 1)) {
+        if (!checkPath && !cyclingAt[ply] && entry.depth >= depth && !(board.reviewReplies && ply === 1)) {
             let entryScore = entry.score
             if (entryScore >= MATE_THRESHOLD) entryScore -= ply
             else if (entryScore <= -MATE_THRESHOLD) entryScore += ply
@@ -1425,6 +1472,7 @@ function negamax(board, depth, alpha, beta, color, hash, deadline, ply = 0, pvMo
         const reduced = depth - 3 - Math.floor(depth / 4)
         const previousFloor = repetitionFloor
         repetitionFloor = ply + 1
+        if (board.checks) board.checks.quiet[ply+1] = board.checks.quiet[ply]
         const passed = -negamax(board, reduced, -beta, 1-beta, -color,
             hash ^ zobristTurn, deadline, ply + 1, null, false)
         repetitionFloor = previousFloor
@@ -1496,7 +1544,9 @@ function negamax(board, depth, alpha, beta, color, hash, deadline, ply = 0, pvMo
         const givesCheck = isKingInCheck(board, -color > 0)
         if (givesCheck || (reduction && horseAttacksPalace(board, move)) || (tuning.historyLmr && move.orderScore >= 390000)) reduction = 0
         if (reduction && protectQuiet(board, move)) reduction--
-        const extension = givesCheck && ply < CHECK_EXTENSION_LIMIT ? 1 : 0
+        if (board.checks) trackCheckPath(board.checks, ply, move)
+        const extension = givesCheck && ply < CHECK_EXTENSION_LIMIT &&
+            !returningCheck(board, move, ply, color < 0) ? 1 : 0
         allowMoves++
         const childHash = updateZobristMake(
             hash,
@@ -1520,7 +1570,10 @@ function negamax(board, depth, alpha, beta, color, hash, deadline, ply = 0, pvMo
         // ======================
         // PVS
         // ======================
-        if (!usePvs || allowMoves === 1) {
+        if (evadingCheck && isQuiet && !givesCheck && closesCheckLoop(board.checks, ply, childHash)) {
+            score = -checkCycleScore(negamax(board, depth - 1, -beta, Math.min(INF, -alpha + CHECK_LOOP_COST),
+                -color, childHash, deadline, ply + 1, move), CHECK_LOOP_COST)
+        } else if (!usePvs || allowMoves === 1) {
             score = -negamax(
                 board,
                 depth - 1 + extension,
@@ -1628,7 +1681,7 @@ function negamax(board, depth, alpha, beta, color, hash, deadline, ply = 0, pvMo
     if (allowMoves === 0) {
         return -MATE_SCORE + ply
     }
-    if (!searchTimedOut && !cyclingAt[ply] && repetitionStart === repetitionHits) {
+    if (!searchTimedOut && !checkPath && !cyclingAt[ply] && repetitionStart === repetitionHits) {
         let flag = 'EXACT'
         if (bestScore <= alphaOrig) flag = 'UPPER'
         else if (bestScore >= beta) flag = 'LOWER'
@@ -1738,9 +1791,11 @@ function runSearch(rootBoard, redTurn, options) {
     for (const hash of options.history ?? []) visits.set(hash, (visits.get(hash) || 0) + 1)
     resetSearchState(maxDepth)
     pathHashes[0] = rootHash
+    const checks = checkingHistory(board, redTurn, options.reversible)
 
     const openingMove = options.book !== false && openingBook.get(rootHash)
-    if (openingMove && allowedRootMove(openingMove, options.banned)) {
+    if (openingMove && checks?.check !== moveKey(openingMove.fx, openingMove.fy, openingMove.tx, openingMove.ty) &&
+        allowedRootMove(openingMove, options.banned)) {
         const undo = makeMoveSafe(board, openingMove)
         const score = positionScore(board, !redTurn) * (redTurn ? 1 : -1)
         undoMoveSafe(board, undo)
@@ -1749,10 +1804,18 @@ function runSearch(rootBoard, redTurn, options) {
 
     lastPv = []
     const checked = isKingInCheck(board, redTurn, evasionFilter)
+    checkedAt[0] = Number(checked)
     const sparse = phaseDepthLimit(rootBoard, 0) === SEARCH_DEPTH_LIMIT
     board.endgameQuiet = sparse && options.endgameQuiet !== false
     if (canExtend && (checked || sparse)) deadline = hardDeadline
     let rootMoves = generateLegalMoves(board, redTurn, false, checked ? evasionFilter : null).filter(move => allowedRootMove(move, options.banned))
+    // Assess alternatives before splitting the legal list between workers.
+    if (rootMoves.length > 1 && checks) {
+        board.checks = { moves: Array(MAX_PLY + 2), quiet: new Uint8Array(MAX_PLY + 2) }
+        board.checks.quiet[0] = options.reversible.moves.length
+        if (checks.beforeCheck) board.checks.beforeHash = calcFullZobrist(checks.beforeCheck, redTurn)
+        else board.checks.resumedMove = rootMoves.find(m => moveKey(m.fx, m.fy, m.tx, m.ty) === checks.check)
+    }
     if (options.rootHalf !== undefined && rootMoves.length > 1) {
         rootMoves = rootMoves.filter((_, i) => i % 2 === options.rootHalf)
     }
@@ -2037,11 +2100,14 @@ function verifyNode(board, hash, redTurn) {
 
 function chineseChessAI(board, redTurn, options = {}) {
     const start = performance.now()
+    // TT entries are already generation-scoped. Do not carry static evaluation
+    // hits from an earlier diagram into a timed blind test either.
+    if (options.blindTest) options = { ...options, book: false, endgameHint: undefined }
     // Deep-search ordering and reductions are calibrated for the formal move budget.
     const longSearch = (options.timeLimit ?? TIME_LIMIT) >= 3000
     tuning = { ...defaults, fullPv: longSearch, historyLmr: longSearch, nullMove: longSearch, ...options }
     verifyState = options.verifyState === true
-    if (options.profile) evalKeys.fill(undefined)
+    if (options.profile || options.blindTest) evalKeys.fill(undefined)
     useSee = options.see === true
     dangerEnabled = options.danger !== false
     if (!dangerEnabled) evalKeys.fill(undefined)

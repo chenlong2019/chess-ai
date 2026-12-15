@@ -1,10 +1,11 @@
 import { graphQuery } from './endgame-worker.mjs';
 import { ruleHistoryArgs } from './cpp-rule-history.mjs';
+import { qualityFlags, searchExperiments } from './cpp-search-quality.mjs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { execFile, spawn } from 'node:child_process';
-import { access, mkdir, stat } from 'node:fs/promises';
+import { access, mkdir, readFile, stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -13,10 +14,32 @@ import { promisify } from 'node:util';
 const exe = process.env.CHESS_CPP_EXE ?? fileURLToPath(new URL(
   '../modules/xiangqi-engine/build/release/chess-cpp' + (process.platform === 'win32' ? '.exe' : ''), import.meta.url));
 await access(exe);
+const tableExe=join(dirname(exe),'chess-tablebase'+(process.platform==='win32'?'.exe':''));
+const tableDir=resolve(process.env.CHESS_TABLEBASE_DIR ?? join(dirname(exe),'..','tablebases'));
+const hasTables=existsSync(tableExe) && existsSync(join(tableDir,'KK.xqt'));
+// Only an offline, twice-reviewed candidate may affect ordering. Exact
+// results take precedence and the C++ worker rechecks legality and history.
+async function loadTeacherHints() {
+  const file=join(tableDir,'teacher-hints.json');
+  if (!hasTables || !existsSync(file)) return new Map();
+  try {
+    const {config,hints}=JSON.parse(await readFile(file,'utf8'));
+    if (config?.version!==1 || !Array.isArray(config.budgets) || config.budgets.length!==2 ||
+        !config.budgets.every(Number.isSafeInteger) || !(config.budgets[1]>config.budgets[0] && config.budgets[0]>0) ||
+        !/^[0-9a-f]{64}$/.test(config.teacherSha256)) throw Error('无效的教师评分记录');
+    return new Map(Object.entries(hints).filter(([,code])=>typeof code==='string' && /^[0-8]\d[0-8]\d$/.test(code)));
+  } catch (error) {
+    console.warn('已跳过教师排序文件',error.message);
+    return new Map();
+  }
+}
+const teacherHints=await loadTeacherHints();
 const weights = process.env.CHESS_CPP_WEIGHTS ? resolve(process.env.CHESS_CPP_WEIGHTS) : null;
 const nnue = process.env.CHESS_CPP_NNUE ? resolve(process.env.CHESS_CPP_NNUE) : null;
 if (weights && nnue) throw Error('请只选择一种评估模型：CHESS_CPP_NNUE 或 CHESS_CPP_WEIGHTS');
 const modelArgs = nnue ? ['--nnue', nnue] : weights ? ['--weights', weights] : [];
+const searchQuality = searchExperiments(process.env.CHESS_CPP_SEARCH_QUALITY);
+const qualityArgs = searchQuality.flatMap(name => [qualityFlags[name], '1']);
 if (modelArgs.length) {
   try {
     await promisify(execFile)(exe, ['eval', 'start', 'red', ...modelArgs], {windowsHide:true, timeout:5000});
@@ -52,6 +75,10 @@ const engineEnv = {...process.env, CHESS_CPP_SKIP_ROOT_GRAPH:'1', CHESS_CPP_STAB
 const searchResult = /^bestmove (none|[0-8][0-9][0-8][0-9]) score (-?\d+) depth (\d+) nodes (\d+) ms (\d+)(?: threads (\d+))?(?: proven ([01]))?$/;
 const searchWorkers = new Set();
 const engineHelp = await run(exe, ['help'], {windowsHide:true, timeout:2000}).then(({stdout}) => stdout, () => '');
+for (const name of searchQuality) {
+  if (!engineHelp.includes(qualityFlags[name]))
+    throw Error(`当前 C++ 引擎不支持 ${qualityFlags[name]}，请重新构建引擎或关闭 CHESS_CPP_SEARCH_QUALITY`);
+}
 const workerProtocol = /^serve reads tab-separated /m.test(engineHelp);
 const hintMaxDepth = /--fixed-depth \(1\.\.64\)/.test(engineHelp) ? 64 : 0;
 const bookAvailable = !!lookupBook && /\bbookcheck\b/.test(engineHelp);
@@ -138,7 +165,7 @@ async function searchEngine(args, id, signal) {
   }
 }
 
-function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], history = [], reversible, quietPlies, ply, book, cloudBook, hintDepth, gameplaySearch }) {
+function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], history = [], reversible, quietPlies, ply, book, cloudBook, hintDepth, gameplaySearch, endgameHint, blindTest, tablebase }) {
   if (!Array.isArray(board) || board.length !== 10 || !board.every(row =>
     Array.isArray(row) && row.length === 9 && row.every(p => Number.isInteger(p) && p >= 0 && p <= 14))) throw Error('棋盘必须是 10×9 的棋子编码数组');
   if (!['red', 'black'].includes(turn)) throw Error('turn 必须是 red 或 black');
@@ -152,12 +179,27 @@ function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], hi
       (threads !== 'auto' && (!Number.isInteger(threads) || threads < 1 || threads > 32))) throw Error('用时范围为 50–60000 ms，线程数为 auto 或 1–32');
   if (!Array.isArray(banned) || banned.length > 400 || !banned.every(m => Number.isInteger(m) && m >= 0 && m < 8100) ||
       !Array.isArray(history) || history.length > 128 || !history.every(h => typeof h === 'string' && /^[0-9a-f]{1,16}$/i.test(h))) throw Error('禁着或历史哈希无效');
-  const workers = Math.min(threads === 'auto' ? autoThreads : threads, pool - allocated);
+  const workers = Math.min(blindTest ? 1 : threads === 'auto' ? autoThreads : threads, pool - allocated);
   const args = ['search', board.map(row => row.map(p => p.toString(16)).join('')).join('/'), turn,
     String(hintDepth ?? 32), hintDepth === undefined ? String(timeMs) : '0', String(workers)];
   if (hintDepth !== undefined) args.push('--fixed-depth');
+  if (blindTest !== undefined && typeof blindTest !== 'boolean') throw Error('blindTest 须为布尔值');
+  if (tablebase !== undefined && typeof tablebase !== 'boolean') throw Error('tablebase 须为布尔值');
+  if (tablebase && (blindTest || hintDepth!==undefined)) throw Error('盲测与定深提示不能使用精确残局表');
+  if (blindTest) {
+    if (endgameHint !== undefined || book || cloudBook || hintDepth !== undefined) throw Error('盲测不能使用谱着、云库或提示');
+    if (!engineHelp.includes('--fresh-table')) throw Error('请重新构建 C++ 引擎以支持无库测试');
+    args.push('--no-root-graph','--no-exchange-probe','--fresh-table');
+  }
+  if (endgameHint !== undefined) {
+    if (!Number.isInteger(endgameHint) || endgameHint < 0 || endgameHint >= 8100) throw Error('残局候选着无效');
+    if (hintDepth === undefined && engineHelp.includes('--endgame-hint') && !banned.includes(endgameHint)) {
+      const from = Math.floor(endgameHint/90), to = endgameHint%90;
+      args.push('--endgame-hint', [from%9, Math.floor(from/9), to%9, Math.floor(to/9)].join(''));
+    }
+  }
   args.push(...ruleHistoryArgs(reversible, quietPlies));
-  args.push(...modelArgs);
+  args.push(...modelArgs, ...qualityArgs);
   for (const key of banned) {
     const from = Math.floor(key/90), to = key%90;
     args.push('--ban', [from%9, Math.floor(from/9), to%9, Math.floor(to/9)].join(''));
@@ -180,6 +222,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.url === '/health' && req.method === 'GET') return reply(200, {
       engine:'chess-cpp', evaluator:nnue?'nnue':weights?'texel':'classical',
+      searchQuality, tablebase:hasTables, teacherHints:teacherHints.size,
       model: nnue ? basename(nnue) : weights ? basename(weights) : null,
       rulesVersion:2, logical, autoThreads, pool, allocated, active, hintMaxDepth, chessdb:bookAvailable ? bookTransport : 'off',
     });
@@ -212,13 +255,45 @@ const server = createServer(async (req, res) => {
     active++; allocated+=workers;
     try {
       const suffix=input.reversible;
-      const small=input.board.flat().filter(Boolean).length<=4;
+      const count=input.board.flat().filter(Boolean).length;
+      const small=count<=4;
       const knownHistory = !!suffix || (!input.history?.length && !input.quietPlies);
       const budget = Number(args[4]);
       let bookElapsed = 0;
       let graphElapsed = 0;
+      let teacherHint;
+      // Only automatic play requests this. Verify the entire reversible line
+      // before using the result, including the player to move at its origin.
+      if (input.tablebase && hasTables && count<=5 && !input.banned?.length && knownHistory && (suffix || !input.ply)) {
+        const {origin=args[1],first=input.turn,moves=[]}=suffix ?? {};
+        const line=[args[1],Number(input.turn==='black'),origin,Number(first==='black'),moves.join('')||'-'].join(' ');
+        const started=performance.now();
+        const slice=Math.min(150,Math.ceil(budget/3));
+        const candidate=count===5 && input.endgameHint===undefined && engineHelp.includes('--endgame-hint') && teacherHints.get(line);
+        const msg=await graphQuery(tableExe,line+' prove'+(candidate?' hint='+candidate:''),slice,controller.signal,['probe',tableDir]);
+        if (controller.signal.aborted) return;
+        if (msg?.startsWith('error ')) return reply(400,{error:msg.slice(6)});
+        const match=/^ok ([0-8]\d[0-8]\d) (-1|0|1) (\d+)$/.exec(msg);
+        const proof=/^proof ([0-8]\d[0-8]\d) (-1|0|1) ([1-9]\d*)$/.exec(msg);
+        bookElapsed=Math.ceil(performance.now()-started);
+        if (match && Number(match[3])<=60) {
+          const tablebase={outcome:Number(match[2]),distance:Number(match[3])||null};
+          log(`#${id} tablebase move=${match[1]} outcome=${tablebase.outcome} ms=${bookElapsed}`);
+          return reply(200,{engine:'chess-cpp',move:match[1],tablebase,score:null,depth:0,nodes:0,threads:0,elapsedMs:bookElapsed});
+        }
+        if (proof && Number(proof[3])<=2048) {
+          const tablebase={outcome:Number(proof[2]),distance:null,proofNodes:Number(proof[3])};
+          log(`#${id} tablebase verified move=${proof[1]} outcome=${tablebase.outcome} visited=${tablebase.proofNodes} ms=${bookElapsed}`);
+          return reply(200,{engine:'chess-cpp',move:proof[1],tablebase,score:null,depth:0,nodes:tablebase.proofNodes,threads:1,elapsedMs:bookElapsed});
+        }
+        if (candidate && msg==='hint '+candidate) {
+          teacherHint=candidate;
+          args.push('--endgame-hint',candidate);
+        }
+        if (!input.gameplaySearch) args[4]=String(Math.max(1,budget-bookElapsed));
+      }
       // Without a server override, only an explicit request for a phase enables network access.
-      const bookRequested = input.book !== false && (input.cloudBook !== undefined || configuredBookTransport !== undefined);
+      const bookRequested = !input.blindTest && input.book !== false && (input.cloudBook !== undefined || configuredBookTransport !== undefined);
       if (!fixedDepth && bookAvailable && !small && knownHistory && bookRequested) {
         const started = performance.now();
         const hit = await lookupBook({engine:exe, board:args[1], turn:input.turn, ply:input.ply, banned:input.banned,
@@ -229,11 +304,11 @@ const server = createServer(async (req, res) => {
           log(`#${id} ${hit.book} move=${hit.move} ms=${hit.elapsedMs}`);
           return reply(200, {engine:'chess-cpp', ...hit, score:null, depth:0, nodes:0, threads:0});
         }
-        bookElapsed = Math.floor(performance.now() - started);
+        bookElapsed += Math.floor(performance.now() - started);
         if (!input.gameplaySearch) args[4] = String(Math.max(1, budget-bookElapsed));
       }
       // Legacy hash-only history cannot reconstruct check/chase responsibility.
-      if(!fixedDepth && small && knownHistory) {
+      if(!input.blindTest && !fixedDepth && small && knownHistory) {
         const {origin=args[1],first=input.turn,moves=[]}=suffix ?? {};
         const started=Date.now();
         const budget=Number(args[4]);
@@ -264,6 +339,8 @@ const server = createServer(async (req, res) => {
           (Number(m[3]) < input.hintDepth && m[7] !== '1')))
         return reply(502, {error:'引擎未完成指定深度'});
       return reply(200, {engine:'chess-cpp', move:m[1]==='none'?null:m[1], score:Number(m[2]), depth:Number(m[3]),
+        ...(teacherHint ? {teacherHint} : args.includes('--endgame-hint') ? {endgameHint:input.endgameHint} : {}),
+        ...(input.blindTest ? {blindTest:true} : {}),
         nodes:Number(m[4]), elapsedMs:(input.gameplaySearch ? graphElapsed : bookElapsed)+Number(m[5]), threads:Number(m[6] ?? workers),
         ...(fixedDepth ? {hintDepth:input.hintDepth, proven:m[7]==='1'} : {})});
     } catch (err) {

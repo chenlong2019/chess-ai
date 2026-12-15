@@ -2,11 +2,12 @@ import { StatusBar } from 'expo-status-bar';
 import { copyText } from './src/xiangqi/clipboard';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Redirect, router, Stack, useFocusEffect, usePathname, useLocalSearchParams } from 'expo-router';
-import { FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text as NativeText, TextInput, type TextProps, useWindowDimensions, View } from 'react-native';
+import { FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Switch, Text as NativeText, TextInput, type TextProps, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usesCpp } from './src/xiangqi/analysisClient';
+import { engineLabels, gameEngine, searchLabel, swapEngines, tableResultText, usesOpeningBooks, type EngineSettings } from './src/xiangqi/gameEngine';
 import { advanceStudyReview, readGameRecord, restoreGameRecord, reviewCheckNotice, useGame, type Settings } from './src/xiangqi/useGame';
-import { defaultAILevel, editMoveTime, levelMoveTimesMs, moveTimePresets, newGameMoveTime, sampleSummary, selectedMoveTime, type MoveTimeDraft } from './src/xiangqi/moveTime';
+import { defaultAILevel, editMoveTime, effectiveMoveTimeMs, levelMoveTimesMs, moveTimePresets, newGameMoveTime, sampleSummary, selectedMoveTime, type MoveTimeDraft } from './src/xiangqi/moveTime';
 import { deleteFolder, listFolders, listRecords, loadRecord, saveRecord, deleteRecord, insertRecordIfAbsent } from './src/xiangqi/recordLibrary';
 import type { RecordFolder, RecordSummary, SavedRecord } from './src/xiangqi/recordLibrary.types';
 import { moveToString } from './src/xiangqi/engine/chess-ai';
@@ -15,7 +16,10 @@ import { encode } from './src/xiangqi/setup';
 import { SetupEditor } from './src/xiangqi/SetupEditor';
 import { CheckNotice } from './src/xiangqi/render/CheckNotice';
 import { Board } from './src/xiangqi/render/BoardSurface';
-import { createBoardMetrics } from './src/xiangqi/layout';
+import { BoardWorkspace } from './src/xiangqi/render/BoardWorkspace';
+import { useFullscreenBoard } from './src/xiangqi/render/useFullscreenBoard';
+import { Sheet } from './src/xiangqi/render/Sheet';
+import { useWindowLayout } from './src/xiangqi/windowLayout';
 import { getPieceImage } from './src/xiangqi/render/PieceLayer';
 import { MoveAnalysis, formatScore } from './src/xiangqi/render/MoveAnalysis';
 import { COLORS } from './src/xiangqi/theme';
@@ -27,7 +31,7 @@ import { applyStudyMove, deleteRecordVariation, exportPgn, getReviewPosition, ma
 import { studyBoardInput } from './src/xiangqi/studyInput';
 import { variationForks } from './src/xiangqi/recordNavigation';
 import { ReplayNavigation, useReplayPlayback } from './src/xiangqi/ReplayNavigation';
-import { ReviewMenu } from './src/xiangqi/ReviewMenu';
+import { ReviewMenu, ReviewPagePicker } from './src/xiangqi/ReviewMenu';
 import { useReviewAnalysis, type ReviewPage } from './src/xiangqi/useReviewAnalysis';
 import type { ReviewAnalysisMode } from './src/xiangqi/reviewAnalysis';
 import { SelfAnalysisPanel, TrendPanel } from './src/xiangqi/render/ReviewAnalysisPanels';
@@ -39,6 +43,8 @@ import { useKeepAwake } from 'expo-keep-awake';
 
 import { darkAppearance, lightAppearance, useAppearance, type AppAppearance } from './src/xiangqi/appearance';
 import { AppIcon } from './src/xiangqi/AppIcon';
+import { localEndgame } from './src/xiangqi/endgame/builtin';
+import { PracticeScreen } from './src/xiangqi/endgame/PracticeScreen';
 
 const TextColorContext=createContext(lightAppearance.text);
 function Text({style,...props}:TextProps) {
@@ -89,7 +95,7 @@ export function GameLayout() {
   const [dialog,setDialog]=useState<Session['dialog']>(null);
   const [hold,setHold]=useState(false);
   const [editing,setEditing]=useState(false);
-  const game=useGame(!!dialog || hold || editing || path!=='/game');
+  const game=useGame(!!dialog || hold || editing || path!=='/game', localEndgame);
   const {cursor,setCursor}=game;
   const replayStart = useRef(false);
   function reviewFromStart() {
@@ -133,29 +139,104 @@ function FlipBoardButton() {
     <AppIcon name="flip" color={palette.accent}/>
   </Pressable>;
 }
-function BoardScreen({children,bar}:{children:ReactNode;bar:ReactNode}) {
-  useKeepAwake();
+function BoardScreen({children,bar,display}:{children:ReactNode;bar:ReactNode;display:ReturnType<typeof useFullscreenBoard>}) {
+  // Browsers may decline or still be acquiring the lock when a player returns to a study.
+  useKeepAwake(undefined,{suppressDeactivateWarnings:Platform.OS==='web'});
   const styles=useStyles();
   const palette=useAppearance();
   const {game,hold}=useSession();
-  const {width,height}=useWindowDimensions();
-  const wide=width>height && width>=768;
-  const boardWidth=Math.min(560, wide?width-330:width-32, Math.max(180,(height-(wide?120:210))*0.89));
+  const fromEndgame=useLocalSearchParams<{from?:string}>().from==='endgame';
+  const layout=useWindowLayout();
+  const {roomy,split}=layout;
   const notice=game.finished && game.checkNotice==='将军' ? null : game.checkNotice;
-  return <View style={styles.screen}>
-    <View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="首页" style={styles.iconButton} onPress={()=>router.replace('/')}><AppIcon name="back" color={palette.accent}/></Pressable>
-      <Text style={styles.heading}>{game.settings.red===game.settings.black ? (game.settings.red==='human'?'双人对弈':'AI 自弈') : '人机对弈'}</Text>
-      <Text numberOfLines={1} style={styles.status}>{hold?'已暂停':game.engineError?'引擎连接异常':game.status}</Text>
-      <FlipBoardButton/></View>
-    <View style={[styles.body,wide && styles.columns]}>
-      <View style={styles.boardShadow}><Board darkAppearance={palette.darkBoard} flipped={game.settings.flipped} showTargets={game.settings.showTargets!==false} prediction={game.prediction} state={game.state} maxWidth={boardWidth} onPressPoint={game.press}/>
-        {notice && <CheckNotice label={notice} key={game.id+notice+game.turn+(game.cursor??game.length)}/>}</View>
-      <ScrollView style={[styles.details,wide && styles.sidebar]} contentContainerStyle={styles.detailsContent}>{children}</ScrollView>
+  const title=game.settings.red===game.settings.black ? (game.settings.red==='human'?'双人对弈':'AI 自弈') : '人机对弈';
+  const status=hold?'已暂停':game.engineError?`${engineLabels[game.engine]} 引擎不可用`:game.status;
+  const header=<View style={[styles.header,roomy && styles.tabletHeader,split && styles.railHeader]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={fromEndgame?'返回残局练习':'首页'} style={styles.iconButton}
+      onPress={()=>fromEndgame ? router.canGoBack() ? router.back() : router.replace('/endgames') : router.replace('/')}><AppIcon name="back" color={palette.accent}/></Pressable>
+    <View style={[styles.boardTitle,split && styles.stackedTitle]}>
+      <Text style={styles.heading}>{title}</Text>
+      <Text numberOfLines={split ? 2 : 1} style={[styles.status,roomy && styles.tabletStatus]}>{status}{roomy && ` · 第 ${game.length} 手`}</Text>
     </View>
-    <View style={styles.bar}>{bar}</View>
+    <FlipBoardButton/>
+  </View>;
+  const showAnalysis=game.settings.candidatePanel || game.showHints;
+  // Keep the board still when a hint appears or the turn changes.
+  const minPanelHeight=roomy ? (game.settings.candidatePanel ? 320 : 176) : 100;
+  const playerInfo=game.settings.red===game.settings.black
+    ? (game.settings.red==='human'?'红黑双方轮流落子':engineMatchLabel(game.settings))
+    : (game.settings.level===undefined?'AI':levels[game.settings.level]+' AI')+' · '+
+      (game.settings.red==='human'?'你执红':'你执黑')+(game.engine==='auto'?'':' · '+engineLabels[game.engine]);
+  const fullscreenControls=display.fullscreen ? {
+    back:<Pressable accessibilityRole="button" accessibilityLabel="返回" accessibilityHint="退出全屏棋盘，返回对局"
+      onPress={display.exit} style={({pressed})=>[styles.iconButton,pressed && styles.pressed]}>
+      <AppIcon name="back" color={palette.accent}/>
+    </Pressable>,
+    status:<View style={styles.turnIndicator}>
+      {!game.finished && <View style={[styles.turnDot,{backgroundColor:game.turn==='red'?palette.danger:palette.text}]}/>}
+      <Text accessibilityLiveRegion="polite" numberOfLines={2} style={styles.turnText}>{status}</Text>
+    </View>,
+  } : undefined;
+  return <View onAccessibilityEscape={display.fullscreen ? display.exit : undefined} style={styles.screen}>
+    <Stack.Screen options={{gestureEnabled:!display.fullscreen}}/>
+    {display.fullscreen && <StatusBar hidden/>}
+    <BoardWorkspace layout={layout} header={header} minPanelHeight={minPanelHeight} fullscreenControls={fullscreenControls}
+      footer={<View style={[styles.bar,split && styles.railBar]}>{bar}</View>}
+      panel={height=><ScrollView style={styles.panelScroll} contentContainerStyle={[
+        styles.detailsContent, roomy && styles.tabletContent, split && styles.railContent,
+      ]}>
+        {roomy ? <MatchPlayers stacked={split}/> : <View style={styles.gameInfo}>
+          <Text style={[styles.recordTitle,{flexShrink:1}]}>{playerInfo}</Text>
+          <Text style={styles.status}>第 {game.length} 手</Text></View>}
+        {children}
+        {roomy && game.length>0 && <RecentMoves compact={!split} limit={split ? (showAnalysis ? 6 : 12) : height>260 ? 8 : 4}/>}
+      </ScrollView>}>
+      {boardWidth=><View style={styles.boardShadow}>
+        <Board darkAppearance={palette.darkBoard} flipped={game.settings.flipped} showTargets={game.settings.showTargets!==false} prediction={game.prediction} state={game.state} maxWidth={boardWidth} onPressPoint={game.press}/>
+        {notice && <CheckNotice label={notice} key={game.id+notice+game.turn+(game.cursor??game.length)}/>}
+      </View>}
+    </BoardWorkspace>
   </View>;
 }
 const levels = ['入门','初级','中级','高级','大师'];
+
+function MatchPlayers({stacked}:{stacked:boolean}) {
+  const {game}=useSession();
+  const {settings}=game;
+  const styles=useStyles();
+  const palette=useAppearance();
+  return <View style={[styles.players,stacked && {flexDirection:'column',alignItems:'stretch'}]}>
+    {(['red','black'] as const).map(color=>{
+      const ai=settings[color]==='ai';
+      const engine=color==='red' ? settings.redEngine : settings.blackEngine;
+      const name=ai ? (settings.level===undefined || settings.red===settings.black ? 'AI' : levels[settings.level]+' AI') : settings.red===settings.black ? '玩家' : '你';
+      return <View key={color} style={[styles.player,!stacked && {flex:1},!game.finished && game.turn===color && styles.highlight]}>
+        <Image accessible={false} source={getPieceImage(color,'king',palette.darkBoard)} style={styles.playerImage}/>
+        <View style={{flex:1,gap:3}}>
+          <Text style={styles.recordTitle}>{color==='red'?'红方':'黑方'} · {name}</Text>
+          {ai && <Text style={styles.status}>{engineLabels[engine]} · {effectiveMoveTimeMs(settings)/1000} 秒</Text>}
+        </View>
+      </View>;
+    })}
+  </View>;
+}
+
+function RecentMoves({limit,compact}:{limit:number;compact:boolean}) {
+  const {game}=useSession();
+  const styles=useStyles();
+  const first=Math.max(0,Math.ceil(game.length/2)*2-limit);
+  return <View style={[styles.recent,compact && {padding:8}]}>
+    {!compact && <Text accessibilityRole="header" style={styles.recordTitle}>最近着法</Text>}
+    <View style={styles.recentGrid}>{game.notation.slice(first).map(({turn,name},index)=>{
+      const ply=first+index+1;
+      return <View key={ply} style={[styles.recentMove,compact && {width:'25%'},ply===game.length && styles.highlight]}>
+        <Text style={styles.recordDate}>{ply}.</Text>
+        <Text style={turn==='red'?styles.redSide:styles.status}>{turn==='red'?'红':'黑'}</Text>
+        <Text style={styles.moveName}>{name}</Text>
+      </View>;
+    })}</View>
+  </View>;
+}
 function BoardAction({label,icon,onPress,disabled=false}:{label:string;icon:ComponentProps<typeof AppIcon>['name'];onPress:()=>void;disabled?:boolean}) {
   const styles=useStyles();
   const palette=useAppearance();
@@ -203,6 +284,7 @@ function makeRecord(game: ReturnType<typeof useGame>): SavedRecord {
   const result = !complete ? '进行中' : outcome==='1/2-1/2' ? '和棋' : !player ? '已结束' : player===winner ? '胜利' : '失败';
   const ending=game.finished && (game.cursor??game.length)===game.length ? game.status : outcome==='1/2-1/2'?'和棋':winner+'方胜';
   const title = [result,complete ? ending : '对局棋谱',player && '执'+player,
+    game.settings.red === 'ai' && game.settings.black === 'ai' && engineMatchLabel(game.settings),
     game.settings.level===undefined?'':levels[game.settings.level],game.started?durationText(((complete && game.updated) || Date.now())-game.started):''].filter(Boolean).join(' · ');
   return {id:game.id,saved:Date.now(),result,player,level:game.settings.level,started:game.started,title,plies:game.length,body};
 }
@@ -241,10 +323,10 @@ function Navigation() {
   const path=usePathname();
   const palette=useAppearance();
   const tabs=[['/','首页','home'],['/records','棋谱','book'],['/profile','我的','person']] as const;
-  return <View style={styles.bar}>{tabs.map(([url,label,icon])=>{
+  return <View style={[styles.bar,{justifyContent:'center'}]}>{tabs.map(([url,label,icon])=>{
     const selected=path===url;
     return <Pressable key={url} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{selected}}
-      style={({pressed})=>[styles.navItem,pressed && styles.pressed]} onPress={()=>{if(!selected)router.dismissTo(url);}}>
+      style={({pressed})=>[styles.navItem,{maxWidth:260},pressed && styles.pressed]} onPress={()=>{if(!selected)router.dismissTo(url);}}>
       <AppIcon name={icon} size={22} color={selected?palette.accent:palette.secondaryText}/>
       <Text style={[styles.tabLabel,selected && styles.selectedTab]}>{label}</Text>
     </Pressable>;
@@ -255,11 +337,11 @@ function Primary({label,onPress,disabled=false}:{label:string;onPress:()=>void;d
   return <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{disabled}} onPress={onPress}
     style={[styles.saveAction,disabled&&styles.disabled]}><Text style={styles.confirmText}>{label}</Text></Pressable>;
 }
-function Page({title,children,nav=false}:{title:string;children:ReactNode;nav?:boolean}) {
+function Page({title,children,nav=false,expanded=false}:{title:string;children:ReactNode;nav?:boolean;expanded?:boolean}) {
   const styles=useStyles();
   const palette=useAppearance();
   return <View style={styles.screen}>
-    <ScrollView contentContainerStyle={styles.pageContent}>
+    <ScrollView contentContainerStyle={[styles.pageContent,expanded && styles.expandedPage]}>
       {!nav && <Pressable accessibilityRole="button" accessibilityLabel="返回" style={styles.backLink}
         onPress={()=>router.canGoBack()?router.back():router.replace('/')}>
         <AppIcon name="back" color={palette.accent} size={18}/><Text style={styles.buttonText}>返回</Text>
@@ -326,40 +408,36 @@ function useMatchEntry() {
     cancel: () => setPending(null), confirm: () => { if (pending) start(pending); } };
 }
 
-function DismissibleModal({visible, onClose, backdropStyle, children}: {
-  visible: boolean; onClose: () => void; backdropStyle: ComponentProps<typeof View>['style']; children: ReactNode;
-}) {
-  return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-    <View style={backdropStyle}>
-      <Pressable accessible={false} focusable={false} style={StyleSheet.absoluteFill} onPress={onClose}/>
-      {children}
-    </View>
-  </Modal>;
-}
-
 function ConfirmDialog({ show, cancel, confirm, title, message, action, busy = false }: {
   show: boolean; cancel: () => void; confirm: () => void;
   title: string; message: string; action: string; busy?: boolean;
 }) {
   const colors = useAppearance();
-  return <DismissibleModal visible={show} onClose={cancel} backdropStyle={[entryStyles.overlay, {backgroundColor: colors.backdrop}]}>
-      <View accessibilityViewIsModal style={[entryStyles.alert, {backgroundColor: colors.surface}]}>
-        <Text accessibilityRole="header" numberOfLines={2} style={[entryStyles.alertTitle, {color: colors.text}]}>{title}</Text>
-        <Text style={[entryStyles.alertBody, {color: colors.secondaryText}]}>{message}</Text>
-        <View style={[entryStyles.alertActions,{borderColor:colors.separator}]}>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={cancel} style={entryStyles.alertAction}>
-            <Text style={[entryStyles.actionLabel,{color:colors.accent}]}>取消</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={confirm} style={[entryStyles.alertAction,{borderLeftWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}]}>
-            <Text style={[entryStyles.actionLabel,{color:colors.danger}]}>{action}</Text>
-          </Pressable>
-        </View>
-      </View>
-  </DismissibleModal>;
+  return <Sheet visible={show} onClose={cancel} alert>
+    <Text accessibilityRole="header" numberOfLines={2} style={[entryStyles.alertTitle, {color: colors.text}]}>{title}</Text>
+    <Text style={[entryStyles.alertBody, {color: colors.secondaryText}]}>{message}</Text>
+    <View style={[entryStyles.alertActions,{borderColor:colors.separator}]}>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={cancel} style={entryStyles.alertAction}>
+        <Text style={[entryStyles.actionLabel,{color:colors.accent}]}>取消</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={confirm} style={[entryStyles.alertAction,{borderLeftWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}]}>
+        <Text style={[entryStyles.actionLabel,{color:colors.danger}]}>{action}</Text>
+      </Pressable>
+    </View>
+  </Sheet>;
 }
 
 function ReplaceMatchDialog(props: { show: boolean; cancel: () => void; confirm: () => void }) {
   return <ConfirmDialog {...props} title="开始新对局？" message="当前棋局将被替换。想稍后复盘，可以先保存棋谱。" action="开始新局"/>;
+}
+
+export function EndgamePracticeScreen() {
+  const {game,setDialog,setEditing,setHold}=useSession();
+  return <PracticeScreen confirmReplace={game.hasSession && !game.finished} onPlay={(record,player)=>{
+    game.startEndgame(record, player);
+    setDialog(null); setEditing(false); setHold(false);
+    router.push({pathname:'/game',params:{from:'endgame'}});
+  }}/>;
 }
 
 function EntryRow({ title, detail, icon, onPress, divider = false }: {
@@ -410,6 +488,7 @@ export function HomeScreen() {
       </View>
     </Pressable>
     <View style={[entryStyles.group,{backgroundColor:colors.surface}]}>
+      <EntryRow title="残局库" icon="book" detail="残局练习、AI 实战与棋力测试" onPress={()=>router.push('/endgames')} divider/>
       <EntryRow title="双人对弈" icon="users" detail={resumeLocal?'继续上一局 · 第 '+game.length+' 手':'两位玩家在同一设备轮流走棋'}
         onPress={()=>entry.choose({mode:'local'},true)} divider/>
       <EntryRow title="自定义人机对弈" icon="sliders" detail="选择 AI 难度与执棋方" onPress={()=>router.push('/configure')} divider={active && currentMode==='spectator'}/>
@@ -460,6 +539,7 @@ export function ConfigureScreen() {
 }
 
 const entryStyles = StyleSheet.create({
+  stack: {gap:14}, columns: {flexDirection:'row',gap:24}, column: {flex:1,minWidth:0,gap:14},
   hero: {minHeight:160, flexDirection:'row', alignItems:'center', padding:22, borderRadius:22, overflow:'hidden'},
   heroCopy: {flex:1, zIndex:1, paddingRight:'35%', alignItems:'flex-start', gap:4},
   heroTitle: {fontSize:30, fontWeight:'700', letterSpacing:-0.8},
@@ -484,8 +564,6 @@ const entryStyles = StyleSheet.create({
   emptyText: {fontSize:15},
   configGroup: {padding:16,borderRadius:18,gap:12},
   options: {flexDirection:'row',flexWrap:'wrap',gap:8},
-  overlay: {flex:1,justifyContent:'center',alignItems:'center',padding:24},
-  alert: {width:'100%',maxWidth:320,borderRadius:18,overflow:'hidden'},
   alertTitle: {textAlign:'center',fontSize:18,fontWeight:'700',marginTop:22,paddingHorizontal:18},
   alertBody: {textAlign:'center',fontSize:15,lineHeight:22,paddingHorizontal:18,marginVertical:12},
   alertActions: {flexDirection:'row',borderTopWidth:StyleSheet.hairlineWidth},
@@ -521,6 +599,44 @@ export function ProfileScreen(){
     {!!error && <Text>{error}</Text>}<Button label="偏好设置" onPress={()=>router.push('/preferences')}/>
     <Text style={styles.recordDate}>中国象棋 · V1.0</Text></Page>;
 }
+function engineMatchLabel({redEngine, blackEngine}: EngineSettings) {
+  return `红 ${engineLabels[redEngine]} · 黑 ${engineLabels[blackEngine]}`;
+}
+
+function EngineChoices({settings, change}: {settings: Settings; change: (patch: Partial<EngineSettings>) => void}) {
+  const styles = useStyles();
+  const same = settings.redEngine === settings.blackEngine;
+  const forcedCpp = settings.redEngine === 'cpp' || settings.blackEngine === 'cpp';
+  return <View style={styles.settingBlock}>
+    <View style={styles.engineHeader}>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>AI 引擎</Text>
+      <Pressable accessibilityRole="button" disabled={same} accessibilityState={{disabled:same}}
+        onPress={()=>change(swapEngines(settings))} style={({pressed})=>[styles.swapButton, same && styles.disabled, pressed && styles.pressed]}>
+        <Text style={styles.buttonText}>互换引擎</Text>
+      </Pressable>
+    </View>
+    <View style={styles.engineGroup}>
+      {([['redEngine','红方'], ['blackEngine','黑方']] as const).map(([key, side]) =>
+        <View key={key} style={styles.engineRow} accessibilityRole="radiogroup" accessibilityLabel={`${side} AI 引擎`}>
+          <Text style={styles.engineSide}>{side}</Text>
+          {(['auto','cpp','js'] as const).map(value=>{
+            const selected = settings[key] === value;
+            const label = value === 'auto' ? '自动' : `${engineLabels[value]} 引擎`;
+            return <Pressable key={value} accessibilityRole="radio" accessibilityLabel={`${side} ${label}`}
+              aria-checked={selected} accessibilityState={{checked:selected}} onPress={()=>change({[key]: value})}
+              style={({pressed})=>[styles.engineOption, selected && styles.active, pressed && styles.pressed]}>
+              <Text style={[styles.engineText, selected && styles.activeText]}>{label}</Text>
+            </Pressable>;
+          })}
+        </View>)}
+    </View>
+    <Text style={styles.status}>自动（默认）优先使用 C++，不可用时改用本地 JS。指定引擎后，搜索失败会暂停对局。</Text>
+    {!usesCpp && forcedCpp && <Text accessibilityRole="alert" style={styles.engineAlert}>当前设备没有 C++ 引擎。请选择自动或 JS 引擎。</Text>}
+    {(settings.redEngine !== 'auto' || settings.blackEngine !== 'auto') &&
+      <Text style={styles.status}>指定引擎会跳过开局谱和云库，自弈时对双方生效。</Text>}
+  </View>;
+}
+
 function PonderSetting({enabled,change}:{enabled:boolean;change:(enabled:boolean)=>void}) {
   const styles=useStyles();
   const palette=useAppearance();
@@ -531,15 +647,24 @@ function PonderSetting({enabled,change}:{enabled:boolean;change:(enabled:boolean
       <Switch accessibilityLabel="对手回合思考" value={enabled} onValueChange={change}
         trackColor={{false:palette.separator,true:palette.switchOn}}/>
     </View></View>
-    <Text style={styles.status}>轮到你时，AI 会预判你的候选着法，提前计算应手。切到后台时暂停。</Text>
+    <Text style={styles.status}>人机对弈时，C++ 引擎会在你的回合提前计算应手。切到后台时暂停。</Text>
   </View>;
 }
 
-function CloudBookSettings({settings, change}: {settings: Settings; change: (patch: Partial<Settings>) => void}) {
+function BookSettings({settings, change}: {settings: Settings; change: (patch: Partial<Settings>) => void}) {
   const styles = useStyles();
   const palette = useAppearance();
-  if (Platform.OS !== 'ios' && Platform.OS !== 'web') return null;
-  return <View>
+  return <>
+    <View>
+      <Text style={styles.sectionTitle}>本地残局库</Text>
+      <View style={styles.group}><View style={styles.settingRow}>
+        <Text style={styles.settingLabel}>精确残局表与谱着</Text>
+        <Switch accessibilityLabel="精确残局表与谱着" value={settings.localEndgame!==false}
+          trackColor={{false:palette.separator,true:palette.switchOn}} onValueChange={localEndgame=>change({localEndgame})}/>
+      </View></View>
+      <Text style={styles.status}>自动对弈优先查三子、四子和部分五子残局表，子数含将帅。棋规允许时直接采用已验证着法，其他谱着仅用于排序。手选引擎和棋力测试时停用。</Text>
+    </View>
+    {(Platform.OS === 'ios' || Platform.OS === 'web') && <View>
     <Text style={styles.sectionTitle}>象棋云库</Text>
     <View style={styles.group}>
       {([['cloudOpening', '云库开局'], ['cloudEndgame', '云库残局']] as const).map(([key, label]) =>
@@ -550,9 +675,10 @@ function CloudBookSettings({settings, change}: {settings: Settings; change: (pat
         </View>)}
     </View>
     <Text style={styles.status}>{Platform.OS === 'web'
-      ? '开启后，AI 会通过对弈服务查询相应阶段的云库着法。未命中时继续搜索。'
-      : '开启后，AI 会在相应阶段向象棋云库查询当前局面的推荐着法。'}</Text>
-  </View>;
+      ? '仅自动模式通过对弈服务查询云库。未命中时继续搜索。'
+      : '仅自动模式向象棋云库查询当前局面的推荐着法。'}</Text>
+    </View>}
+  </>;
 }
 
 export function PreferencesScreen(){
@@ -560,21 +686,41 @@ export function PreferencesScreen(){
   const {game}=useSession();
   const palette=useAppearance();
   function change(patch:Partial<Settings>){game.apply({...game.settings,...patch},game.turn,false);}
-  return <Page title="偏好设置"><View style={styles.group}>
-    {([['soundEffects','行棋音效','volume'],['music','背景音乐','music'],['showTargets','合法落点','target'],['flipped','黑方在下','flip']] as const).map(([key,label,icon])=>{
-      const enabled=game.settings[key]??key==='showTargets';
-      return <View key={key} style={styles.settingRow}><AppIcon name={icon} color={palette.secondaryText} size={21}/>
-        <Text style={styles.settingLabel}>{label}</Text><Switch accessibilityLabel={label} value={enabled}
-          trackColor={{false:palette.separator,true:palette.switchOn}} onValueChange={v=>change({[key]:v})}/></View>;
-    })}</View>
-    <PonderSetting enabled={game.settings.ponder===true} change={ponder=>change({ponder})}/>
-    <CloudBookSettings settings={game.settings} change={change}/>
-    <Text style={styles.sectionTitle}>默认 AI 难度</Text><View style={styles.actions}>{levels.map((label,i)=><Chip key={label} label={label} selected={(game.settings.defaultLevel??game.settings.level??defaultAILevel)===i} press={()=>change({defaultLevel:i})}/>)}</View></Page>;
+  const {columns}=useWindowLayout();
+  const difficulty=<>
+    <Text style={styles.sectionTitle}>默认 AI 难度</Text>
+    <View style={styles.actions}>{levels.map((label,i)=><Chip key={label} label={label}
+      selected={(game.settings.defaultLevel??game.settings.level??defaultAILevel)===i} press={()=>change({defaultLevel:i})}/>)}</View>
+  </>;
+  return <Page title="偏好设置" expanded={columns}>
+    <View style={columns ? entryStyles.columns : entryStyles.stack}>
+      <View style={columns ? entryStyles.column : entryStyles.stack}>
+        {columns && <Text style={[styles.sectionTitle,{minHeight:38}]}>棋盘与声音</Text>}
+        <View style={styles.group}>
+          {([['soundEffects','行棋音效','volume'],['music','背景音乐','music'],['showTargets','合法落点','target'],
+            ['showScore','显示评分','chart'],['flipped','黑方在下','flip']] as const).map(([key,label,icon])=>{
+            const enabled=game.settings[key]??key==='showTargets';
+            return <View key={key} style={styles.settingRow}><AppIcon name={icon} color={palette.secondaryText} size={21}/>
+              <Text style={styles.settingLabel}>{label}</Text><Switch accessibilityLabel={label} value={enabled}
+                trackColor={{false:palette.separator,true:palette.switchOn}} onValueChange={v=>change({[key]:v})}/></View>;
+          })}
+        </View>
+        {columns && difficulty}
+      </View>
+      <View style={columns ? entryStyles.column : entryStyles.stack}>
+        <EngineChoices settings={game.settings} change={change}/>
+        {(game.settings.redEngine !== 'js' || game.settings.blackEngine !== 'js') &&
+          <PonderSetting enabled={game.settings.ponder===true} change={ponder=>change({ponder})}/>}
+        <BookSettings settings={game.settings} change={change}/>
+        {!columns && difficulty}
+      </View>
+    </View>
+  </Page>;
 }
 export function ResultScreen(){
   return <Redirect href="/game"/>;
 }
-function SaveRecordButton({ label = '保存棋谱' }: { label?: string }) {
+function SaveRecordButton({ label = '保存棋谱', secondary = false }: { label?: string; secondary?: boolean }) {
   const styles=useStyles();
   const { game } = useSession();
   const [message, setMessage] = useState('');
@@ -588,8 +734,8 @@ function SaveRecordButton({ label = '保存棋谱' }: { label?: string }) {
     finally { setBusy(false); }
   }
   return <Pressable accessibilityRole="button" disabled={busy} accessibilityState={{disabled:busy}}
-    onPress={save} style={({pressed})=>[styles.saveAction,pressed && styles.pressed]}>
-    <Text accessibilityLiveRegion="polite" style={styles.confirmText}>{busy?'保存中…':message || label}</Text>
+    onPress={save} style={({pressed})=>[secondary ? styles.button : styles.saveAction,pressed && styles.pressed]}>
+    <Text accessibilityLiveRegion="polite" style={secondary ? styles.buttonText : styles.confirmText}>{busy?'保存中…':message || label}</Text>
   </Pressable>;
 }
 
@@ -778,55 +924,67 @@ function MoveAnnotation({ply,name,note,onClose,onSave}:{
     catch(e) { setError(e instanceof Error ? e.message : '注解保存失败，请重试'); }
     finally { setSaving(false); }
   }
-  return <Modal visible transparent animationType="fade" onRequestClose={close}>
-      <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS==='ios'?'padding':undefined}>
-        <Pressable accessible={false} focusable={false} style={StyleSheet.absoluteFill} onPress={close}/>
-        <View style={styles.card} accessibilityViewIsModal>
-          <ScrollView keyboardShouldPersistTaps="handled" style={styles.settingsScroll} contentContainerStyle={styles.form}>
-            <Text accessibilityRole="header" style={styles.heading}>{title}</Text>
-            <View style={styles.noteHeading}><Text style={styles.recordTitle}>棋谱注解</Text>
-              {!!draft && <Button label="清空" disabled={saving} onPress={()=>setDraft('')}/>}</View>
-            <TextInput accessibilityLabel="棋谱注解" multiline value={draft} onChangeText={setDraft} editable={!saving}
-              placeholder="写下这一步的想法" placeholderTextColor={colors.secondaryText} style={styles.noteInput}/>
-            {!!error && <Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{error}</Text>}
-          </ScrollView>
-          <View style={styles.dialogFooter}><Pressable accessibilityRole="button" disabled={saving} onPress={close}
-            style={styles.cancelButton}><Text style={styles.cancelText}>取消</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={saving} onPress={save} style={styles.confirmButton}>
-              <Text style={styles.confirmText}>{saving?'保存中…':'保存注解'}</Text></Pressable></View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>;
+  return <Sheet visible onClose={close}>
+    <ScrollView keyboardShouldPersistTaps="handled" style={styles.settingsScroll} contentContainerStyle={styles.form}>
+      <Text accessibilityRole="header" style={styles.heading}>{title}</Text>
+      <View style={styles.noteHeading}><Text style={styles.recordTitle}>棋谱注解</Text>
+        {!!draft && <Button label="清空" disabled={saving} onPress={()=>setDraft('')}/>}</View>
+      <TextInput accessibilityLabel="棋谱注解" multiline value={draft} onChangeText={setDraft} editable={!saving}
+        placeholder="写下这一步的想法" placeholderTextColor={colors.secondaryText} style={styles.noteInput}/>
+      {!!error && <Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{error}</Text>}
+    </ScrollView>
+    <View style={styles.dialogFooter}><Pressable accessibilityRole="button" disabled={saving} onPress={close}
+      style={styles.cancelButton}><Text style={styles.cancelText}>取消</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={saving} onPress={save} style={styles.confirmButton}>
+        <Text style={styles.confirmText}>{saving?'保存中…':'保存注解'}</Text></Pressable></View>
+  </Sheet>;
 }
 
-function MovePicker({notation,cursor,annotations,onPick,onClose}:{
-  notation:{turn:PieceColor;name:string}[]; cursor:number; annotations:Record<number,string>; onPick:(ply:number)=>void; onClose:()=>void;
-}) {
+interface MoveListProps {
+  notation:{turn:PieceColor;name:string}[];
+  cursor:number;
+  annotations:Record<number,string>;
+  onPick:(ply:number)=>void;
+}
+
+function MoveList({notation,cursor,annotations,onPick}:MoveListProps) {
   const styles=useStyles();
-  const {height,fontScale}=useWindowDimensions();
+  const {fontScale}=useWindowDimensions();
   const rowHeight=Math.max(48,Math.ceil(fontScale*24)+16);
-  const sheetHeight=Math.min(height*0.78,600);
   const list=useRef<FlatList<(typeof notation)[number]>>(null);
-  const positioned=useRef(false);
-  return <DismissibleModal visible onClose={onClose} backdropStyle={styles.backdrop}>
-      <View accessibilityViewIsModal style={[styles.card,{height:sheetHeight}]}>
-        <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>着法列表</Text>
-          <Button label="关闭" onPress={onClose}/></View>
-        <FlatList ref={list} style={{flex:1,minHeight:0}} data={notation} initialNumToRender={Math.ceil(sheetHeight/rowHeight)}
-          keyExtractor={(_,i)=>String(i)} onContentSizeChange={(_,contentHeight)=>{
-            if(positioned.current || !list.current || !contentHeight) return;
-            positioned.current=true;
-            list.current.scrollToOffset({offset:Math.max(0,cursor-1)*rowHeight,animated:false});
-          }}
-          getItemLayout={(_,i)=>({index:i,length:rowHeight,offset:i*rowHeight})}
-          renderItem={({item,index})=><Pressable accessibilityRole="button" accessibilityState={{selected:cursor===index+1}}
-            onPress={()=>{onPick(index+1);onClose();}} style={[styles.moveChoice,{height:rowHeight},cursor===index+1 && styles.libraryTabActive]}>
-            <Text style={styles.status}>{index+1}. {item.turn==='red'?'红':'黑'}</Text>
-            <Text style={cursor===index+1 ? styles.buttonText : undefined}>{item.name}</Text>
-            {!!annotations[index+1] && <Text style={styles.recordDate}>有注解</Text>}
-          </Pressable>}/>
-      </View>
-    </DismissibleModal>;
+  const [height,setHeight]=useState(0);
+  useEffect(()=>{
+    if (!height || !notation.length) return;
+    const centered=(cursor-0.5)*rowHeight-height/2;
+    const offset=Math.max(0,Math.min(centered,notation.length*rowHeight-height));
+    list.current?.scrollToOffset({offset,animated:false});
+  },[cursor,height,notation.length,rowHeight]);
+  return <FlatList ref={list} style={styles.moveList} data={notation} extraData={cursor}
+    onLayout={e=>setHeight(e.nativeEvent.layout.height)} keyExtractor={(_,i)=>String(i)}
+    getItemLayout={(_,i)=>({index:i,length:rowHeight,offset:i*rowHeight})}
+    renderItem={({item,index})=>{
+      const selected=cursor===index+1;
+      const red=item.turn==='red';
+      return <Pressable accessibilityRole="button" accessibilityState={{selected}} aria-selected={selected}
+        accessibilityLabel={`第 ${index+1} 手，${red?'红方':'黑方'}，${item.name}${annotations[index+1]?'，有注解':''}`}
+        onPress={()=>onPick(index+1)} style={({pressed})=>[styles.moveChoice,{height:rowHeight},(selected || pressed) && styles.highlight]}>
+        <Text style={styles.moveIndex}>{index+1}.</Text>
+        <Text style={red?styles.redSide:styles.status}>{red?'红方':'黑方'}</Text>
+        <Text style={selected ? styles.buttonText : styles.moveName}>{item.name}</Text>
+        {!!annotations[index+1] && <Text style={styles.recordDate}>有注解</Text>}
+      </Pressable>;
+    }}/>;
+}
+
+function MovePicker({onClose,onPick,...props}:MoveListProps & {onClose:()=>void}) {
+  const styles=useStyles();
+  const {height}=useWindowDimensions();
+  const sheetHeight=Math.min(height*0.78,600);
+  return <Sheet visible onClose={onClose} style={{height:sheetHeight}}>
+    <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>着法列表</Text>
+      <Button label="关闭" onPress={onClose}/></View>
+    <MoveList {...props} onPick={ply=>{onPick(ply);onClose();}}/>
+  </Sheet>;
 }
 
 function DeleteReviewBranch({index,record,onDelete,onDone}:{index:number;record:GameRecord;
@@ -862,45 +1020,6 @@ export function RecordReviewScreen() {
 type StudyOrigin = {lineIndex:number;ply:number};
 type LiveStudy = {record:SavedRecord;ply:number};
 
-const boardHeightPerWidth=createBoardMetrics(1).height;
-
-function ReviewLayout({header,footer,details,renderTrend,showPredictions,children}:{
-  header:ReactNode; footer:ReactNode; details:ReactNode; renderTrend?:(height:number)=>ReactNode; showPredictions:boolean;
-  children:(width:number)=>ReactNode;
-}) {
-  const styles=useStyles();
-  const {width,height,fontScale}=useWindowDimensions();
-  const wide=width>height && width>=540;
-  const [frame,setFrame]=useState({width:0,height:0});
-  // Anchor the board to the viewport. Menu content, longer notes and incoming
-  // engine results share the space below it without changing its geometry.
-  const minPlotHeight=104;
-  const toolbarHeight=Math.max(44,Math.ceil(24*fontScale))+8;
-  const minSummary=renderTrend ? minPlotHeight+toolbarHeight : showPredictions
-    ? toolbarHeight+Math.ceil(22*fontScale)+52 : Math.max(60,Math.ceil(24*fontScale)+8);
-  const boardHeightLimit=Math.max(0,frame.height-(wide ? 0 : minSummary));
-  const boardWidth=Math.floor(Math.min(frame.width,boardHeightLimit/boardHeightPerWidth));
-  const spareHeight=frame.height-boardWidth*boardHeightPerWidth;
-  const plotHeight=Math.floor(Math.max(minPlotHeight,Math.min(240,wide ? frame.height/2 : spareHeight-toolbarHeight)));
-  const summarySpace=wide ? 0 : renderTrend ? plotHeight+toolbarHeight : minSummary;
-  const boardTop=Math.max(0,(spareHeight-summarySpace)/2);
-  const summary=<View style={styles.reviewSummary}>{renderTrend?.(plotHeight)}{details}</View>;
-  return <View style={[styles.screen,wide && styles.reviewSplit]}>
-    {!wide && header}
-    <View style={[styles.boardStage,{paddingTop:boardTop}]} onLayout={e=>{
-      const {width,height}=e.nativeEvent.layout;
-      setFrame(previous=>previous.width===width && previous.height===height ? previous : {width,height});
-    }}>
-      {boardWidth>0 && children(boardWidth)}
-      {!wide && <ScrollView style={styles.underBoard} keyboardShouldPersistTaps="handled">{summary}</ScrollView>}
-    </View>
-    <View style={wide && [styles.reviewRail,{width:Math.max(244,Math.min(380,width-height/boardHeightPerWidth))}]}>
-      {wide && <>{header}<ScrollView style={styles.railBody} contentContainerStyle={styles.railContent}>{summary}</ScrollView></>}
-      {footer}
-    </View>
-  </View>;
-}
-
 function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,replayOptions}:{
   id:string;source?:string;batch?:string;gameId?:string;number?:string;folder?:string;liveStudy?:LiveStudy;onReturn?:()=>void;
   replayOptions?:(close:(afterDismiss?:()=>void)=>void,lineIndex:number,cursor:number)=>ReactNode;
@@ -920,6 +1039,8 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   const [cursor,setCursor]=useState(0);
   const {view}=useLocalSearchParams<{view?:string}>();
   const page:ReviewPage=view==='trend' || view==='analysis' ? view : 'record';
+  const layout=useWindowLayout();
+  const {roomy,split,fontScale}=layout;
   const [analysisMode,setAnalysisMode]=useState<ReviewAnalysisMode>('normal');
   const [showAnalysisArrow,setShowAnalysisArrow]=useState(true);
   const [lineIndex,setLineIndex]=useState(-1);
@@ -1087,7 +1208,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   const note=review?.annotations[cursor]??'';
   const moveName=notation[cursor-1]?.name;
   const title=page==='trend'?'局势图':page==='analysis'?'自我分析':liveStudy?'打谱':record?.title??'棋谱';
-  const header=<View style={styles.reviewHeader}>
+  const header=<View style={[styles.reviewHeader,roomy && styles.tabletHeader,split && styles.railHeader]}>
     <Pressable accessibilityRole="button" accessibilityLabel={home?'返回首页':liveStudy?'返回对局':fromReplay?'返回打谱':'返回棋谱列表'}
       style={styles.iconButton} onPress={()=>{if(onReturn) onReturn(); else router.dismissTo(destination);}}>
       <AppIcon name="back" color={palette.accent} size={20}/>
@@ -1106,6 +1227,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     {review && page==='analysis' && <SelfAnalysisPanel result={analysis.result} turn={position?.turn??review.turn} busy={analysis.busy}
       error={analysis.error} onRetry={analysis.retry} refreshing={analysis.refreshing} onReanalyze={reanalyze}
       onPlayMove={best && !saving && !conflict ? ()=>studyPress(best.to,best.from) : undefined}/>}
+    {roomy && review && page==='record' && !notation.length && <Text style={styles.status}>在棋盘上走子，开始推演。着法会按顺序显示在这里。</Text>}
     {page==='record' && !!note && <Pressable accessibilityRole="button" accessibilityLabel={'当前着法注解：'+note}
       style={styles.notePreview} onPress={()=>{stop();setDialog('note');}}>
       <Text numberOfLines={2} style={styles.noteText}>{note}</Text>
@@ -1115,9 +1237,9 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     {conflict && <Button label="重新载入最新棋谱" onPress={()=>setRetry(v=>v+1)}/>}
     {!review && (error ? <Button label="重新加载棋谱" onPress={()=>setRetry(v=>v+1)}/> : <Text style={styles.status}>正在读取棋谱…</Text>)}
   </>;
-  const footer=review && <View style={styles.reviewFooter}>
+  const footer=review && <View style={[styles.reviewFooter,split && styles.railBar]}>
     <ReplayNavigation cursor={cursor} length={review.history.length} onSelect={select}/>
-    <ReviewMenu page={page} onSelectPage={selectPage} lines={lines} lineIndex={lineIndex} onSelectLine={selectLine}
+    <ReviewMenu page={page} onSelectPage={selectPage} showPages={!roomy} lines={lines} lineIndex={lineIndex} onSelectLine={selectLine}
       mode={analysisMode} onModeChange={setAnalysisMode} showHints={showAnalysisArrow} onShowHintsChange={setShowAnalysisArrow}
       onOpen={stop}>{close=><>
         {record && <Text style={styles.recordTitle}>{record.title}</Text>}
@@ -1140,8 +1262,22 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
         {replayOptions?.(close,lineIndex,cursor)}
     </>}</ReviewMenu>
   </View>;
+  const toolbarHeight=Math.max(44,Math.ceil(24*fontScale))+8;
+  const minPanelHeight=roomy ? 232 : renderTrend ? 104+toolbarHeight : page==='analysis'
+    ? toolbarHeight+Math.ceil(22*fontScale)+52 : Math.max(60,Math.ceil(24*fontScale)+8);
+  function panel(height:number) {
+    const moves=roomy && review && notation.length>0 && (split || page==='record');
+    const plotHeight=Math.floor(Math.max(104,Math.min(240,split ? height/3 : height-toolbarHeight-(roomy?80:0))));
+    return <View style={[styles.panelScroll,roomy && styles.reviewPanel]}>
+      {roomy && <ReviewPagePicker page={page} onSelectPage={selectPage}/>}
+      <ScrollView style={moves ? styles.reviewNotes : styles.panelScroll} keyboardShouldPersistTaps="handled">
+        <View style={!roomy && styles.reviewSummary}>{renderTrend?.(plotHeight)}{details}</View>
+      </ScrollView>
+      {moves && <MoveList notation={notation} cursor={cursor} annotations={review.annotations} onPick={select}/>}
+    </View>;
+  }
   return <>
-    <ReviewLayout header={header} details={details} renderTrend={renderTrend} showPredictions={page==='analysis'} footer={footer}>{boardWidth=>review && position &&
+    <BoardWorkspace layout={layout} header={header} footer={footer} fullBleed minPanelHeight={minPanelHeight} panel={panel}>{boardWidth=>review && position &&
       <View style={styles.boardShadow}><Board maxWidth={boardWidth} darkAppearance={palette.darkBoard} flipped={game.settings.flipped}
         variationArrows={page==='record' && !selected ? boardArrows : undefined}
         onSelectVariation={page==='record' && upcomingFork?index=>selectLine(index,upcomingFork.ply):undefined}
@@ -1151,7 +1287,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
         state={{pieces:position.pieces,turn:position.turn,selected,legalTargets:studyInput?.legalTargets??[],lastMove:lastStep?.move}}/>
         {notice && <CheckNotice label={notice} key={lineIndex+':'+cursor+':'+notice}/>}
       </View>}
-    </ReviewLayout>
+    </BoardWorkspace>
     {review && dialog==='moves' && <MovePicker notation={notation} cursor={cursor} annotations={review.annotations} onPick={select} onClose={()=>setDialog(null)}/>}
     {dialog==='note' && <MoveAnnotation ply={cursor} name={moveName} note={note} onSave={saveNote} onClose={()=>setDialog(null)}/>}
   </>;
@@ -1218,9 +1354,11 @@ function LiveReplay({initialPly}:{initialPly:number}) {
   </>;
 }
 export default function App() {
+  const {columns}=useWindowLayout();
   const styles=useStyles();
   const {reviewFromStart,game,hold,setHold,dialog,setDialog,editing,setEditing}=useSession();
   const path=usePathname();
+  const display=useFullscreenBoard();
   const [menu,setMenu]=useState(false);
   const [menuAction,setMenuAction]=useState<'resign'|'restart'|null>(null);
   const [openResultId,setOpenResultId]=useState<string|null>(null);
@@ -1244,6 +1382,11 @@ export default function App() {
     dismissResult();
     reviewFromStart();
   }
+  function swapAndReplay() {
+    dismissResult();
+    game.rematch?.();
+    setHold(false);
+  }
   function open(mode: 'new' | 'settings') {
     setDraft(game.settings);
     setTimeDraft(editMoveTime(game.settings));
@@ -1261,50 +1404,59 @@ export default function App() {
     <>
       {editing ? <SetupEditor initial={game.state.pieces} side={game.turn} onCancel={()=>setEditing(false)}
           onSave={(pieces,turn)=>{game.startSetup(pieces,turn);setEditing(false);setHold(false);}} /> :
-      <BoardScreen bar={<>
+      <BoardScreen display={display} bar={<>
         <BoardAction icon="menu" label="菜单" onPress={()=>{setMenuAction(null);setMenu(true);}}/>
         <BoardAction icon="sliders" label="设置" onPress={()=>{setMenuAction(null);open('settings');}}/>
         <BoardAction icon="undo" label="悔棋" disabled={!game.canUndo} onPress={undo}/>
         <BoardAction icon="book" label="打谱" onPress={()=>router.push('/replay')}/>
         <BoardAction icon="hint" label="提示" disabled={game.finished || game.settings[game.turn]==='ai'} onPress={game.requestHint}/>
       </>}>
-          <View style={styles.gameInfo}><Text style={styles.recordTitle}>{game.settings.red===game.settings.black?(game.settings.red==='human'?'红黑双方轮流落子':'电脑自动行棋'):(game.settings.level===undefined?'AI':levels[game.settings.level]+' AI')+' · '+(game.settings.red==='human'?'你执红':'你执黑')}</Text>
-            <Text style={styles.status}>第 {game.length} 手</Text></View>
           {game.finished && <View style={styles.actions}><SaveRecordButton key={game.id}/>
+            {game.rematch && <Button label="换色再战" onPress={swapAndReplay}/>}
             <Button label="对局结果" onPress={()=>setOpenResultId(game.id)}/>
             <Button label="复盘本局" onPress={reviewFromStart}/></View>}
-          {game.engineError && <Button label="重试 C++ 行棋" onPress={game.retry} />}
+          {game.engineError && <View style={styles.settingBlock}>
+            <Text accessibilityRole="alert" style={styles.engineAlert}>{game.engineError}</Text>
+            <View style={styles.actions}>
+              <Button label={`重试 ${engineLabels[game.engine]} 行棋`} onPress={game.retry}/>
+              <Button label="切换引擎" onPress={()=>open('settings')}/>
+            </View>
+          </View>}
           {hold && <Button label="继续对局" onPress={()=>setHold(false)}/>}
-          {game.engineError && <Text>{game.engineError}</Text>}
-          {game.settings.candidatePanel && <>
-            {game.liveEvaluation ? <Text>AI 搜索中　评分 {formatScore(game.liveEvaluation.score, game.turn)}　深度 {game.liveEvaluation.depth} 层</Text>
-              : game.lastAI && <Text>{game.lastAI.sample.timing?.path === 'cpp' ? 'C++' : 'AI'} 上一步　{game.lastAI.name}　{game.lastAI.evaluation
+          {game.settings.showScore && (
+            game.liveEvaluation ? <Text>AI 搜索中　评分 {formatScore(game.liveEvaluation.score, game.turn)}　深度 {game.liveEvaluation.depth} 层</Text>
+              : game.lastAI && <Text>{searchLabel(game.lastAI.sample.timing)} 上一步　{game.lastAI.name}　{game.lastAI.evaluation
                 ? `评分 ${formatScore(game.lastAI.evaluation.score, game.lastAI.turn)}　${game.lastAI.sample.timing?.graph ? (game.lastAI.sample.timing.graph.distance === null ? '残局图和棋' : '距终局 ' + game.lastAI.sample.timing.graph.distance + ' 手') : '深度 ' + game.lastAI.evaluation.depth + ' 层'}`
                 : game.lastAI.sample.timing?.book === 'chessdb-opening' ? '云库开局'
                 : game.lastAI.sample.timing?.book === 'chessdb-endgame' ? '云库残局'
-                : game.lastAI.sample.source === 'book' ? '开局谱' : game.lastAI.sample.source === 'forced' ? '唯一合法着' : '备用着法 · 暂无评分'}</Text>}
-            <MoveAnalysis moves={game.candidates} turn={game.turn} finished={game.finished} computer={game.settings[game.turn] === 'ai'} />
-          </>}
+                : game.lastAI.sample.timing?.tablebase ? tableResultText(game.lastAI.sample.timing.tablebase)
+                : game.lastAI.sample.timing?.path === 'local' ? (game.lastAI.sample.timing.localOutcome===1?'已验证保胜':game.lastAI.sample.timing.localOutcome===0?'已验证守和':'已验证最优应对')
+                : game.lastAI.sample.source === 'book' ? '开局谱' : game.lastAI.sample.source === 'forced' ? '唯一合法着' : '备用着法 · 暂无评分'}</Text>
+          )}
+          {game.settings.candidatePanel && <MoveAnalysis moves={game.candidates} turn={game.turn}
+            finished={game.finished} computer={game.settings[game.turn] === 'ai'} />}
           {game.showHints && <View>
             <Text style={styles.label}>走法提示</Text>
             <Text>{game.hintText}</Text>
           </View>}
       </BoardScreen>}
-      <DismissibleModal visible={menu || showResult} onClose={menu ? ()=>setMenu(false) : dismissResult} backdropStyle={styles.backdrop}>
-        {showResult && <View accessibilityViewIsModal style={styles.card}>
+      <Sheet visible={menu || showResult} onClose={menu ? ()=>setMenu(false) : dismissResult}>
+        {showResult && <>
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.heading}>对局结束</Text>
             <Button label="查看棋盘" onPress={dismissResult}/>
           </View>
           <ScrollView style={styles.settingsScroll} contentContainerStyle={styles.form}>
             <Text style={styles.recordTitle}>{game.status}</Text>
+            {game.settings.red==='ai' && game.settings.black==='ai' && <Text>{engineMatchLabel(game.settings)}</Text>}
             <Text style={styles.status}>共 {game.length} 手{game.started && game.updated ? ' · 用时 '+durationText(game.updated-game.started) : ''}</Text>
             {game.canUndo && <Primary label="悔棋重走" onPress={undo}/>}
+            {game.rematch && <Button label="换色再战" onPress={swapAndReplay}/>}
             <Button label="复盘本局" onPress={reviewResult}/>
             <Button label="再来一局" onPress={()=>{game.apply(game.settings,'red',true);setHold(false);}}/>
           </ScrollView>
-        </View>}
-        {menu && <View style={styles.card}><ScrollView contentContainerStyle={styles.form}>
+        </>}
+        {menu && <ScrollView contentContainerStyle={styles.form}>
           <Text style={styles.heading}>对局菜单</Text>
           {menuAction ? <>
             <Text>{menuAction==='resign'?'确定认输并结束本局吗？':'确定重新开始本局吗？'}</Text>
@@ -1315,70 +1467,79 @@ export default function App() {
               setMenu(false);setMenuAction(null);
             }}/>
           </> : <>
+          <Button label="全屏棋盘" onPress={()=>{setMenu(false);display.enter();}}/>
           <Button label="保存并返回首页" onPress={()=>{setMenu(false);router.replace('/');}}/>
           {!game.finished && <Button label="认输" onPress={()=>setMenuAction('resign')}/>}
-          <SaveRecordButton label="保存对局"/>
+          <SaveRecordButton label="保存对局" secondary/>
           <Button label="我的棋谱" onPress={()=>{setMenu(false);router.push('/records');}}/>
-          <Button label="开始新局" onPress={()=>{setMenu(false);open('new');}}/>
+          <Primary label="开始新局" onPress={()=>{setMenu(false);open('new');}}/>
           <Button label="重开本局" onPress={()=>setMenuAction('restart')}/>
           <Button label="摆设棋局" onPress={()=>{setMenu(false);setEditing(true);}}/>
           <Button label="关闭" onPress={()=>setMenu(false)}/></>}
-        </ScrollView></View>}
-      </DismissibleModal>
-      <DismissibleModal visible={!!dialog} onClose={()=>setDialog(null)} backdropStyle={styles.backdrop}>
-          <View style={styles.card}>
-          <ScrollView style={styles.settingsScroll} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-            <Text accessibilityRole="header" style={styles.heading}>{dialog === 'new' ? '开始新局' : '对局设置'}</Text>
-            {(['red', 'black'] as const).map(color =>
-              <Choice key={color} label={color === 'red' ? '红方' : '黑方'} options={['玩家', 'AI 电脑']}
-                value={draft[color] === 'human'} change={human => setDraft({ ...draft, [color]: human ? 'human' : 'ai' })} />)}
-            <Choice label={dialog === 'new' ? '先手方' : '行棋方'} options={['红方', '黑方']}
-              value={side === 'red'} change={red => setSide(red ? 'red' : 'black')} />
-            <Choice label="预测箭头" options={['开','关']} value={draft.predictionArrow}
-              change={predictionArrow=>setDraft({...draft,predictionArrow})}/>
-            <Choice label="候选着法面板" options={['开','关']} value={draft.candidatePanel}
-              change={candidatePanel=>setDraft({...draft,candidatePanel})}/>
-            <Choice label="走法提示" options={['开', '关']} value={draft.hints}
-              change={hints => setDraft({ ...draft, hints })} />
-            {draft.red!==draft.black && <PonderSetting enabled={draft.ponder===true}
-              change={ponder=>setDraft(current=>({...current,ponder}))}/>}
-            {dialog === 'settings' && <>
-              <CloudBookSettings settings={draft} change={patch=>setDraft(current=>({...current,...patch}))}/>
-              <Choice label="背景音乐" options={['开', '关']} value={draft.music}
-                change={music => setDraft({ ...draft, music })} />
-              <Choice label="行棋音效" options={['开', '关']} value={draft.soundEffects}
-                change={soundEffects => setDraft({ ...draft, soundEffects })} />
-            </>}
-            {usesCpp && <View style={styles.row}><Text style={styles.label}>搜索线程</Text>
-              {(['auto', 1, 2, 4] as const).map(n => <Pressable key={n} accessibilityRole="radio"
-                accessibilityState={{checked:draft.cppThreads === n}} onPress={() => setDraft({...draft, cppThreads:n})}
-                style={[styles.option, draft.cppThreads === n && styles.active]}>
-                <Text style={draft.cppThreads === n && styles.activeText}>{n === 'auto' ? '自动' : n + ' 线程'}</Text>
-              </Pressable>)}
-            </View>}
-            <TimeSetting draft={timeDraft} change={setTimeDraft}/>
-            {dialog === 'settings' && <View>
-              <Text style={styles.heading}>AI 性能采样（{game.samples.length}/30）</Text>
-              <Text>记录最近的 AI 搜索和备用着法。整步耗时从本次思考开始计至提交落子。</Text>
-              {game.samples.length > 0 && <Text selectable>{sampleSummary(game.samples)}</Text>}
-              {game.samples.length > 0 && <Button label={showSamples ? '收起采样数据' : '查看采样数据'} onPress={() => setShowSamples(!showSamples)} />}
-              {showSamples && <Text selectable>{JSON.stringify(game.samples)}</Text>}
-              {game.samples.map((s, i) => <Text selectable key={i}>
-                {s.ply}. {s.name}　{s.timing?.path ?? '未知路径'}{s.timing?.workers ? ' ×' + s.timing.workers : ''}　{s.timing?.graph ? `残局图 · ${s.timing.graph.positions} 局面 · ${s.timing.graph.cached ? '复用' : '首次求解'}` : `${s.depth} 层`}　预算 {s.timing?.budget ?? '—'} ms　搜索 {s.timing?.searchMs ?? '—'} ms　整步 {s.totalMs} ms{s.timing?.ponderMs !== undefined ? `　采用预搜 · ${s.timing.ponderMs} ms` : ''}{s.source === 'backup' ? '（备用）' : ''}
-              </Text>)}
-            </View>}
-          </ScrollView>
-          <View style={styles.dialogFooter}>
-            <Pressable accessibilityRole="button" style={styles.cancelButton} onPress={()=>setDialog(null)}>
-              <Text style={styles.cancelText}>取消</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" disabled={!time} accessibilityState={{disabled:!time}}
-              style={[styles.confirmButton,!time && styles.disabled]} onPress={confirm}>
-              <Text style={styles.confirmText}>确定</Text>
-            </Pressable>
+        </ScrollView>}
+      </Sheet>
+      <Sheet visible={!!dialog} onClose={()=>setDialog(null)} style={columns && {maxWidth:940}}>
+        <ScrollView style={styles.settingsScroll} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+          <Text accessibilityRole="header" style={styles.heading}>{dialog === 'new' ? '开始新局' : '对局设置'}</Text>
+          <View style={columns ? entryStyles.columns : styles.formStack}>
+            <View style={columns ? entryStyles.column : styles.formStack}>
+              {(['red', 'black'] as const).map(color =>
+                <Choice key={color} label={color === 'red' ? '红方' : '黑方'} options={['玩家', 'AI 电脑']}
+                  value={draft[color] === 'human'} change={human => setDraft({ ...draft, [color]: human ? 'human' : 'ai' })} />)}
+              <Choice label={dialog === 'new' ? '先手方' : '行棋方'} options={['红方', '黑方']}
+                value={side === 'red'} change={red => setSide(red ? 'red' : 'black')} />
+              <EngineChoices settings={draft} change={patch=>setDraft(current=>({...current,...patch}))}/>
+              {usesCpp && ((draft.red==='ai' && draft.redEngine!=='js') || (draft.black==='ai' && draft.blackEngine!=='js')) &&
+              <View style={styles.row}><Text style={styles.label}>C++ 线程</Text>
+                {(['auto', 1, 2, 4] as const).map(n => <Pressable key={n} accessibilityRole="radio"
+                  aria-checked={draft.cppThreads === n} accessibilityState={{checked:draft.cppThreads === n}} onPress={() => setDraft({...draft, cppThreads:n})}
+                  style={[styles.option, draft.cppThreads === n && styles.active]}>
+                  <Text style={draft.cppThreads === n && styles.activeText}>{n === 'auto' ? '自动' : n + ' 线程'}</Text>
+                </Pressable>)}
+              </View>}
+              <TimeSetting draft={timeDraft} change={setTimeDraft}/>
+            </View>
+            <View style={columns ? entryStyles.column : styles.formStack}>
+              <Choice label="预测箭头" options={['开','关']} value={draft.predictionArrow}
+                change={predictionArrow=>setDraft({...draft,predictionArrow})}/>
+              <Choice label="候选着法面板" options={['开','关']} value={draft.candidatePanel}
+                change={candidatePanel=>setDraft({...draft,candidatePanel})}/>
+              <Choice label="显示评分" options={['开','关']} value={draft.showScore}
+                change={showScore=>setDraft({...draft,showScore})}/>
+              <Choice label="走法提示" options={['开', '关']} value={draft.hints}
+                change={hints => setDraft({ ...draft, hints })} />
+              {draft.red!==draft.black && gameEngine(draft, side)!=='js' && <PonderSetting enabled={draft.ponder===true}
+                change={ponder=>setDraft(current=>({...current,ponder}))}/>}
+              {dialog === 'settings' && <>
+                {usesOpeningBooks(draft, side) && <BookSettings settings={draft} change={patch=>setDraft(current=>({...current,...patch}))}/>}
+                <Choice label="背景音乐" options={['开', '关']} value={draft.music}
+                  change={music => setDraft({ ...draft, music })} />
+                <Choice label="行棋音效" options={['开', '关']} value={draft.soundEffects}
+                  change={soundEffects => setDraft({ ...draft, soundEffects })} />
+              </>}
+            </View>
           </View>
-          </View>
-      </DismissibleModal>
+          {dialog === 'settings' && <View>
+            <Text style={styles.heading}>AI 性能采样（{game.samples.length}/30）</Text>
+            <Text>记录最近的 AI 搜索和备用着法。整步耗时从本次思考开始计至提交落子。</Text>
+            {game.samples.length > 0 && <Text selectable>{sampleSummary(game.samples)}</Text>}
+            {game.samples.length > 0 && <Button label={showSamples ? '收起采样数据' : '查看采样数据'} onPress={() => setShowSamples(!showSamples)} />}
+            {showSamples && <Text selectable>{JSON.stringify(game.samples)}</Text>}
+            {game.samples.map((s, i) => <Text selectable key={i}>
+              {s.ply}. {s.turn==='red'?'红':'黑'} {s.name}　{searchLabel(s.timing)}{s.timing?.path==='worker'?' Worker':s.timing?.path==='sync'?' 同步':''}{s.timing?.workers ? ' ×' + s.timing.workers : ''}　{s.timing?.tablebase ? tableResultText(s.timing.tablebase) : s.timing?.graph ? `残局图 · ${s.timing.graph.positions} 局面 · ${s.timing.graph.cached ? '复用' : '首次求解'}` : `${s.depth} 层`}　预算 {s.timing?.budget ?? '—'} ms　搜索 {s.timing?.searchMs ?? '—'} ms　整步 {s.totalMs} ms{s.timing?.ponderMs !== undefined ? `　采用预搜 · ${s.timing.ponderMs} ms` : ''}{s.source === 'backup' ? '（备用）' : ''}
+            </Text>)}
+          </View>}
+        </ScrollView>
+        <View style={styles.dialogFooter}>
+          <Pressable accessibilityRole="button" style={styles.cancelButton} onPress={()=>setDialog(null)}>
+            <Text style={styles.cancelText}>取消</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={!time} accessibilityState={{disabled:!time}}
+            style={[styles.confirmButton,!time && styles.disabled]} onPress={confirm}>
+            <Text style={styles.confirmText}>确定</Text>
+          </Pressable>
+        </View>
+      </Sheet>
     </>
   );
 }
@@ -1387,7 +1548,8 @@ function createStyles(p:AppAppearance) {
   return StyleSheet.create({
     screen:{flex:1,backgroundColor:p.bg},
     root:{flex:1,backgroundColor:p.bg},
-    pageContent:{width:'100%',maxWidth:640,alignSelf:'center',paddingHorizontal:20,paddingTop:14,paddingBottom:36,gap:14},
+    expandedPage:{maxWidth:1024,gap:20,paddingHorizontal:32,paddingTop:24},
+    pageContent:{width:'100%',maxWidth:800,alignSelf:'center',paddingHorizontal:20,paddingTop:14,paddingBottom:36,gap:14},
     largeTitleRow:{minHeight:59,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
     largeTitle:{fontSize:33,lineHeight:42,fontWeight:'700',letterSpacing:-1.2,color:p.text},
     libraryTitle:{width:'100%',maxWidth:640,alignSelf:'center',paddingHorizontal:20,paddingTop:14,minHeight:79,
@@ -1405,11 +1567,27 @@ function createStyles(p:AppAppearance) {
     navItem:{flex:1,minHeight:54,gap:3,alignItems:'center',justifyContent:'center'},
     tabLabel:{fontSize:12,color:p.secondaryText}, selectedTab:{fontWeight:'600',color:p.accent},
     body:{flex:1,minHeight:0,alignItems:'center',gap:10},
-    columns:{flexDirection:'row',justifyContent:'center',alignItems:'flex-start'},
-    details:{flex:1,width:'100%',maxWidth:640,minHeight:0},
-    detailsContent:{paddingHorizontal:16,paddingTop:8,paddingBottom:20,gap:10}, sidebar:{maxWidth:300},
+    details:{flex:1,width:'100%',maxWidth:800,minHeight:0},
+    detailsContent:{paddingHorizontal:16,paddingTop:8,paddingBottom:20,gap:10},
+    panelScroll:{flex:1,minHeight:0},
+    tabletContent:{paddingHorizontal:0,paddingTop:16,gap:12},
+    railContent:{paddingHorizontal:0,paddingTop:12,paddingBottom:12,gap:12},
+    boardTitle:{flex:1,minWidth:0,flexDirection:'row',justifyContent:'space-evenly',gap:8,alignItems:'center'},
+    stackedTitle:{flexDirection:'column',gap:4},
+    tabletHeader:{paddingHorizontal:24,minHeight:72},railHeader:{paddingHorizontal:0},
+    tabletStatus:{fontSize:16,lineHeight:22,textAlign:'center'},
+    turnIndicator:{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:10,paddingVertical:6},
+    turnDot:{width:10,height:10,borderRadius:5},turnText:{fontSize:16,fontWeight:'600',textAlign:'center',flexShrink:1},
+    players:{flexDirection:'row',alignItems:'center',gap:8,padding:8,paddingRight:12,borderRadius:18,backgroundColor:p.surface},
+    player:{flexDirection:'row',alignItems:'center',gap:4,borderRadius:12,minHeight:62,paddingHorizontal:6,paddingVertical:4},
+    playerImage:{width:56,height:56},highlight:{backgroundColor:p.tint},
+    recent:{padding:14,gap:10,borderRadius:16,backgroundColor:p.surface},
+    recentGrid:{flexDirection:'row',flexWrap:'wrap'},recentMove:{width:'50%',minHeight:38,borderRadius:9,paddingHorizontal:6,
+      flexDirection:'row',alignItems:'center',gap:7},
+    moveName:{flexShrink:1,fontSize:16,fontWeight:'500'},redSide:{fontSize:14,color:p.danger},
     bar:{minHeight:56,flexDirection:'row',alignItems:'center',justifyContent:'space-around',
       borderTopWidth:StyleSheet.hairlineWidth,borderColor:p.separator,backgroundColor:p.surface},
+    railBar:{borderTopWidth:0,minHeight:64,paddingHorizontal:4,borderRadius:16},
     actions:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:6},
     button:{minHeight:44,paddingHorizontal:12,borderRadius:11,justifyContent:'center',backgroundColor:p.surface},
     buttonText:{fontSize:16,fontWeight:'500',color:p.accent},
@@ -1419,22 +1597,20 @@ function createStyles(p:AppAppearance) {
     recordRow:{minHeight:70,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:16,paddingVertical:12,backgroundColor:p.surface},
     recordSummary:{flex:1,gap:5}, recordTitle:{fontSize:17,fontWeight:'600',color:p.text},
     recordDate:{fontSize:13,lineHeight:18,color:p.secondaryText},
-    reviewSplit:{flexDirection:'row'},
-    boardStage:{flex:1,minWidth:0,minHeight:0,alignItems:'center'},
-    underBoard:{flex:1,minHeight:0,width:'100%'},
-    reviewRail:{minHeight:0,borderLeftWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
-    railBody:{flex:1},railContent:{flexGrow:1,justifyContent:'center'},
+    reviewPanel:{paddingVertical:12,gap:10},
+    reviewNotes:{flexGrow:0,flexShrink:1,maxHeight:'55%'},
     reviewHeader:{minHeight:44,paddingRight:12,flexDirection:'row',alignItems:'center',gap:6},
     reviewTitle:{flex:1,minWidth:0,fontSize:18,fontWeight:'600',color:p.text},
     reviewSummary:{width:'100%',maxWidth:640,alignSelf:'center',paddingHorizontal:8},
     reviewFooter:{flexDirection:'row',alignItems:'center',borderTopWidth:StyleSheet.hairlineWidth,borderColor:p.separator,backgroundColor:p.surface},
     notePreview:{minHeight:44,padding:6,justifyContent:'center'},
     noteHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
-    moveChoice:{flexDirection:'row',alignItems:'center',gap:16,paddingHorizontal:20,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
+    moveList:{flex:1,minHeight:0,backgroundColor:p.surface,borderRadius:14},
+    moveIndex:{minWidth:36,color:p.secondaryText,fontSize:14,fontVariant:['tabular-nums']},
+    moveChoice:{flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:16,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
     noteText:{fontSize:16,lineHeight:23,color:p.text,paddingBottom:8},
     noteInput:{minHeight:100,maxHeight:170,fontSize:16,lineHeight:23,textAlignVertical:'top',padding:12,borderRadius:12,color:p.text,backgroundColor:p.secondarySurface},
-    pressed:{opacity:0.72},disabled:{opacity:0.44},backdrop:{flex:1,backgroundColor:p.backdrop,justifyContent:'flex-end',alignItems:'center'},
-    card:{width:'100%',maxWidth:520,maxHeight:'90%',backgroundColor:p.surface,borderTopLeftRadius:22,borderTopRightRadius:22,overflow:'hidden'},
+    pressed:{opacity:0.72},disabled:{opacity:0.44},formStack:{gap:12},
     settingsScroll:{flexGrow:0,flexShrink:1,minHeight:0},form:{paddingHorizontal:20,paddingVertical:18,gap:12},
     dialogFooter:{flexDirection:'row',flexShrink:0,gap:12,padding:16,borderTopWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
     cancelButton:{flex:1,minHeight:48,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:p.secondarySurface},
@@ -1443,6 +1619,13 @@ function createStyles(p:AppAppearance) {
     row:{minHeight:48,flexDirection:'row',alignItems:'center',gap:6},label:{flex:1,fontSize:15,fontWeight:'500',color:p.text},
     option:{minHeight:44,minWidth:50,paddingHorizontal:10,justifyContent:'center',alignItems:'center',borderRadius:10,backgroundColor:p.secondarySurface},
     settingBlock:{gap:8},options:{flexDirection:'row',flexWrap:'wrap',gap:8},
+    engineHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
+    swapButton:{minHeight:44,justifyContent:'center',paddingHorizontal:4},
+    engineGroup:{gap:8,padding:10,borderRadius:16,backgroundColor:p.surface},
+    engineRow:{flexDirection:'row',alignItems:'center',gap:6},
+    engineSide:{fontWeight:'600',fontSize:15,marginRight:4},
+    engineOption:{flex:1,minHeight:44,justifyContent:'center',alignItems:'center',borderRadius:10,backgroundColor:p.secondarySurface},
+    engineText:{fontSize:14,textAlign:'center'},engineAlert:{color:p.danger,fontSize:15,lineHeight:22},
     timeField:{minHeight:48,flexDirection:'row',alignItems:'center',gap:8},
     timeInput:{minWidth:74,minHeight:44,paddingHorizontal:12,borderRadius:10,backgroundColor:p.secondarySurface,
       fontSize:16,color:p.text},

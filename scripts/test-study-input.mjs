@@ -29,7 +29,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
 } });
 const { studyBoardInput } = await import('../src/xiangqi/studyInput.ts');
 const { encode } = await import('../src/xiangqi/setup.ts');
-const { restoreGameRecord, restoreGameSession, advanceStudyReview, reviewCheckNotice, ponderChildInput, undoGameMove } =
+const { restoreGameRecord, restoreGameSession, rematchWithSwappedEngines, advanceStudyReview, reviewCheckNotice, ponderChildInput, undoGameMove, endgameMatch, serializeRecord } =
   await import('../src/xiangqi/useGame.ts');
 const { recordLine } = await import('../src/xiangqi/recordFormat.ts');
 const { setSearch } = await import('data:text/javascript,' + encodeURIComponent(nativeImports['./analysisClient']));
@@ -54,6 +54,90 @@ function mateFixture(human) {
 
 const searched = (fx,fy,tx,ty,score=38,depth=9) =>
   ({best:{fx,fy,tx,ty,score,depth}, timing:{path:'cpp',searchMs:312,nodes:5698}});
+
+test('endgame matches restore only the displayed prefix and retain engine choices and rule history',()=>{
+  for (const player of ['red','black']) {
+    const {record}=mateFixture(player);
+    const preferences={redEngine:'js',blackEngine:'cpp',localEndgame:false,moveTimeMs:2300,cppThreads:2};
+    const prefix={...record,cursor:1,pgnHeaders:{Title:'irrelevant'},variations:[{parent:-1,start:0,moves:record.moves}]};
+    const original=structuredClone(prefix);
+    const game=endgameMatch(prefix,player,preferences);
+    const saved=JSON.parse(serializeRecord(game,null));
+    assert.deepEqual(prefix,original);
+    assert.ok(game.created && !game.selfplayOpening && !game.sound && !game.archived);
+    assert.equal(game.turn,record.moves[1][0]);
+    assert.equal(game.settings[player],'human');
+    assert.equal(game.settings[game.turn],'ai');
+    assert.equal(game.settings.flipped,player==='black');
+    for (const [name,value] of Object.entries(preferences)) assert.equal(game.settings[name],value);
+    assert.deepEqual(saved.moves,[record.moves[0]]);
+    assert.deepEqual(saved.annotations,{});
+    assert.ok(!saved.result && !saved.variations && !saved.pgnHeaders);
+    assert.deepEqual(reversibleHistory(encode(game.pieces),game.turn,game.history).moves,[record.moves[0].slice(1).join('')]);
+    assert.throws(()=>endgameMatch(record,player,preferences),/已结束/);
+    assert.throws(()=>endgameMatch({...prefix,cursor:3},player,preferences),/手数/);
+    assert.throws(()=>endgameMatch({...prefix,initialTurn:game.turn},player,preferences),/第 1 手无效/);
+  }
+});
+
+test('a live endgame cannot continue beyond a drawn prefix or through an illegal long check',()=>{
+  const setup='000c00000/000000000/000000000/000010000/000000000/000000000/000000000/000000000/000000000/000005000';
+  const match=(line,count)=>endgameMatch({setup,initialTurn:'red',cursor:count,
+    moves:Array.from({length:count},(_,i)=>[i%2?'black':'red',...Array.from(line[i%4],Number)])},'red',{});
+  const quiet=['4344','3031','4443','3130'];
+  assert.equal(match(quiet,7).history.length,7);
+  assert.throws(()=>match(quiet,8),/已结束/);
+  assert.throws(()=>match(quiet,9),/已和棋/);
+  assert.throws(()=>match(['4333','3040','3343','4030'],9),/第 9 手无效/);
+});
+
+test('resume merges older settings and remembers valid per-side engine overrides', () => {
+  const {record,settings} = mateFixture('red');
+  const session = {id:'old',body:JSON.stringify(record),settings};
+  const preferences = {...settings,redEngine:'js',blackEngine:'cpp'};
+  assert.deepEqual(restoreGameSession(session,preferences).settings,preferences);
+  const overrides = {...settings,redEngine:'cpp',blackEngine:'unknown'};
+  assert.deepEqual(restoreGameSession({...session,settings:overrides},preferences).settings,
+    {...settings,redEngine:'cpp',blackEngine:'auto'});
+  assert.deepEqual(restoreGameSession(session,settings).settings,{...settings,redEngine:'auto',blackEngine:'auto'});
+});
+
+test('resuming a game restores score visibility independently of the candidate panel', () => {
+  const {record,settings} = mateFixture('red');
+  for (const candidatePanel of [true,false]) {
+    const session = {id:'game',body:JSON.stringify(record),settings:{...settings,candidatePanel}};
+    for (const showScore of [true,false]) {
+      const preferences = {...settings,candidatePanel:!candidatePanel,showScore};
+      const legacy = restoreGameSession(session,preferences).settings;
+      assert.equal(legacy.candidatePanel,candidatePanel);
+      assert.equal(legacy.showScore,showScore);
+      const saved = {...session,settings:{...session.settings,showScore:!showScore}};
+      const restored = restoreGameSession(saved,preferences).settings;
+      assert.equal(restored.candidatePanel,candidatePanel);
+      assert.equal(restored.showScore,!showScore);
+    }
+  }
+});
+
+test('swapped rematch reuses the custom start, first player, clock and threads without changing the archive', () => {
+  for (const first of ['red','black']) {
+    const {record} = mateFixture(first);
+    const settings = {red:'ai',black:'ai',redEngine:'js',blackEngine:'cpp',moveTimeMs:2700,customMoveTime:true,cppThreads:2};
+    const game = restoreGameSession({body:JSON.stringify(record),id:'match-1',archived:true,settings},{});
+    game.samples = [{ply:1,turn:first}];
+    const before = structuredClone(game);
+    const next = rematchWithSwappedEngines(game);
+    assert.notEqual(next.id,game.id);
+    assert.equal(next.turn,first);
+    assert.deepEqual(encode(next.pieces),game.history[0].before);
+    assert.deepEqual(next.settings,{...settings,redEngine:'cpp',blackEngine:'js'});
+    assert.deepEqual(next.samples,[]);
+    assert.deepEqual(next.history,[]);
+    assert.deepEqual(next.annotations,{});
+    assert.ok(next.created && !next.archived && !next.resigned && !next.recordResult);
+    assert.deepEqual(game,before);
+  }
+});
 
 test('self analysis predicts a reply to the suggested move, preserving only the displayed branch history', async t => {
   const pieces=[...kings,piece('rook','red',1,7),piece('rook','black',7,2)];
@@ -323,16 +407,43 @@ test('search overrun counts exclude network, rendering and untimed fallback move
   assert.match(summary,/整步 P50 1300 ms/);
 });
 
-test('review uses the displayed ply for check, checkmate and stalemate notices', () => {
+test('review uses the displayed ply for check, checkmate, stalemate and draw notices', () => {
   const kings=[piece('king','red',3,9),piece('king','black',4,0)];
   const checked=[...kings,piece('rook','red',4,7)];
   const stalemate=[...kings,piece('rook','red',5,1)];
   const mate=[...stalemate,piece('rook','red',4,1)];
-  for(const [pieces,notice] of [[checked,'将军'],[stalemate,'困毙'],[mate,'绝杀'],[kings,null]]) {
+  for(const [pieces,notice] of [[checked,'将军'],[stalemate,'困毙'],[mate,'绝杀']]) {
     assert.equal(reviewCheckNotice({pieces,turn:'black',history:[]},0),notice);
     const step={pieces,turn:'black',before:encode(pieces)};
     assert.equal(reviewCheckNotice({pieces:kings,turn:'red',history:[step]},0),notice);
   }
+  assert.equal(reviewCheckNotice({pieces:kings,turn:'black',history:[]},0),'和棋');
+  for (const [pieces, notice] of [[stalemate,'困毙'],[mate,'绝杀']]) {
+    assert.equal(reviewCheckNotice({pieces,turn:'black',history:[],recordResult:'1/2-1/2'},0),notice);
+  }
+});
+
+test('the draw notice follows threefold repetition and disappears after undo', () => {
+  const cycle = [['red',1,9,2,7],['black',1,0,2,2],['red',2,7,1,9],['black',2,2,1,0]];
+  const record = {initialTurn:'red',turn:'red',moves:[...cycle,...cycle]};
+  const {restored} = restoreGameRecord(record,{red:'human',black:'human'});
+  assert.equal(reviewCheckNotice(restored,4),null);
+  assert.equal(reviewCheckNotice(restored,8),'和棋');
+  assert.equal(reviewCheckNotice(restored,7),null);
+  const undone = undoGameMove(restored,true);
+  assert.equal(reviewCheckNotice(undone,undone.history.length),null);
+  const continued = restoreGameRecord({...record,turn:'black',moves:[...record.moves,['red',0,6,0,5]]}, {}, 'replay');
+  assert.equal(reviewCheckNotice(continued.restored,8),null);
+  assert.equal(reviewCheckNotice({...restored,recordResult:'1-0'},8),null);
+});
+
+test('a draw agreed in an imported record is only announced at the last ply', () => {
+  const moves = [['red',1,9,2,7],['black',1,0,2,2]];
+  const {restored} = restoreGameRecord({initialTurn:'red',turn:'red',moves,result:'1/2-1/2'}, {}, 'replay');
+  assert.equal(reviewCheckNotice(restored,0),null);
+  assert.equal(reviewCheckNotice(restored,1),null);
+  assert.equal(reviewCheckNotice(restored,2),'和棋');
+  assert.equal(reviewCheckNotice({...restored,recordResult:'*'},2),null);
 });
 
 test('select, switch, cancel and capture in a study, without changing the record', () => {

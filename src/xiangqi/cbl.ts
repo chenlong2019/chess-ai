@@ -2,12 +2,13 @@ import { TextDecoder } from '@kayahr/text-encoding/no-encodings';
 import '@kayahr/text-encoding/encodings/gbk';
 import '@kayahr/text-encoding/encodings/utf-16le';
 import { Unzlib } from 'fflate';
+import { PIECE_LABEL } from './constants';
 import { canMove } from './engine/ChessPieceRule';
 import { moveToString } from './engine/chess-ai';
 import { maxCblBytes } from './recordFileInput';
 import { maxRecordChars, type Annotations, type GameRecord, type GameResult, type RecordMove, type RecordVariation } from './recordFormat';
 import { decodeSetup, validateSetup } from './setup';
-import type { PieceColor } from './types';
+import type { Piece, PieceColor } from './types';
 
 export interface CblGame {
   title: string;
@@ -101,16 +102,47 @@ function unpack(bytes: Uint8Array, size: number) {
 // Both CBL layouts store a depth-first move tree. Keep one reversible board
 // and one stack of active ancestors, including when a variation has variations.
 interface Step { depth: number; from: number; to: number; note: string }
+interface Entry {
+  board: number[];
+  defaultSide: PieceColor;
+  headers: Record<string, string>;
+  result: GameResult;
+  intro: string;
+  steps: Step[];
+}
 
-function buildGame(index: number, board: number[], defaultSide: PieceColor, headers: Record<string, string>,
-  result: GameResult, openingNote: string, steps: Step[]): CblGame {
+// Some books use a record with no moves for a chapter or an illustrated note.
+// Require explicit wording about the missing general so a damaged position
+// cannot silently become a diagram. Keep its pieces in ICCS coordinates.
+function sectionNote({ headers, intro, defaultSide }: Entry, pieces: Piece[]) {
+  if (!headers.Title.trim() && !intro.trim()) return;
+  const title = [headers.Title, headers.Event].filter(Boolean).join(' · ');
+  if (!pieces.length) return ['【棋库章节】' + title, intro].filter(Boolean).join('\n');
+  const kings = pieces.filter(piece => piece.kind === 'king');
+  if (kings.length !== 1) return;
+  const missing = kings[0].color === 'red' ? /[无無](?:黑[将將]|[将將]棋)/ : /[无無](?:[红紅][帅帥]|[帅帥]棋)/;
+  if (!missing.test(headers.Title) && !missing.test(intro)) return;
+  const placement = pieces.map(({ color, kind, at }) =>
+    `${color === 'red' ? '红' : '黑'}${PIECE_LABEL[color][kind]} ${'ABCDEFGHI'[at.col]}${9 - at.row}`);
+  const diagram = `${defaultSide === 'red' ? '红' : '黑'}先 · ${placement.join('、')}`;
+  return ['【棋库图例】' + title, diagram, intro].filter(Boolean).join('\n');
+}
+
+function buildGame(index: number, entry: Entry, sectionNotes: string[]): CblGame | string {
+  const { board, defaultSide, headers, result, intro, steps } = entry;
   const setup = Array.from({ length: 10 }, (_, row) =>
     board.slice(row * 9, row * 9 + 9).map(piece => piece.toString(16)).join('')).join('/');
+  const pieces = decodeSetup(setup);
+  if (!steps.length) {
+    const note = sectionNote(entry, pieces);
+    if (note) return note;
+  }
   const firstPiece = steps.length ? board[steps[0].from] : 0;
   const initialTurn = firstPiece ? (firstPiece < 8 ? 'red' : 'black') : defaultSide;
-  validateSetup(decodeSetup(setup), initialTurn);
+  validateSetup(pieces, initialTurn);
   const rules = setup.split('/').reverse().map(row => Array.from(row, ch => parseInt(ch, 16)));
   const moves: RecordMove[] = [], variations: RecordVariation[] = [];
+  const openingNote = [...sectionNotes, intro].filter(Boolean).join('\n\n');
   const annotations: Annotations = openingNote ? { 0: openingNote } : {};
   const path: { line: number; from: number; to: number; captured: number }[] = [];
   for (const { depth, from, to, note } of steps) {
@@ -159,7 +191,15 @@ function packedSquare(value: number) {
   return row * 9 + col;
 }
 
-function legacyGame(bytes: Uint8Array, index: number, libraryIntro: string) {
+function legacyIntro(text: string) {
+  const note = text.replace(/\|\||\r\n?/g, '\n');
+  // CCBridge headings can contain nested styling tags. Annotations are plain
+  // text, so leave unrelated bracketed notation and ordinary notes alone.
+  if (!/\[(?:center|color=[a-z]+)\]/i.test(note)) return note;
+  return note.replace(/\[(?:color=[a-z]+|\/color|\/?(?:center|big|b))\]/gi, '').trim();
+}
+
+function legacyGame(bytes: Uint8Array, index: number): Entry {
   if (bytes.length > maxRecordChars * 4) damaged(`第 ${index + 1} 局超过单盘棋谱容量`);
   const reader = new Reader(bytes);
   const board: number[] = Array(90).fill(0);
@@ -179,7 +219,7 @@ function legacyGame(bytes: Uint8Array, index: number, libraryIntro: string) {
   for (const key of ['Title', 'Round', 'Group', 'Site', 'Date', 'Red', 'Black']) headers[key] = reader.string();
   const result = results[reader.uint32()] ?? '*';
   for (const key of ['RedTeam', 'BlackTeam', 'Annotator', 'Author']) headers[key] = reader.string();
-  const intro = reader.string().replace(/\|\|/g, '\n');
+  const intro = legacyIntro(reader.string());
   reader.take(39); // record flags and two fixed-width timestamps
   const count = reader.uint32();
   if (count > maxRecordChars / 6) damaged('单盘着法过多');
@@ -195,8 +235,7 @@ function legacyGame(bytes: Uint8Array, index: number, libraryIntro: string) {
     steps.push({ depth: nodes[p] + 256 * nodes[p + 1], from: packedSquare(nodes[p + 2]),
       to: packedSquare(nodes[p + 3]), note: comments[i]?.replace(/\|\|/g, '\n') ?? '' });
   }
-  const openingNote = libraryIntro ? ['【棋库简介】\n' + libraryIntro, intro].filter(Boolean).join('\n\n') : intro;
-  return buildGame(index, board, side === 2 ? 'black' : 'red', headers, result, openingNote, steps);
+  return { board, defaultSide: side === 2 ? 'black' : 'red', headers, result, intro, steps };
 }
 
 function legacyLibrary(bytes: Uint8Array) {
@@ -214,15 +253,14 @@ function legacyLibrary(bytes: Uint8Array) {
   for (let i = 0; i < 4; i++) reader.string(); // library description and authorship
   reader.take(38);
   const count = reader.uint32();
-  const libraryIntro = reader.string().replace(/\|\|/g, '\n');
+  const libraryIntro = legacyIntro(reader.string());
   if (!count || count > data.length / 80) damaged('棋局数量无效');
-  const games: CblGame[] = [];
-  for (let i = 0; i < count; i++) {
+  const book = buildLibrary(title, count, i => {
     const sizeWithLength = reader.uint32();
-    games.push(legacyGame(reader.take(sizeWithLength - 4), i, i === 0 ? libraryIntro : ''));
-  }
+    return legacyGame(reader.take(sizeWithLength - 4), i);
+  }, libraryIntro);
   if (reader.position !== data.length) damaged('棋库末尾有未读取的数据');
-  return { title, games };
+  return book;
 }
 
 function wideText(bytes: Uint8Array, offset: number, length: number) {
@@ -232,7 +270,7 @@ function wideText(bytes: Uint8Array, offset: number, length: number) {
   return decodeText(bytes.subarray(offset, end), utf16);
 }
 
-function modernGame(bytes: Uint8Array, index: number, sectionNotes: string[]) {
+function modernGame(bytes: Uint8Array): Entry {
   const version = bytes[19];
   if (version !== 1 && version !== 2) damaged('内含不支持的 CBR 版本');
   const v2 = version === 2;
@@ -276,11 +314,8 @@ function modernGame(bytes: Uint8Array, index: number, sectionNotes: string[]) {
     else if (siblings.length) depth = siblings.pop()!;
     else break; // Archive index data may follow the complete record tree.
   }
-  if (!steps.length && board.every(piece => !piece) && (headers.Title || intro)) {
-    return ['【棋库章节】' + headers.Title, intro].filter(Boolean).join('\n');
-  }
-  return buildGame(index, board, bytes[origin] === 2 ? 'black' : 'red', headers,
-    results[bytes[v2 ? 2076 : 1820]] ?? '*', [...sectionNotes, intro].filter(Boolean).join('\n\n'), steps);
+  return { board, defaultSide: bytes[origin] === 2 ? 'black' : 'red', headers,
+    result: results[bytes[v2 ? 2076 : 1820]] ?? '*', intro, steps };
 }
 
 // V3 reserves 276 bytes per catalogue slot. Entries refer to a CBR by its
@@ -313,16 +348,25 @@ function indexedRecords(bytes: Uint8Array) {
 function modernLibrary(bytes: Uint8Array) {
   const title = wideText(bytes, 64, 512);
   if (bytes[16] !== 3) damaged('棋库版本暂不支持');
-  const games: CblGame[] = [], pending: string[] = [];
-  let sections = 0;
-  for (const record of indexedRecords(bytes)) {
-    const game = modernGame(record, games.length, pending);
+  const records = indexedRecords(bytes);
+  return buildLibrary(title, records.length, i => modernGame(records[i]));
+}
+
+function buildLibrary(title: string, count: number, read: (index: number) => Entry, libraryIntro = '') {
+  const games: CblGame[] = [];
+  const pending = libraryIntro ? ['【棋库简介】\n' + libraryIntro] : [];
+  let sections = 0, pendingChars = libraryIntro.length;
+  for (let i = 0; i < count; i++) {
+    const game = buildGame(games.length, read(i), pending);
     if (typeof game === 'string') {
+      pendingChars += game.length;
+      if (pendingChars > maxRecordChars) damaged('章节说明超过单盘棋谱容量');
       pending.push(game);
       sections++;
     } else {
       games.push(game);
       pending.length = 0;
+      pendingChars = 0;
     }
   }
   if (!games.length) damaged('棋库里没有可复盘的对局');

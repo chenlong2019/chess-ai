@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { JS_HINT_MAX_DEPTH, searchDeepHint } from '../src/xiangqi/deepHintFallback.js'
 import { INITIAL_RED_BOTTOM_BOARD, forcedWinDistance, inspectHintPosition, positionHash } from '../src/xiangqi/engine/chess-ai.js'
-import { moveKey } from '../src/xiangqi/engine/repetition.js'
+import { RESUMED_CHECK_COST, moveKey } from '../src/xiangqi/engine/repetition.js'
 
 const key = m => moveKey(m.fx, m.fy, m.tx, m.ty)
 const encode = board => board.map(row => row.map(p => p.toString(16)).join('')).join('/')
@@ -16,6 +16,15 @@ function after(board, m) {
     board[m.ty][m.tx] = board[m.fy][m.fx]
     board[m.fy][m.fx] = 0
     return board
+}
+function historyInput(origin,first,line) {
+    const moves = line.split(' ')
+    let board = origin.split('/').map(row => Array.from(row,p => parseInt(p,16)))
+    for (const code of moves) {
+        const [fx,fy,tx,ty] = Array.from(code,Number)
+        board = after(board,{fx,fy,tx,ty})
+    }
+    return {board,red:(first === 'red') === (moves.length % 2 === 0),reversible:{origin,first,moves}}
 }
 function only(board, red, move) {
     return inspectHintPosition(board, red).moves.map(key).filter(k => k !== key(move))
@@ -135,6 +144,42 @@ test('hash-only history retains the legacy root repetition cost without inventin
     assert.notEqual(plain.score,0)
     assert.equal(repeated.score,plain.score-96)
     assert.equal(repeated.proven,false)
+})
+
+test('hint search compares a restarted check locally and preserves it when forced', async () => {
+    const origin = '000000000/000c00000/000000000/000000000/e00000001/007000000/700000000/000800000/d00050000/000000000'
+    const {board,red,reversible} = historyInput(origin,'black','3738 4849 3839 4948 3938 4849 0828 8444')
+    const input = {board,red}
+    const plain = await through(input,1)
+    const resumed = await through({...input,reversible},1)
+    assert.equal(key(resumed),moveKey(3,8,3,9))
+    assert.equal(key(plain),key(resumed))
+    assert.equal(resumed.score,plain.score-RESUMED_CHECK_COST)
+    const banned = only(board,false,resumed)
+    const forced = await through({...input,reversible,banned},4)
+    const forcedPlain = await through({...input,banned},4)
+    assert.equal(key(forced),key(resumed))
+    assert.equal(forced.score,forcedPlain.score)
+})
+
+test('only the check played before a pause avoids immediate checkmate or stalemate', async () => {
+    const origin = '00a000000/0000c0000/0000a0000/000000000/000000000/000091008/000000000/000000000/000005000/000000000'
+    const input = historyInput(origin,'red','5551 4140 5150 4041 5051 4140 5859 4537')
+    const {board} = input
+    const candidates = inspectHintPosition(board,true).moves
+    const defenses = [], stalemateOnly = []
+    for (const candidate of candidates) {
+        const next = after(board,candidate)
+        const ends = inspectHintPosition(next,false).moves.map(reply => inspectHintPosition(after(next,reply),true))
+            .filter(answer => !answer.moves.length)
+        if (!ends.length) defenses.push(key(candidate))
+        else if (!ends.some(answer => answer.checked)) stalemateOnly.push(key(candidate))
+    }
+    assert.equal(candidates.length,16)
+    assert.deepEqual(stalemateOnly,[moveKey(5,1,4,1)])
+    assert.deepEqual(defenses,[moveKey(5,1,5,0)])
+    const best = await through(input,3)
+    assert.equal(key(best),defenses[0])
 })
 
 test('a validated sixty-ply quiet history terminates before reporting any move', async () => {

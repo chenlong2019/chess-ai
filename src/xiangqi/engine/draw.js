@@ -1,7 +1,5 @@
-import { repetitionOffender } from './repetition.js'
+import { NON_CAPTURE_LIMIT as quietLimit, checkingHistory, moveKey, repetitionOffender } from './repetition.js'
 import { canMove } from './ChessPieceRule.js'
-
-const quietLimit = 60
 
 export function isAttackingPiece(piece) {
     const kind = piece > 7 ? piece - 7 : piece
@@ -38,6 +36,9 @@ export function cloudMoveAllowed(board, turn, history, banned, move) {
     const piece = board[fy][fx], target = board[ty][tx]
     if (!piece || (piece <= 7) !== (turn === 'red') || target === 5 || target === 12 ||
         !canMove(board.slice().reverse(), 9-fy, fx, 9-ty, tx)) return false
+    // A returning check needs a local comparison with the alternatives.
+    if (!target && history.length - start >= 2 && checkingHistory(board, turn === 'red',
+        reversibleHistory(board, turn, history))?.check === moveKey(fx, fy, tx, ty)) return false
     const after = board.map(row => row.slice())
     after[fy][fx] = 0
     after[ty][tx] = piece

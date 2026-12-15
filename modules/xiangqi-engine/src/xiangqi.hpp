@@ -94,6 +94,10 @@ inline constexpr int nonCaptureLimit=60;
 struct StepRecord { Position before; Move move; };
 enum class Repetition { none, draw, redResponsible, blackResponsible };
 Repetition adjudicateRepetition(const Position& p,const std::vector<StepRecord>& line);
+// A sufficient test for interrupting a sequence of long checks/chases.
+bool hasChaseTarget(const Position& p,int attacker);
+bool stoppedPressure(const std::vector<StepRecord>& line,std::size_t start,int color);
+bool bothStoppedPressure(const std::vector<StepRecord>& line,std::size_t start);
 class NnueModel;
 struct SearchDiagnostics;
 // Owned by one serial game/search session, never by a worker or a shared TT.
@@ -119,6 +123,10 @@ struct Options {
     std::shared_ptr<const NnueModel> nnue;
     bool exchangeProbe=true; // Pre-solve selected five-to-four-piece captures.
     bool rootVerification=false; // Recheck a changed best move in time-limited gameplay searches.
+    bool adaptiveVerification=false; // Experimental time allocation for classical, single-worker rechecks.
+    bool threatOrdering=false; // Use the root move when ranking its tactical replies.
+    bool cycleSearch=false; // Narrow searches of verified, reversible checking cycles.
+    bool tacticalVerification=false; // Keep critical replies at full depth in close classical rechecks.
     bool aspiration=true; // Retry the root depth with wider windows after a bound failure.
     bool ttIsolation=false; // Candidate rechecks use a salted TT namespace.
     bool forwardPruning=false; // Reverse futility, razoring and late quiet pruning.
@@ -132,6 +140,8 @@ struct Options {
 
     GamePlan* plan=nullptr; // Optional, caller-owned. The caller serializes searches on it.
     bool opportunities=true, conversion=true, carryPv=true; // Classical gameplay only.
+    Move endgameHint; // Advisory root ordering only, never a score or an allowed-move filter.
+    bool freshTable=false; // Isolate blind tests from earlier searches in a resident engine.
 
     void setGameplayPreset(bool enabled) {
         rootVerification=enabled;
@@ -145,6 +155,10 @@ Result search(const Position& p,const Options& options);
 // Replay actual game moves and derive history-dependent bans for the next turn.
 std::vector<Move> repetitionBans(const Position& p,const std::vector<StepRecord>& line);
 std::vector<Move> avoidableRepeatingChecks(const Position& p,const std::vector<StepRecord>& line);
+// A search preference only. The returned check is still legal.
+struct CheckingCycle { Move check; bool resumed=false; };
+CheckingCycle checkingCycle(const Position& root,const std::vector<StepRecord>& line);
+bool bookMoveAllowed(Position p,Move move,const std::vector<StepRecord>& history);
 std::vector<Move> avoidableRepeatedTempoMoves(const Position& p,const std::vector<StepRecord>& line);
 Options replay(Position& position,const std::vector<Move>& moves,Options options={});
 }

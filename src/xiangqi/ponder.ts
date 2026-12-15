@@ -12,7 +12,7 @@ export const cppMateThreshold = 998999 - 96 - 1000;
 export function choosePonderReply(foreground: Jobs['move'], prepared?: Jobs['move']): Jobs['move'] {
   const actual = foreground.best;
   const ready = prepared?.best;
-  if (!actual || foreground.timing.path !== 'cpp' || foreground.timing.book || foreground.timing.graph ||
+  if (!actual || foreground.timing.path !== 'cpp' || foreground.timing.book || foreground.timing.graph || foreground.timing.tablebase ||
       foreground.timing.proven || Math.abs(actual.score) >= cppMateThreshold) return foreground;
   if (!prepared || !ready || prepared.timing.path !== 'cpp' || prepared.timing.workers !== 1 ||
       prepared.timing.book || !Number.isFinite(ready.score) || !Number.isInteger(ready.depth) ||
@@ -25,6 +25,7 @@ export function choosePonderReply(foreground: Jobs['move'], prepared?: Jobs['mov
         (ready.fx === actual.fx && ready.fy === actual.fy && ready.tx === actual.tx && ready.ty === actual.ty))) return foreground;
   }
   return { best: ready, timing: { ...foreground.timing, graph: prepared.timing.graph,
+    teacherHint: prepared.timing.teacherHint, endgameHint: prepared.timing.endgameHint,
     proven: prepared.timing.proven, ponderMs: prepared.timing.searchMs } };
 }
 
@@ -32,6 +33,12 @@ export function completedCppMove(input: Input, result: Jobs['move'] | null): Pon
   const best = result?.best;
   if (!best || result.timing.path !== 'cpp' || result.timing.book || !Number.isFinite(best.score) ||
       !Number.isInteger(best.depth) || best.depth < 0 || (best.depth === 0 && !result.timing.graph)) return null;
+  return legalSearchMove(input, best);
+}
+
+// Live play can also accept a legal book move or a depth-zero result.
+export function legalSearchMove(input: Input, best: Jobs['move']['best']): PonderMove | null {
+  if (!best) return null;
   const { fx, fy, tx, ty } = best;
   if (![fx, fy, tx, ty].every(Number.isInteger) || fx < 0 || fx > 8 || tx < 0 || tx > 8 ||
       fy < 0 || fy > 9 || ty < 0 || ty > 9) return null;

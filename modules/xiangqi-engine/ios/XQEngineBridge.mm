@@ -66,7 +66,9 @@ using Clock = std::chrono::steady_clock;
         Position p=Position::parse([input[@"board"] UTF8String], [input[@"black"] boolValue]);
         Options o;
         o.setGameplayPreset(true);
-        if (gameplaySearch) o.plan=&_plan;
+        const bool blindTest=[input[@"blindTest"] boolValue];
+        if (blindTest) { o.exchangeProbe=false; o.freshTable=true; }
+        else if (gameplaySearch) o.plan=&_plan;
         NSNumber *hintDepth=input[@"hintDepth"];
         if (hintDepth) {
             if (![hintDepth isKindOfClass:[NSNumber class]] || hintDepth.intValue<1 || hintDepth.intValue>64 ||
@@ -80,8 +82,14 @@ using Clock = std::chrono::steady_clock;
             const NSInteger cores=NSProcessInfo.processInfo.activeProcessorCount;
             threadCount=static_cast<int>(std::clamp<NSInteger>(cores-1,2,4));
         } else threadCount=[input[@"threads"] intValue];
-        o.threads=std::clamp(threadCount,1,4);
+        o.threads=blindTest ? 1 : std::clamp(threadCount,1,4);
         o.cancel=cancel.get();
+        NSNumber *hint=input[@"endgameHint"];
+        if (!blindTest && !hintDepth && hint) {
+            if (![hint isKindOfClass:[NSNumber class]] || hint.intValue<0 || hint.intValue>=8100 ||
+                hint.doubleValue!=hint.intValue) throw std::invalid_argument("invalid endgame hint");
+            o.endgameHint={hint.intValue/90,hint.intValue%90};
+        }
         for (NSNumber *key in input[@"banned"]) {
             int v=key.intValue;
             if(v<0 || v>=8100) throw std::invalid_argument("invalid banned move");
@@ -101,7 +109,7 @@ using Clock = std::chrono::steady_clock;
             if (input[@"quietPlies"] && o.quietPlies!=count) throw std::invalid_argument("quiet clock mismatch");
             o.quietPlies=count;
         }
-        if (!o.fixedDepth && suffix && std::count_if(p.cells.begin(),p.cells.end(),[](int k){return k!=0;})<=5) {
+        if (!blindTest && !o.fixedDepth && suffix && std::count_if(p.cells.begin(),p.cells.end(),[](int k){return k!=0;})<=5) {
             const auto graphStart=Clock::now();
             if (!_solver) _solver=std::make_unique<EndgameSolver>(true);
             auto graph=_solver->solve(p,o.reversibleHistory,o.banned,std::max(1,budget*7/10),cancel.get());
@@ -126,6 +134,8 @@ using Clock = std::chrono::steady_clock;
         if(cancel->load()) return @{@"error":@"cancelled"};
         NSMutableDictionary *response=[@{@"move":@(result.best.code().c_str()),@"score":@(result.score),@"depth":@(result.depth),
             @"threads":@(result.workers),@"elapsedMs":@(elapsedMs),@"nodes":@(result.nodes)} mutableCopy];
+        if (o.endgameHint.from>=0) response[@"endgameHint"]=hint;
+        if (blindTest) response[@"blindTest"]=@YES;
         if (o.fixedDepth) {
             response[@"hintDepth"]=hintDepth;
             response[@"proven"]=@(result.proven);

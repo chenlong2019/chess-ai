@@ -1,8 +1,8 @@
 ﻿import assert from 'node:assert/strict'
 import test from 'node:test'
-import { positionHash, chineseChessAI, rankMoves, positionScore, playedPositionScore } from '../src/xiangqi/engine/chess-ai.js'
+import { checkCycleScore, MATE_SCORE, positionHash, chineseChessAI, rankMoves, positionScore, playedPositionScore } from '../src/xiangqi/engine/chess-ai.js'
 import { canMove } from '../src/xiangqi/engine/ChessPieceRule.js'
-import { moveKey, repetitionBans } from '../src/xiangqi/engine/repetition.js'
+import { CHECK_LOOP_COST, RESUMED_CHECK_COST, checkingHistory, moveKey, repetitionBans } from '../src/xiangqi/engine/repetition.js'
 import { cloudMoveAllowed, drawReason, reversibleHistory } from '../src/xiangqi/engine/draw.js'
 
 function replay(setup, line, count, first = 'red') {
@@ -29,6 +29,91 @@ function replay(setup, line, count, first = 'red') {
     return {board, turn, history, bans:repetitionBans(history,pieces,board,turn)}
 }
 
+function sequence(origin, first, codes) {
+    const setup = origin.split('/').flatMap((row,y) => Array.from(row,(p,x) => [x,y,parseInt(p,16)]))
+        .filter(([, , piece]) => piece)
+    const line = codes.split(' ').map(code => Array.from(code,Number))
+    const state = replay(setup, line, line.length, first)
+    return {...state, reversible:reversibleHistory(state.board, state.turn, state.history)}
+}
+
+const checkOrigin = '000000000/000c00000/000000000/000000000/e00000001/007000000/700000000/000800000/d00050000/000000000'
+const checkLine = '3738 4849 3839 4948 3938 4849 0828 8444'
+const keyOf = m => moveKey(m.fx, m.fy, m.tx, m.ty)
+
+test('only a reversible return check goes to local search after the first evasion', () => {
+    const {board,turn,history,reversible} = sequence(checkOrigin, 'black', '3738 4849 3839 4948')
+    const checks = checkingHistory(board, false, reversible)
+    assert.equal(checks.check, moveKey(3,9,3,8))
+    assert.equal(checks.resumed, false)
+    assert.deepEqual(checks.beforeCheck, history.at(-2).before)
+    assert.equal(cloudMoveAllowed(board,turn,history,[],'3938'),false)
+    assert.equal(checkingHistory(board, false, {moves:['9999','4948']}), null)
+    assert.equal(checkingHistory(board, false, {moves:[...Array(56).fill('4849'),'3839','4948']}), null)
+    // Moving the rook back to its original file no longer gives check.
+    const ordinary = sequence(checkOrigin,'black','3738 4849')
+    assert.equal(checkingHistory(ordinary.board, false, ordinary.reversible), null)
+})
+
+test('a one-turn pause does not reset a reproducible checking loop, for either color', () => {
+    for (const red of [false,true]) {
+        const origin = red ? checkOrigin.split('/').reverse().map(row => Array.from(row, p => {
+            const piece = parseInt(p,16)
+            return (piece ? piece > 7 ? piece-7 : piece+7 : 0).toString(16)
+        }).join('')).join('/') : checkOrigin
+        const flip = code => red ? code.replace(/([0-8])([0-9])/g, (_,x,y) => x+(9-y)) : code
+        const {board,turn,history,bans,reversible} = sequence(origin, red ? 'red' : 'black', flip(checkLine))
+        const check = moveKey(...Array.from(flip('3839'),Number))
+        const saved = structuredClone(board)
+        assert.deepEqual(checkingHistory(board, red, reversible), {check, resumed:true})
+        assert.ok(!bans.has(check))
+        assert.equal(cloudMoveAllowed(board,turn,[],[],flip('3839')), true)
+        assert.equal(cloudMoveAllowed(board,turn,history,[],flip('3839')), false)
+        assert.equal(cloudMoveAllowed(board,turn,history,[],flip('3832')), true)
+        const options = {book:false, timeLimit:3000, maxDepth:1, verifyState:true, history:history.map(s => s.hash)}
+        const plain = chineseChessAI(board, red, options)
+        const revised = chineseChessAI(board, red, {...options, reversible})
+        assert.equal(keyOf(plain), check)
+        assert.equal(keyOf(revised), check)
+        assert.equal(revised.score, plain.score - RESUMED_CHECK_COST)
+        const halves = [0,1].map(rootHalf => chineseChessAI(board,red,{...options,reversible,rootHalf}))
+        assert.equal(halves.find(m => keyOf(m) === check)?.score, revised.score)
+        const banned = rankMoves(board,red,0).map(({from,to}) => moveKey(from.col,from.row,to.col,to.row)).filter(k => k !== check)
+        const only = chineseChessAI(board, red, {...options, reversible, banned})
+        assert.equal(keyOf(only), check)
+        assert.equal(only.score, plain.score)
+        assert.deepEqual(board,saved)
+    }
+})
+
+test('a blocked escape makes the old check a new threat', () => {
+    const origin = '001b0b000/0000c0700/00000000a/000000000/000000000/000000300/000000000/000860000/000050000/000000000'
+    const {board,turn,history,reversible} = sequence(origin,'red','2025 3734 4849 8264 2521 4142 2122 4241 2221 4142 4748 5041')
+    assert.equal(checkingHistory(board,true,reversible),null)
+    assert.ok(cloudMoveAllowed(board,turn,history,[],'2122'))
+})
+
+test('a non-checking alternative can overtake a restart even at shallow depth', () => {
+    const origin = '0000c0000/000000000/000000000/000080000/100000000/000000000/70000800e/000032000/009045000/003400000'
+    const {board,history,reversible} = sequence(origin,'black','2836 0400 4041 0001 4140 0100 4041 5859 4373')
+    const options = {book:false, timeLimit:3000, maxDepth:1, history:history.map(s => s.hash), verifyState:true}
+    const plain = chineseChessAI(board,true,options)
+    const revised = chineseChessAI(board,true,{...options,reversible})
+    assert.equal(keyOf(plain),moveKey(0,0,0,1))
+    assert.equal(keyOf(revised),moveKey(5,9,5,8))
+    assert.ok(revised.score > plain.score - RESUMED_CHECK_COST)
+})
+
+test('a restart can be the only way to stop mate, and proved outcomes keep their scores', () => {
+    const origin = '00a000000/0000c0000/0000a0000/000000000/000000000/000091008/000000000/000000000/000005000/000000000'
+    const {board,reversible} = sequence(origin,'red','5551 4140 5150 4041 5051 4140 5859 4537')
+    const move = chineseChessAI(board,true,{reversible,book:false,timeLimit:3000,maxDepth:4,verifyState:true})
+    assert.equal(keyOf(move), moveKey(5,1,5,0))
+    for (const score of [0,MATE_SCORE-9,9-MATE_SCORE]) assert.equal(checkCycleScore(score, CHECK_LOOP_COST),score)
+    assert.equal(checkCycleScore(8,CHECK_LOOP_COST),1)
+    assert.equal(checkCycleScore(-8,CHECK_LOOP_COST),-8-CHECK_LOOP_COST)
+})
+
 for (const [reason, setup, line] of [
     ['长将', [[5,9,5],[3,0,12],[4,3,1]], [[4,3,3,3],[3,0,4,0],[3,3,4,3],[4,0,3,0]]],
     ['长捉', [[4,9,5],[5,0,12],[3,6,1],[2,2,9]], [[3,6,2,6],[2,2,3,4],[2,6,3,6],[3,4,2,2]]],
@@ -39,6 +124,8 @@ for (const [reason, setup, line] of [
         assert.equal(replay(setup,line,7).bans.size,0)
         const {board,bans,turn,history} = replay(setup,line,8)
         assert.equal(bans.get(key),reason)
+        const colliding=history.map(step=>({...step,hash:0}))
+        assert.deepEqual(repetitionBans(colliding,history[0].pieces,board,turn),bans)
         assert.equal(drawReason(board,turn,history),null)
         const excluded = [...bans.keys()]
         assert.equal(rankMoves(board,true,0,excluded).length,rankMoves(board,true,0).length-1)

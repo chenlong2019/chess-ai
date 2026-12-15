@@ -1,4 +1,5 @@
 """Cross-root repetition tests from self-play games 5 and 36, plus peaceful cycles."""
+import json
 import subprocess
 import sys
 import os
@@ -19,6 +20,22 @@ def bookcheck(origin, first, moves, candidate):
     board, turn = position_after(origin, first, moves)
     return subprocess.check_output([exe, "bookcheck", board, turn, candidate, origin, first,
                                     "".join(moves) or "-"], text=True).strip()
+
+
+def cycle_search(origin, first, moves, *, only=None, enabled=True, depth=5, quality=False):
+    board, turn = position_after(origin, first, moves)
+    flags = ["--fixed-depth", "--diagnostics", "lite", "--root-heuristics", str(int(enabled)),
+             "--reversible", f"{origin},{first},{''.join(moves) or '-'}"]
+    if quality:
+        flags += ["--threat-ordering", "1", "--cycle-search", "1", "--tactical-verification", "1"]
+    if only:
+        legal = subprocess.check_output([exe, "legal", board, turn], text=True).split()
+        assert only in legal
+        flags += [arg for code in legal if code != only for arg in ("--ban", code)]
+    report = json.loads(subprocess.check_output([exe, "search", board, turn, str(depth), "0", "1", *flags],
+                        text=True, env={**os.environ, "CHESS_CPP_STABLE_ROOT": "1"}))
+    counts = report["counters"]
+    return report["result"], tuple(counts[k] for k in ("returnChecks", "closedCheckLoops", "rootCheckPenalties"))
 
 
 def search(board, turn, moves, only=None, stats=None, provisional=False, depth=3):
@@ -79,7 +96,45 @@ for board, side, cycle in [
     assert move not in ("none", cycle[0])
     move, score = search(board, side, line, only=cycle[0])
     assert move == "none" and score < -998900
+    banned, _ = cycle_search(board, side, line, only=cycle[0], quality=True)
+    assert banned["bestMove"] == "none" and banned["score"] < -998900
     assert bookcheck(board, side, line, cycle[0]) == "skip"  # forbidden long check
+
+# A rook gave three checks, paused for a cannon move and can now restart the
+# same cycle. The diagram alone is not sufficient evidence to avoid the move.
+origin = "000000000/000c00000/000000000/000000000/e00000001/007000000/700000000/000800000/d00050000/000000000"
+line = "3738 4849 3839 4948 3938 4849 0828 8444".split()
+current, side = position_after(origin, "black", line)
+assert bookcheck(current, side, [], "3839") == "ok"
+assert bookcheck(origin, "black", line, "3839") == "skip"
+assert bookcheck(origin, "black", line, "3832") == "ok"
+assert cycle_search(current, side, [])[1] == (0, 0, 0)
+assert cycle_search(origin, "black", line, enabled=False)[1] == (0, 0, 0)
+forced, counts = cycle_search(origin, "black", line, only="3839")
+assert forced["bestMove"] == "3839" and counts == (0, 0, 0)
+forced, counts = cycle_search(origin, "black", line, only="3839", quality=True)
+assert forced["bestMove"] == "3839" and counts == (0, 0, 0)
+alternative, counts = cycle_search(origin, "black", line, depth=8)
+assert alternative["bestMove"] not in ("none", "3839") and all(counts), (alternative, counts)
+_, (returns, closed, restarted) = cycle_search(origin, "black", line[:4])
+assert returns and closed and not restarted
+
+# The black advisor now occupies the old escape square. The same rook move
+# still checks, but the old forced sequence cannot be replayed.
+blocked = "001b0b000/0000c0700/00000000a/000000000/000000000/000000300/000000000/000860000/000050000/000000000"
+line = "2025 3734 4849 8264 2521 4142 2122 4241 2221 4142 4748 5041".split()
+assert bookcheck(blocked, "red", line, "2122") == "ok"
+assert cycle_search(blocked, "red", line)[1] == (0, 0, 0)
+assert cycle_search(blocked, "red", line, quality=True)[1] == (0, 0, 0)
+
+# Every other root move loses immediately to checkmate or stalemate.
+# The checking move must remain available even with other legal moves.
+danger = "00a000000/0000c0000/0000a0000/000000000/000000000/000091008/000000000/000000000/000005000/000000000"
+line = "5551 4140 5150 4041 5051 4140 5859 4537".split()
+rescue, counts = cycle_search(danger, "red", line)
+assert rescue["bestMove"] == "5150" and counts[2] and rescue["score"] > -998900
+rescue, counts = cycle_search(danger, "red", line, quality=True)
+assert rescue["bestMove"] == "5150" and counts[2] and rescue["score"] > -998900
 
 # Peaceful repeated layouts from an unbalanced position. After one cycle a
 # second occurrence remains playable. At three, the root and its parent agree.
@@ -89,6 +144,8 @@ assert search(board, "red", cycle[:-1], only=cycle[-1])[1] < 0
 assert search(board, "red", cycle)[0] != "none"
 assert search(board, "red", (cycle * 2)[:-1], only=cycle[-1]) == (cycle[-1], 0)
 assert search(board, "red", cycle * 2) == ("none", 0)
+draw, _ = cycle_search(board, "red", cycle * 2, quality=True)
+assert draw["bestMove"] == "none" and draw["score"] == 0
 try:
     search(board, "red", cycle * 2 + cycle[:1])
 except subprocess.CalledProcessError as error:

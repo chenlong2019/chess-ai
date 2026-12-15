@@ -2,12 +2,62 @@
 #include "attack_geometry.hpp"
 #include "search_diagnostics.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
+#include <optional>
 
 namespace xiangqi::detail {
 
 inline constexpr int pairedRootDepth=7, pairedEndgameDepth=9;
 inline constexpr int closeRootMargin=value[7]/4;
+
+// A reversible check costs time on the board. Keep drawn and proven results
+// unchanged, and never turn an advantage into a draw or an evaluation into mate.
+struct CheckDiscount {
+    int cost, mateThreshold;
+
+    int score(int raw) const {
+        if(!raw || std::abs(raw)>=mateThreshold) return raw;
+        return std::max(raw-cost,raw>0?1:1-mateThreshold);
+    }
+
+    // First raw score for which score(raw) >= bound. Both plateaus (the
+    // smallest win and the worst non-mate score) start at their own bound.
+    int threshold(int bound) const {
+        if(bound==1 || bound==1-mateThreshold || std::abs(bound)>=mateThreshold) return bound;
+        return std::min(bound+cost,bound>0?mateThreshold:0);
+    }
+};
+
+// All comparisons on a move draw from one balance. A late comparison can
+// borrow against a fixed reserve. A negative balance records that borrowing.
+struct VerificationBudget {
+    using Duration=std::chrono::steady_clock::duration;
+    using Ms=std::chrono::milliseconds;
+
+    static bool measure(const Options& options,bool learned) {
+        return options.adaptiveVerification && options.rootVerification && !options.fixedDepth &&
+            options.threads==1 && !learned && !options.nnue;
+    }
+
+    Duration window(Ms moveTime,Duration timeLeft,Duration work,DiagnosticIteration& row) {
+        constexpr Ms normalMax{150},forcingMax{600};
+        if(!balance) balance=std::min(row.forcingChallenge?forcingMax:normalMax,moveTime*15/100);
+        const auto regular=row.forcingChallenge?*balance:std::min<Duration>(*balance,normalMax);
+        auto available=regular;
+        // Work includes every aspiration retry, excluding any earlier pair.
+        // Zero means the current iteration is ineligible for the experiment.
+        if(work>Duration::zero() && timeLeft<=2*work && *balance>=Duration::zero()) {
+            available+=std::min(Ms{300},moveTime/4);
+            row.verifyExtended=regular<timeLeft && available>regular;
+        }
+        return std::min(timeLeft,available);
+    }
+    void charge(Duration spent) { *balance-=spent; }
+private:
+    std::optional<Duration> balance;
+};
+
 // Only called for a completed pair. A clear main-search lead corroborated
 // by a smaller independent win does not require a third search.
 inline bool needsRootConfirmation(int mainLead,int verifiedLead,bool lowBudget=false,bool forcing=false) {
@@ -152,6 +202,48 @@ inline bool adjacentEnemyRook(const Position& pos) {
 
 inline bool onlyKingEscape(const Position& pos,const std::vector<Move>& legal) {
     return legal.size()==1 && legal.front().from==pos.king[pos.turn] && !pos.cells[legal.front().to];
+}
+
+// After a quiet reply. A pawn attacking a major piece or a minor attacking a
+// rook can force a response even if the target is defended. For other targets
+// require a loose piece. Confirm the attacker can legally take its target.
+inline bool threatensMaterial(const Position& pos,Move move) {
+    const int k=kind(pos.cells[move.to]);
+    if(k!=1 && k!=2 && k!=6 && k!=7) return false;
+    Bitboard attacks;
+    if(k==1 || k==6) {
+        const auto reach=attack::lineReach(move.to,pos.ranks[move.to/9],pos.files[move.to%9]);
+        attacks=k==1?reach.direct:reach.beyond;
+    } else attacks=attack::stepAttacks(pos,move.to);
+    const auto* enemy=pos.pieces.data()+7*pos.turn;
+    auto targets=attacks & (enemy[1]|enemy[2]|enemy[6]);
+    if(!targets.any()) return false;
+    Position attacker=pos;
+    attacker.turn^=1;
+    attacker.hash^=geometry().turnKey;
+    while(targets.any()) {
+        const int target=targets.pop();
+        // Sliding along an existing line does not create a new threat.
+        if((k==1 || k==6) && (target/9==move.from/9 || target%9==move.from%9)) continue;
+        const Move take{move.to,target};
+        if(!attacker.isLegal(take)) continue;
+        if(k==7 || (k!=1 && enemy[1].has(target)) || !attacker.captureTargetDefended(take)) return true;
+    }
+    return false;
+}
+
+enum class QuietThreat { none, check, material };
+// Called only for a generated quiet move near the root. Repetition bans can
+// further restrict the evasion list. Do not promote an exposed attacker.
+inline QuietThreat quietThreat(const Position& pos,Move move,std::vector<Move>& evasions) {
+    Position next=pos;
+    next.make(move);
+    if(next.check(next.turn)) {
+        next.legal(evasions,false,true);
+        return evasions.size()<=1?QuietThreat::check:QuietThreat::none;
+    }
+    return threatensMaterial(next,move) && !next.hasLegalCaptureTo(move.to,false)
+        ?QuietThreat::material:QuietThreat::none;
 }
 
 // After the checking rook moves again, look for a threat to a horse or cannon.

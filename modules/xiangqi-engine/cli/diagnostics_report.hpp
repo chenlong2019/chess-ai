@@ -222,6 +222,9 @@ inline void writeConfig(JsonObject& j,const ReportRequest& req,const Options& o)
     j.field("limitMode",o.nodeLimit?"nodes":o.fixedDepth?"depth":"time");
     j.field("ttEnabled",o.tt); j.field("pvsEnabled",o.pvs); j.field("lmrEnabled",o.lmr);
     j.field("nmpEnabled",o.nmp); j.field("aspiration",o.aspiration); j.field("rootVerification",o.rootVerification);
+    j.field("adaptiveVerification",o.adaptiveVerification);
+    j.field("threatOrdering",o.threatOrdering); j.field("cycleSearch",o.cycleSearch);
+    j.field("tacticalVerification",o.tacticalVerification);
     j.field("forwardPruning",o.forwardPruning); j.field("singularExtension",o.singularExtension);
     j.field("rootHeuristics",o.rootHeuristics); j.field("exchangeProbe",o.exchangeProbe); j.field("rootGraph",req.rootGraph);
     j.field("quietPlies",o.quietPlies); j.field("completeHistory",req.completeHistory); j.field("banned",o.banned);
@@ -264,6 +267,10 @@ inline void writeIteration(JsonObject& j,const DiagnosticIteration& i,const Diag
         v.field("timedOut",i.verifyTimeout); v.field("parallel",i.parallelVerification);
         v.field("elapsedUs",i.verifyUs);
         if(i.verifyBudgetUs) v.field("budgetUs",i.verifyBudgetUs); else v.field("budgetUs",nullptr);
+        if(i.verifyRemainingUs) {
+            v.field("mainIterationUs",i.verifyMainUs); v.field("timeLeftUs",i.verifyRemainingUs);
+            v.field("extended",i.verifyExtended);
+        }
         if(i.challenger.from>=0) {
             v.field("previous",i.previousMove); v.field("challenger",i.challenger);
             v.field("mainLead",i.mainLead); v.field("forcing",i.forcingChallenge);
@@ -274,6 +281,7 @@ inline void writeIteration(JsonObject& j,const DiagnosticIteration& i,const Diag
             if(i.confirmCheckingLine) v.field("confirmCheckingLine",true);
         }
         if(i.verifyAttempts) {
+            if(i.tacticalVerification) v.field("tactical",true);
             if(i.protectedReply.from>=0) v.field("protectedReply",i.protectedReply);
             v.field("previousDepth",i.oldDepth); v.field("challengerDepth",i.newDepth);
             if(i.verifyCompleted) {

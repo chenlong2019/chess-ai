@@ -3,11 +3,13 @@ import { createInterface } from 'node:readline';
 
 // One request at a time per process. Reuse idle processes and their graphs.
 const pool = [];
-export function graphQuery(exe, line, ms, signal) {
-  let slot = pool.find(s => !s.request);
+export function graphQuery(exe, line, ms, signal, args=[]) {
+  // The graph and the paged tablebase have distinct protocols and caches.
+  const key=JSON.stringify([exe,...args]);
+  let slot = pool.find(s => s.key===key && !s.request);
   if (!slot) {
-    const child = spawn(exe, [], {windowsHide:true,stdio:['pipe','pipe','inherit']});
-    slot = {child,request:null};
+    const child = spawn(exe, args, {windowsHide:true,stdio:['pipe','pipe','inherit']});
+    slot = {key,child,request:null};
     const owner = slot;
     pool.push(owner);
     const discard = () => {
@@ -27,7 +29,7 @@ export function graphQuery(exe, line, ms, signal) {
       slot.child.kill();
       slot.request?.(null);
     };
-    const timer=setTimeout(stop,ms+500);
+    const timer=setTimeout(stop,args.length ? ms : ms+500);
     slot.request = msg => {
       slot.request=null;
       clearTimeout(timer);

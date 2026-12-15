@@ -135,6 +135,18 @@ test('equal-depth C++ replies prefer the higher turn score and keep the live mov
   assert.equal(choosePonderReply(live,result(left,10)),live);
 });
 
+test('only the chosen search can claim a teacher or study ordering hint', () => {
+  const live = result(left,10), ready = result(right,11);
+  live.timing.teacherHint='1747';
+  ready.timing.endgameHint=key(right);
+  const chosen=choosePonderReply(live,ready);
+  assert.equal(chosen.timing.teacherHint,undefined);
+  assert.equal(chosen.timing.endgameHint,key(right));
+  assert.equal(choosePonderReply(live,result(right,9)).timing.teacherHint,'1747');
+  live.timing.tablebase={outcome:1,distance:4};
+  assert.equal(choosePonderReply(live,ready),live);
+});
+
 test('the live engine owns book, proof, mate and fallback decisions', () => {
   const deep = result(reply,15);
   for (const special of [{book:'chessdb-opening'}, {graph:{}}, {proven:true}, {path:'sync'}]) {

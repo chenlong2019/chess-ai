@@ -25,6 +25,9 @@ namespace xiangqi {
     F(razorChecks) F(razorAttempts) F(razorCuts) F(razorNodes) F(lateMovePrunes) \
     F(seeCalls) F(seePositive) F(seeNegative) F(seeCuts) F(seeRecursionNodes) F(deltaPrunes) \
     F(pawnReplyProtections) F(cannonReplyProtections) F(rookFollowupProtections) F(forcedEscapeExtensions) F(rookGuardExtensions) \
+    F(returnChecks) F(closedCheckLoops) F(rootCheckPenalties) F(narrowedCheckLoops) F(closedCheckLoopNodes) \
+    F(deferredLoopChecks) F(ignoredLoopHints) \
+    F(forcingCheckPriorities) F(materialThreatPriorities) F(counterReplyProtections) F(postExchangeProtections) \
     F(singularChecks) F(singularVerifications) F(singularExtensions) F(singularVerificationNodes) \
     F(singularExtendedMoveNodes) F(exchangeLookups) F(exchangeHits) \
     F(ttProbeNs) F(orderingNs) F(generationNs) F(evalNs) F(seeNs) F(nmpNs) F(lmrResearchNs) F(pvsResearchNs) F(qsearchNs)

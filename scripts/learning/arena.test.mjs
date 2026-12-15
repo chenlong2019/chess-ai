@@ -172,16 +172,21 @@ test('a paired match can run each player with its own engine binary', async t =>
 test('search switches follow the player across colors and override the shared setting', async t => {
     const f = await fixture(t, standard, 'red', []);
     f.plan.maxPlies = 1;
-    Object.assign(f.plan.search, { depth: 5, timeMs: 30000, rootVerification: false,
+    Object.assign(f.plan.search, { depth: 5, timeMs: 30000, rootVerification: false, recordPv: true, adaptiveVerification: false,
+        threatOrdering: false, cycleSearch: true, tacticalVerification: false,
         forwardPruning: true, singularExtension: false, rootHeuristics: false });
-    f.plan.players.b.search = { forwardPruning: false };
+    f.plan.players.b.search = { forwardPruning: false, adaptiveVerification: true,
+        threatOrdering: true, cycleSearch: false, tacticalVerification: true };
     await f.save();
     await f.run();
     const { games } = await f.read('summary.json');
     const counts = [];
     for (const game of games) {
         const { stdout } = await exec(engine, ['search', standard, 'red', '5', '30000', '1',
-            '--root-verification', '0', '--forward-pruning', game.red === 'a' ? '1' : '0',
+            '--root-verification', '0', '--adaptive-verification', game.red === 'b' ? '1' : '0',
+            '--threat-ordering', game.red === 'b' ? '1' : '0', '--cycle-search', game.red === 'a' ? '1' : '0',
+            '--tactical-verification', game.red === 'b' ? '1' : '0',
+            '--forward-pruning', game.red === 'a' ? '1' : '0',
             '--singular-extension', '0', '--root-heuristics', '0',
             '--reversible', standard + ',red,-'], { windowsHide: true });
         const [, code, score, depth, nodes] = /bestmove (\d+) score (-?\d+) depth (\d+) nodes (\d+)/.exec(stdout);

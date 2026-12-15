@@ -25,6 +25,8 @@ constexpr int infinity=999999, mate=infinity-1000, maxPly=96;
 // A proven graph continuation can extend beyond the explicit search stack.
 constexpr int mateThreshold=mate-maxPly-graphWinScore;
 constexpr int checkExtensionPlies=4, pinCheckExtensionPlies=checkExtensionPlies+2;
+constexpr int resumedCheckCost=24;
+constexpr detail::CheckDiscount checkLoop{36,mateThreshold};
 constexpr int shallowAnalysisDepth=5, verificationMinDepth=7;
 using detail::pairedRootDepth;
 // The incumbent is searched first in every completed attempt after depth one.
@@ -35,8 +37,6 @@ struct RootLine {
     bool givesCheck=false;
 };
 constexpr auto verificationMinTime=std::chrono::milliseconds(100);
-constexpr auto verificationMaxTime=std::chrono::milliseconds(150);
-constexpr auto deepVerificationMaxTime=std::chrono::milliseconds(600);
 
 enum Bound { exact, lower, upper };
 enum class TTWrite { ignored, stored, replaced };
@@ -200,6 +200,7 @@ std::uint64_t evaluatorKey(const Options& options, bool learned) {
     return (evalFingerprint(weights.data(),weights.size()*sizeof(double)) << 2) | 1;
 }
 struct Shared {
+    Move endgameHint;
     std::atomic<bool> stop{false};
     std::uint64_t nodeLimit=0;
     Clock::time_point started;
@@ -207,11 +208,20 @@ struct Shared {
     const std::atomic<bool>* cancel=nullptr;
     const detail::ExchangeProbe* exchange=nullptr;
     TranspositionTable& table;
-    std::optional<Clock::duration> verificationLeft;
+    detail::VerificationBudget verificationBudget;
+    std::optional<Clock::time_point> iterationStart;
     bool isVerification=false;
     detail::RootStrategy* strategy=nullptr;
+    CheckingCycle cycle;
+    bool avoidCheckLoops() const { return cycle.check.from>=0; }
+    bool orderThreats(const Options& options) const { return options.threatOrdering && !avoidCheckLoops(); }
+    bool cycleSearch=false;
+    Move previousCheck(const detail::SearchHistory& history,std::uint64_t hash,int quiet,bool checked) const {
+        return cycleSearch && !checked && quiet<nonCaptureLimit-4?history.loopStart(hash):Move{};
+    }
     Move protectedReply;
     int protectedIteration=0;
+    int tacticalIteration=0;
     int pairedThrough=pairedRootDepth;
     explicit Shared(TranspositionTable& tt):table(tt) {}
     std::uint16_t generation=0;
@@ -271,15 +281,17 @@ std::uint64_t microsSince(Clock::time_point start) {
     return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
 }
 
-std::uint64_t searchRuleKey(int ply,int quiet,bool pin,bool contact,int followRook,
-                            const detail::SearchHistory& repetition) {
+std::uint64_t searchRuleKey(int ply,int quiet,bool pin,bool contact,int followRook,bool checked,
+                            bool avoidCheckLoops,const detail::SearchHistory& repetition,Move loop) {
     // Reversible history, the non-capture clock and extension eligibility can
     // distinguish positions with identical boards.
     const auto pinPhase=pin?std::uint64_t(pinCheckExtensionPlies-ply)*0x165667b19e3779f9ULL:0;
     const auto replyPhase=ply==1?0x632be59bd9b4e019ULL:0;
     const auto contactPhase=contact?0x94d049bb133111ebULL:0;
     const auto followPhase=std::uint64_t(followRook+1)*0xbf58476d1ce4e5b9ULL;
-    return followPhase ^ contactPhase ^ replyPhase ^ pinPhase ^ (repetition.hasDoubles()?repetition.signature():0) ^
+    const auto trail=avoidCheckLoops?repetition.ruleKey(checked,ply<checkExtensionPlies || pin,loop.from>=0):
+        (repetition.hasDoubles()?repetition.signature():0);
+    return followPhase ^ contactPhase ^ replyPhase ^ pinPhase ^ trail ^
         (std::uint64_t(quiet)*0x9e3779b97f4a7c15ULL);
 }
 
@@ -307,7 +319,9 @@ std::vector<Move> diagnosticPv(Position pos,const Shared& shared,const Options& 
            quiet>=nonCaptureLimit || !pos.attackingPieces) break;
         const auto key=pos.hash^shared.modeKey^rootSalt;
         const bool contact=ply==2 && detail::adjacentEnemyRook(pos);
-        const auto rules=searchRuleKey(ply,quiet,pin,contact,followRook,history);
+        const bool checked=pos.check(pos.turn);
+        const auto rules=searchRuleKey(ply,quiet,pin,contact,followRook,checked,shared.avoidCheckLoops(),history,
+                                       shared.previousCheck(history,pos.hash,quiet,checked));
         const Entry hit=shared.probe(key,rules);
         if(hit.depth<result.depth-ply || hit.bound!=exact || hit.key!=key || hit.ruleKey!=rules ||
            hit.generation!=shared.generation) break;
@@ -451,26 +465,32 @@ void verifyLeader(const Position& root,const Options& options,Shared& shared,con
         row.checkingIncumbent=(deep || paired) && line.move==previous.best && line.givesCheck;
         row.pairedEndgame=paired && deep;
         row.rookExchange=row.pairedEndgame && detail::endgameRookExchange(root,challenger.best);
-        // The first pair sets the ceiling for the whole move. Even a later
-        // forcing challenge cannot replenish an exhausted allowance.
-        if(!shared.verificationLeft) {
-            const auto allowance=std::chrono::milliseconds(options.milliseconds)*15/100;
-            shared.verificationLeft=std::min(row.forcingChallenge?deepVerificationMaxTime:verificationMaxTime,allowance);
+        const auto timeLeft=*shared.deadline-start;
+        Clock::duration work{};
+        if(shared.iterationStart && line.move==previous.best) {
+            work=start-*shared.iterationStart;
+            row.verifyMainUs=std::chrono::duration_cast<std::chrono::microseconds>(work).count();
+            row.verifyRemainingUs=std::chrono::duration_cast<std::chrono::microseconds>(timeLeft).count();
         }
+        const auto remaining=shared.verificationBudget.window(
+            std::chrono::milliseconds(options.milliseconds),timeLeft,work,row);
         // Keep a small margin for the periodic clock check and unwinding the last probe.
         constexpr auto margin=std::chrono::milliseconds(1);
-        if(*shared.verificationLeft<=margin) return skip(Verification::budget);
+        if(remaining<=margin) return skip(Verification::budget);
         // Use the idle helper for paired iterations. A quiet exchange offer
         // still shares the ordinary allowance, even with both probes running.
         row.parallelVerification=paired || (row.forcingChallenge && pool);
-        const auto remaining=row.forcingChallenge?*shared.verificationLeft:
-            std::min<Clock::duration>(*shared.verificationLeft,verificationMaxTime);
-        cutoff=std::min(*shared.deadline,start+remaining)-margin;
+        cutoff=start+remaining-margin;
         row.verifyBudgetUs=std::chrono::duration_cast<std::chrono::microseconds>(*cutoff-start).count();
     }
     ++row.verifyAttempts;
     const auto initial=verificationNodes;
     const int target=challenger.depth;
+    // A fail-low sibling is only an upper bound. Spend extra work on the
+    // actual comparison selected by the root driver, never every tied bound.
+    row.tacticalVerification=options.tacticalVerification && !weights && !options.nnue && options.lmr &&
+        target>=4 && line.move==previous.best && row.captureUpperGap<0 &&
+        row.mainLead>=0 && row.mainLead<detail::closeRootMargin;
     SearchDiagnostics nested[2];
     std::vector<Move> privatePv[2];
     auto isolated=[&](Move candidate,Result& result,int worker) {
@@ -492,11 +512,14 @@ void verifyLeader(const Position& root,const Options& options,Shared& shared,con
         if(options.tt) localTable.emplace(true);
         Shared child(localTable?*localTable:shared.table);
         child.isVerification=true;
+        if(row.tacticalVerification) child.tacticalIteration=target;
         child.started=Clock::now();
         child.deadline=cutoff;
         child.cancel=shared.cancel;
         child.nodeLimit=verify.nodeLimit;
         child.modeKey=shared.modeKey;
+        child.cycle=shared.cycle;
+        child.cycleSearch=shared.cycleSearch;
         child.exchange=shared.exchange;
         // A cold ordering can bury the refutation of the previous leader. If the
         // main search separated the moves, test that reply at full depth on the
@@ -536,7 +559,7 @@ void verifyLeader(const Position& root,const Options& options,Shared& shared,con
     const auto end=Clock::now();
     const bool cancelled=shared.cancel && shared.cancel->load(std::memory_order_relaxed);
     const bool timeout=cutoff && end>=*cutoff;
-    if(cutoff) *shared.verificationLeft-=end-start;
+    if(cutoff) shared.verificationBudget.charge(end-start);
     if(report) for(int i=0;i<2;++i) {
         const auto& n=nested[i];
         if(n.workers.empty()) continue;
@@ -661,12 +684,13 @@ class Context {
     bool allowSingularExtension=false;
     bool usePvs=true,useLmr=true,useTt=true,useNmp=true;
     bool verifyingClassical=false;
+    bool threatOrdering=false;
+    std::vector<Move> rootThreats;
+    bool tacticalPass=false;
+    bool insideCheckLoop=false;
     int tempoWeight=0;
     bool insideQuietTiming=false;
     static constexpr bool detailed=profile && lite;
-    std::uint64_t ttKey(int ply,bool contact,int followRook) const {
-        return searchRuleKey(ply,quietPliesAt[ply],pinChecksAt[ply],contact,followRook,repetition);
-    }
     int historyScore(int mover,Move move) const {
         return static_cast<int>(history[mover][static_cast<std::size_t>(move.from*90+move.to)]);
     }
@@ -676,8 +700,11 @@ class Context {
         x^=x>>16;
         return x&((1<<16)-1);
     }
+    bool hasPreviousMove(int ply) const {
+        return (ply>1 || (ply==1 && threatOrdering)) && moveStack[ply-1].from>=0;
+    }
     int continuationScore(Move move,int ply) const {
-        if(ply<=0 || moveStack[ply-1].from<0) return 0;
+        if(!hasPreviousMove(ply)) return 0;
         const auto index=continuationIndex(moveStack[ply-1],move);
         return static_cast<int>(continuationHistory[pos.turn*(1<<16)+index]);
     }
@@ -720,7 +747,7 @@ class Context {
         }
         auto& h=history[pos.turn][static_cast<std::size_t>(move.from*90+move.to)];
         h=std::min<std::uint32_t>(300000,h+bonus);
-        if(ply>0 && moveStack[ply-1].from>=0) {
+        if(hasPreviousMove(ply)) {
             const auto index=continuationIndex(moveStack[ply-1],move);
             auto& ch=continuationHistory[pos.turn*(1<<16)+index];
             ch=std::min<std::uint32_t>(120000,ch+bonus);
@@ -778,6 +805,7 @@ class Context {
             if(m==shared.strategy->report.previousPv) return 1900000;
             if(m==shared.strategy->focus) return pos.cells[m.to]?550000:450000;
         }
+        if(!ply && m==shared.endgameHint) return 700000;
         if(pos.cells[m.to]) {
             const int attacker=kind(pos.cells[m.from]), victim=kind(pos.cells[m.to]);
             const int exchangeOrder=16*value[victim]-value[attacker];
@@ -806,7 +834,7 @@ class Context {
         if(!wideWindow && depth>=8 && index>=16) return 3;
         return 2;
     }
-    std::size_t scoreMoves(const std::vector<Move>& moves,Move best,int ply) {
+    std::size_t scoreMoves(const std::vector<Move>& moves,Move best,int ply,Move loop={}) {
         SectionTimer<detailed> timer(counters.orderingNs);
         if(moves.size()<2) return 0;
         // Descendants can update the history table. Keep these priorities until
@@ -815,7 +843,16 @@ class Context {
         scores.resize(moves.size());
         std::size_t first=0;
         for(std::size_t i=0;i<moves.size();++i) {
-            scores[i]=priority(moves[i],best,ply);
+            const Move move=moves[i];
+            if(loop.from>=0 && move==loop && !(move==best)) {
+                // Already played on this exact board four plies ago. The
+                // move remains legal and can beat every alternative.
+                scores[i]=-300000;
+                if constexpr(lite) ++counters.deferredLoopChecks;
+            } else scores[i]=priority(move,best,ply);
+            // Only break a tie among quiet moves without history. Preserve
+            // the hash move, tactical captures, killers and known replies.
+            if(!ply && scores[i]==0 && detail::containsMove(rootThreats,move)) ++scores[i];
             if(scores[i]>scores[first]) first=i;
         }
         return first;
@@ -846,8 +883,8 @@ class Context {
         }
         return moves[i];
     }
-    int make(Move m) {
-        repetition.push(pos,m);
+    int make(Move m,bool checked) {
+        repetition.push(pos,m,checked);
         int captured=pos.make(m);
         if(nnue) nnue->afterMake(pos,m,captured);
         else attacks->markChanged(m);
@@ -886,7 +923,7 @@ class Context {
             const auto after=pos.hash^g.turnKey^g.keys[m.from][moving]^g.keys[m.to][moving];
             // Pushing the current board cannot add an earlier copy of the child.
             if(after!=pos.hash && !repetition.mayRepeat(after)) return true;
-            repetition.push(pos,m);
+            repetition.push(pos,m,checked);
             pos.make(m);
             const auto status=repetition.classify(pos);
             pos.undo(m,0);
@@ -977,7 +1014,9 @@ class Context {
         Entry entry;
         const auto tableKey=pos.hash^tableSalt;
         const bool contact=ply==2 && checked && detail::adjacentEnemyRook(pos);
-        const auto ruleKey=useTt?ttKey(ply,contact,followRook):0;
+        const auto loop=shared.previousCheck(repetition,pos.hash,quietPliesAt[ply],checked);
+        const auto ruleKey=useTt?searchRuleKey(ply,quietPliesAt[ply],pinChecksAt[ply],contact,followRook,
+                                               checked,shared.avoidCheckLoops(),repetition,loop):0;
         if(useTt) {
             if constexpr(profile) ++stats.ttProbes;
             {
@@ -1106,6 +1145,12 @@ class Context {
 
         Clock::time_point start;
         if constexpr(profile) if(capturesOnly) start=Clock::now();
+        // Ignore an old ordering hint before the staged TT probe can play
+        // it. A matching bound and its preferred move still stand.
+        if(!quiet && loop.from>=0 && entry.best==loop && entry.ruleKey!=ruleKey) {
+            entry.best={};
+            if constexpr(lite) ++counters.ignoredLoopHints;
+        }
         bool staged=false;
         {
             SectionTimer<detailed> timer(counters.generationNs);
@@ -1154,7 +1199,7 @@ class Context {
                 const bool altPin=detail::createsFlyingGeneralPin(pos,alternative);
                 pinChecksAt[ply+1]=ply+1<pinCheckExtensionPlies &&
                     (pinChecksAt[ply] || (altPin && ply<checkExtensionPlies));
-                int altCapture=make(alternative);
+                int altCapture=make(alternative,checked);
                 quietPliesAt[ply+1]=altCapture?0:quietPliesAt[ply]+1;
                 const bool altCheck=pos.check(pos.turn);
                 const int altScore=-visit(singularDepth,-singularBeta,-singularBeta+1,
@@ -1171,7 +1216,7 @@ class Context {
             if constexpr(profile) if(singularExtension) ++stats.singularExtensions;
         }
         decayKillers(ply);
-        auto first=staged?0:scoreMoves(moves,entry.best,ply);
+        auto first=staged?0:scoreMoves(moves,entry.best,ply,loop);
         bool selectedOrdering=false;
         if constexpr(detailed) if(ordering.moves.empty() && ply==1 && depth>=3 && moves.size()>=2) {
             selectedOrdering=true;
@@ -1216,7 +1261,7 @@ class Context {
                 }
                 if(moves.size()<2) break;
                 if constexpr(profile) ++stats.multiMoveLists;
-                first=scoreMoves(moves,entry.best,ply);
+                first=scoreMoves(moves,entry.best,ply,loop);
             }
             const Move m=orderedMove(moves,ply,first,i);
             moveStack[ply]=m;
@@ -1229,7 +1274,7 @@ class Context {
             const bool riskyCapture=capturesOnly && index>=(forwardPruning?1:3) &&
                 kind(pos.cells[m.from])!=5 &&
                 value[kind(pos.cells[m.from])]>value[kind(pos.cells[m.to])]+exchangeMargin;
-            int cap=make(m);
+            int cap=make(m,checked);
             quietPliesAt[ply+1]=cap?0:quietPliesAt[ply]+1;
             bool givesCheck=pos.check(pos.turn);
             if(capturesOnly && !givesCheck) {
@@ -1283,7 +1328,13 @@ class Context {
             // A quiet pin can force counterchecks. Search the ensuing checks for
             // one extra move by each side, even if a king leaves the file to evade.
             pinChecksAt[ply+1]=ply+1<pinCheckExtensionPlies && (pinChecksAt[ply] || (pin && ply<checkExtensionPlies));
-            const bool extendCheck=!quiet && givesCheck && (ply<checkExtensionPlies || pinChecksAt[ply]);
+            // Only the exact reverse check with a legal restoring reply loses
+            // its extension. A new check, capture or countercheck stays forcing.
+            const bool checkExtension=!quiet && givesCheck && (ply<checkExtensionPlies || pinChecksAt[ply]);
+            const bool returns=checkExtension && shared.avoidCheckLoops() && !cap && quietPliesAt[ply]<nonCaptureLimit-2 &&
+                repetition.returnCheck(pos);
+            if constexpr(lite) counters.returnChecks+=returns;
+            const bool extendCheck=checkExtension && !returns;
             // A contact check with just one king retreat can hide a second
             // threat. Follow through one more move by each side, only at ply 2.
             if constexpr(lite) counters.forcedEscapeExtensions+=forcedEscape;
@@ -1292,7 +1343,30 @@ class Context {
             const auto moveStart=nodes;
             int score;
             int reduce=0;
-            if(quiet || !index) {
+            // The checking side pays only if the evasion really restores the
+            // diagram. Convert the defender's window to the checker's raw score.
+            if(shared.avoidCheckLoops() && checked && !givesCheck && !cap && quietPliesAt[ply+1]<nonCaptureLimit-2 &&
+               repetition.closedCheckLoop(pos.hash)) {
+                const bool outer=lite && !insideCheckLoop;
+                if constexpr(lite) {
+                    ++counters.closedCheckLoops;
+                    insideCheckLoop=true;
+                }
+                // The child must beat -beta strictly, but can cut at -alpha.
+                const int low=shared.cycleSearch?checkLoop.threshold(1-beta)-1:-beta;
+                const int high=shared.cycleSearch?checkLoop.threshold(-alpha):std::min(infinity,-alpha+checkLoop.cost);
+                // Keep the full evasion depth. A shorter search can hide a
+                // forced win even when the defender appears to have a cutoff.
+                const int raw=visit(next,low,high,ply+1,quietPly+quiet,false,forcedEscape?moveStack[1].to:-1);
+                score=-checkLoop.score(raw);
+                if constexpr(lite) {
+                    counters.narrowedCheckLoops+=shared.cycleSearch && high-low==1;
+                    if(outer) {
+                        counters.closedCheckLoopNodes+=nodes-moveStart;
+                        insideCheckLoop=false;
+                    }
+                }
+            } else if(quiet || !index) {
                 // Only the direct child of this forced evasion gets the hint.
                 score=-visit(next,-beta,-alpha,ply+1,quietPly+quiet,givesCheck,
                              forcedEscape?moveStack[1].to:-1);
@@ -1315,6 +1389,18 @@ class Context {
                 } else if(reduce && m.from==followRook && detail::rookTargetsMinor(pos,m.to)) {
                     if constexpr(lite) ++counters.rookFollowupProtections;
                     reduce=0;
+                } else if(reduce && tacticalPass && beta-original>1) {
+                    // Checks, captures and evasions are already protected. In
+                    // the last pass also test a quiet counterattack or the first
+                    // continuation after two real captures on the same square.
+                    if(ply==1 && detail::threatensMaterial(pos,m)) {
+                        if constexpr(lite) ++counters.counterReplyProtections;
+                        reduce=0;
+                    } else if(ply>=2 && ply<=4 && !quietPliesAt[ply] && !quietPliesAt[ply-1] &&
+                              moveStack[ply-1].from>=0 && moveStack[ply-1].to==moveStack[ply-2].to) {
+                        if constexpr(lite) ++counters.postExchangeProtections;
+                        reduce=0;
+                    }
                 }
                 if constexpr(profile) stats.pvsTrials+=usePvs;
                 if constexpr(profile) if(reduce) ++stats.lmrTrials;
@@ -1414,7 +1500,7 @@ class Context {
                         }
                         // Use the priority captured before descendants changed history.
                         // Exclude TT moves, pins and killers, which use other priorities.
-                        if(moves.size()>1 && !(m==entry.best) && !pin &&
+                        if(moves.size()>1 && !(m==entry.best) && !(m==loop) && !pin &&
                            !(m==killers[ply][0]) && !(m==killers[ply][1])) {
                             const auto scoreIndex=i==0?first:moves.size()==2?1-first:i;
                             const int hist=scoresAtPly[ply][scoreIndex];
@@ -1476,8 +1562,9 @@ public:
         if(network) nnue.emplace(*network,pos);
         else attacks.emplace(pos);
     }
-    void prepare(const Options& options) {
+    void prepare(const Options& options,const std::vector<Move>& moves) {
         verifyingClassical=shared.isVerification && !options.nnue && !weights;
+        threatOrdering=shared.orderThreats(options);
         if(options.rootHeuristics)
             tempoWeight=options.nnue || weights ? EvalPhase::full : EvalPhase::full-classicalPhase(pos).endgame;
         usePvs=options.pvs;
@@ -1488,6 +1575,21 @@ public:
         allowSingularExtension=options.singularExtension;
         quietPliesAt[0]=options.quietPlies;
         repetition.init(options.reversibleHistory);
+        // Root geometry is constant across depths and aspiration retries.
+        // Only the coordinator ranks these moves. A recheck has one candidate.
+        if(threatOrdering && id==0 && moves.size()>1) {
+            SectionTimer<detailed> timer(counters.orderingNs);
+            std::vector<Move> evasions;
+            for(Move move:moves) {
+                if(pos.cells[move.to] || detail::createsFlyingGeneralPin(pos,move)) continue;
+                const auto threat=detail::quietThreat(pos,move,evasions);
+                if(threat!=detail::QuietThreat::none) rootThreats.push_back(move);
+                if constexpr(lite) {
+                    counters.forcingCheckPriorities+=threat==detail::QuietThreat::check;
+                    counters.materialThreatPriorities+=threat==detail::QuietThreat::material;
+                }
+            }
+        }
     }
     // Snapshot the coordinator's ordering before either worker can change its history.
     void orderRoot(std::vector<Move>& moves,Move pv) {
@@ -1502,20 +1604,26 @@ public:
         pinChecksAt[1]=detail::createsFlyingGeneralPin(pos,move);
         const int tempo=rootTempoPenalty(move,pos.cells[move.to]!=0,options);
         const bool guardThreat=depth>=3 && detail::generalSupportsRookThreat(pos,move);
-        int captured=make(move);
+        // Root moves bypass the recursive loop. Remember the real target for
+        // recaptures and, when enabled, for the first reply's history.
+        moveStack[0]=move;
+        int captured=make(move,pos.check(pos.turn));
         quietPliesAt[1]=captured?0:quietPliesAt[0]+1;
         int cost=0;
         if(options.reversibleHistory.empty() && !options.history.empty())
             cost=48*std::min<int>(3,std::count(options.history.begin(),options.history.end(),pos.hash));
         const bool givesCheck=pos.check(pos.turn);
         const int exposed=rootExposedCannonPenalty(pos,move,captured!=0,givesCheck,options);
-        const int rootPenalty=(givesCheck?0:tempo)+exposed;
+        const bool repeats=shared.cycle.resumed && move==shared.cycle.check;
+        if constexpr(lite) counters.rootCheckPenalties+=repeats;
+        const int rootPenalty=(givesCheck?0:tempo)+exposed+(repeats?resumedCheckCost:0);
         if constexpr(profile) stats.tempoPenalties+=rootPenalty!=0;
         // search() compares scores after root penalties. A raw fail-high must
         // clear beta even after all possible deductions. A fail-low already
         // remains <= alpha, including the unpenalized draw and mate scores.
         const int rawBeta=std::min(infinity,beta+cost+rootPenalty);
         rootReply=Move{};
+        tacticalPass=depth==shared.tacticalIteration;
         // Key protection to the outer iteration, even for an extended root.
         protectedReply=depth==shared.protectedIteration?shared.protectedReply:Move{};
         const int extension=guardThreat && !givesCheck?2:0;
@@ -1523,7 +1631,8 @@ public:
         int score=-visit(depth-1+extension,-rawBeta,cost?infinity:-alpha,1,0,givesCheck);
         if(score!=0 && std::abs(score)<mateThreshold) score-=cost;
         undo(move,captured);
-        if(score!=0 && std::abs(score)<mateThreshold) score-=rootPenalty;
+        if(repeats) score=detail::CheckDiscount{rootPenalty,mateThreshold}.score(score);
+        else if(score!=0 && std::abs(score)<mateThreshold) score-=rootPenalty;
         if(shared.stop.load(std::memory_order_relaxed)) return result;
         if(rank==1) firstLine={move,rootReply,score,givesCheck};
         result.score=score;
@@ -1568,21 +1677,23 @@ public:
         if(endsAtChild(completed.best)) {
             // Even if the first iteration is interrupted, this particular move
             // will end the game. Score its actual result with mate priority.
-            int captured=make(completed.best);
+            int captured=make(completed.best,pos.check(pos.turn));
             completed.score=hasPlayableMove(pos.check(pos.turn))?0:mate-1;
             undo(completed.best,captured);
         } else completed.score=evaluate();
         return finalPly;
     }
     Result run(std::vector<Move> moves,const Options& options) {
-        prepare(options);
+        prepare(options,moves);
         RootProgress progress;
         auto& completed=progress.completed;
         const bool finalPly=initializeRoot(moves,options,completed);
         const auto& recheckNodes=progress.recheckNodes;
+        const bool measureWork=!shared.isVerification && detail::VerificationBudget::measure(options,weights!=nullptr);
         for(int d=1;d<=options.depth;++d) {
             DiagnosticIteration row;
             row.depth=d;
+            if(measureWork && d>pairedRootDepth) shared.iterationStart=Clock::now();
             int rootAlpha=-infinity,rootBeta=infinity;
             int window=32+d*12;
             if(options.aspiration && completed.depth>0 && std::abs(completed.score)<mateThreshold && d>=6) {
@@ -1595,7 +1706,8 @@ public:
                 Clock::time_point attemptStart{};
                 if constexpr(profile && lite) attemptStart=Clock::now();
                 decayKillers(0);
-                const auto first=scoreMoves(moves,completed.best,0);
+                // The emergency fallback before depth one is not a searched PV.
+                const auto first=scoreMoves(moves,completed.depth || shared.endgameHint.from<0 ? completed.best : Move{},0);
                 if(shared.strategy && shared.strategy->ready && moves.size()>1)
                     shared.strategy->recordPriority(completed.best);
                 int high=-infinity;
@@ -1662,7 +1774,7 @@ Result runWorkers(const Position& root,const Options& options,
         contexts.reserve(workers);
         for(int i=0;i<workers;++i) {
             contexts.push_back(std::make_unique<Context<profile,lite>>(root,shared,i,weights,options.nnue.get()));
-            contexts.back()->prepare(options);
+            contexts.back()->prepare(options,moves);
         }
         RootProgress progress;
         auto& completed=progress.completed;
@@ -1698,7 +1810,8 @@ Result runWorkers(const Position& root,const Options& options,
                 if constexpr(profile && lite) attemptStart=Clock::now();
                 order=moves;
                 std::fill(candidates.begin(),candidates.end(),detail::RootCandidate{});
-                if(workers==2) contexts.front()->orderRoot(order,completed.depth?completed.best:Move{});
+                if(workers==2 || shared.orderThreats(options) || shared.endgameHint.from>=0)
+                    contexts.front()->orderRoot(order,completed.depth?completed.best:Move{});
                 else if(completed.depth>0) {
                     auto best=std::find(order.begin(),order.end(),completed.best);
                     if(best!=order.end()) std::rotate(order.begin(),best,order.end());
@@ -1900,7 +2013,17 @@ Result search(const Position& root,const Options& options) {
     if(moves.empty()) return {{},-mate,0,0,0,0,true};
     if(root.attackingPieces==0 || options.quietPlies==nonCaptureLimit ||
        adjudicateRepetition(root,options.reversibleHistory)==Repetition::draw) return {{},0,0,0,0,0,true};
-    Shared shared(transpositionTable());
+    std::unique_ptr<TranspositionTable> freshTable;
+    if(options.freshTable) freshTable=std::make_unique<TranspositionTable>();
+    Shared shared(freshTable ? *freshTable : transpositionTable());
+    if(options.endgameHint.from>=0 && detail::containsMove(moves,options.endgameHint))
+        shared.endgameHint=options.endgameHint;
+    // Start only from an observed one-sided check and evasion, or a verified
+    // restart after a pause. Unrelated tactical searches keep their full checks.
+    if(options.rootHeuristics && moves.size()>1 && options.quietPlies<nonCaptureLimit-2) {
+        shared.cycle=checkingCycle(root,options.reversibleHistory);
+        if(shared.cycle.resumed && options.quietPlies>=nonCaptureLimit-4) shared.cycle={};
+    }
     // Partition the board key itself: a rule-key mismatch can still supply a hash move.
     shared.modeKey=(std::uint64_t(options.fixedDepth)<<59) | (std::uint64_t(options.rootVerification)<<60) |
         (std::uint64_t(options.forwardPruning)<<61) | (std::uint64_t(options.singularExtension)<<62) |
@@ -1908,6 +2031,8 @@ Result search(const Position& root,const Options& options) {
     shared.modeKey^=evaluatorKey(options,learned);
     shared.modeKey^=(std::uint64_t(!options.pvs)<<53) | (std::uint64_t(!options.lmr)<<54) |
         (std::uint64_t(!options.nmp)<<55);
+    shared.modeKey^=(std::uint64_t(options.threatOrdering)<<56) |
+        (std::uint64_t(options.tacticalVerification && options.rootVerification && !learned && !options.nnue)<<58);
     shared.nodeLimit=options.nodeLimit;
     shared.generation=shared.table.nextGeneration();
     shared.cancel=options.cancel;
@@ -1932,6 +2057,10 @@ Result search(const Position& root,const Options& options) {
         strategy.emplace(root,options,planMode,moves);
         shared.strategy=&*strategy;
     }
+    // Separate TT scores without breaking a real two-ply link in GamePlan.
+    shared.cycleSearch=options.cycleSearch && shared.avoidCheckLoops();
+    shared.modeKey^=(std::uint64_t(shared.avoidCheckLoops())<<52) |
+        (std::uint64_t(shared.cycleSearch)<<57);
     auto result=searchSelected(root,options,moves,shared,learned?&options.weights:nullptr);
     if(strategy) {
         strategy->save(result);
