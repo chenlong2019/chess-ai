@@ -461,7 +461,6 @@ function EntryRow({ title, detail, icon, onPress, divider = false }: {
 export function HomeScreen() {
   const entry = useMatchEntry();
   const colors = useAppearance();
-  const {rows,error} = useRecords();
   const {active, currentMode, game} = entry;
   const level = game.settings.defaultLevel ?? game.settings.level ?? defaultAILevel;
   const resumeAI = active && currentMode === 'ai';
@@ -494,18 +493,6 @@ export function HomeScreen() {
       <EntryRow title="自定义人机对弈" icon="sliders" detail="选择 AI 难度与执棋方" onPress={()=>router.push('/configure')} divider={active && currentMode==='spectator'}/>
       {active && currentMode==='spectator' && <EntryRow title="继续上一局" icon="history" detail={'已走 '+game.length+' 手 · '+(game.turn==='red'?'红方':'黑方')+'行棋'} onPress={entry.resume}/>}
     </View>
-    <View style={entryStyles.sectionHeader}>
-      <Text accessibilityRole="header" style={[entryStyles.sectionTitle,{color:colors.text}]}>最近对局</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="查看全部棋谱" onPress={()=>router.push('/records')} style={entryStyles.historyLink}>
-        <Text style={[entryStyles.linkText,{color:colors.accent}]}>查看全部</Text><AppIcon name="chevron" size={13} color={colors.accent}/>
-      </Pressable>
-    </View>
-    {error || !rows.length ? <View style={[entryStyles.empty,{backgroundColor:colors.surface}]}>
-      <AppIcon name="book" color={colors.secondaryText}/>
-      <Text style={[entryStyles.emptyText,{color:colors.secondaryText}]}>{error || '暂无已保存的对局'}</Text>
-    </View> : <View style={[entryStyles.group,{backgroundColor:colors.surface}]}>{rows.slice(0,3).map((r,i)=>
-      <EntryRow key={r.id} icon="book" title={r.title} detail={new Date(r.saved).toLocaleDateString()+' · '+r.plies+' 手'}
-        divider={i<Math.min(rows.length,3)-1} onPress={()=>router.push({pathname:'/records/[id]',params:{id:r.id,source:'home'}})}/>)}</View>}
     <ReplaceMatchDialog show={!!entry.pending} cancel={entry.cancel} confirm={entry.confirm}/>
   </Page>;
 }
@@ -556,12 +543,7 @@ const entryStyles = StyleSheet.create({
   rowCopy: {flex:1, gap:3},
   rowTitle: {fontSize:17,fontWeight:'600'},
   rowDetail: {fontSize:14,lineHeight:20},
-  sectionHeader: {flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
   sectionTitle: {fontSize:21,fontWeight:'700',letterSpacing:-0.5},
-  historyLink: {minHeight:44,flexDirection:'row',alignItems:'center',gap:3},
-  linkText: {fontSize:15,fontWeight:'500'},
-  empty: {minHeight:68,alignItems:'center',justifyContent:'center',flexDirection:'row',gap:10,borderRadius:18},
-  emptyText: {fontSize:15},
   configGroup: {padding:16,borderRadius:18,gap:12},
   options: {flexDirection:'row',flexWrap:'wrap',gap:8},
   alertTitle: {textAlign:'center',fontSize:18,fontWeight:'700',marginTop:22,paddingHorizontal:18},
