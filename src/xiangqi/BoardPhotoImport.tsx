@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { modalOrientations } from './windowLayout';
 import { useAppearance } from './appearance';
 import { readBoardPhoto } from './boardPhotoImage';
 import { recognizeBoardPhoto } from './photoRecognition';
@@ -81,7 +82,7 @@ export function BoardPhotoImport({onClose, onApply}: {
     ? '请点棋盘最外圈的'+cornerNames[corners.length]+'交叉点'
     :result?'已识别 '+result.board.flat().filter(Boolean).length+' 枚棋子'+(result.uncertain.length?'，有 '+result.uncertain.length+' 格需要核对。':'。')
     :'拍下完整棋盘，让四角和棋子上的字清晰可见。';
-  return <Modal visible transparent animationType="fade" onRequestClose={close}>
+  return <Modal supportedOrientations={modalOrientations} visible transparent animationType="fade" onRequestClose={close}>
     <View style={[styles.overlay,{backgroundColor:theme.backdrop}]}>
       <View accessibilityViewIsModal style={[styles.card,{backgroundColor:theme.surface,maxHeight:screen.height*.90}]}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">

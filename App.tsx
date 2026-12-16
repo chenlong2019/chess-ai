@@ -44,7 +44,7 @@ import { resultLabel } from './src/xiangqi/selfplayLibrary';
 import { SelfplayArchive } from './src/xiangqi/SelfplayArchive';
 import { useKeepAwake } from 'expo-keep-awake';
 
-import { darkAppearance, lightAppearance, useAppearance, type AppAppearance } from './src/xiangqi/appearance';
+import { ColorModeContext, darkAppearance, lightAppearance, useAppearance, type AppAppearance, type ColorMode } from './src/xiangqi/appearance';
 import { AppIcon } from './src/xiangqi/AppIcon';
 import { localEndgame } from './src/xiangqi/endgame/builtin';
 import { PracticeScreen } from './src/xiangqi/endgame/PracticeScreen';
@@ -92,8 +92,6 @@ function useSession() {
   return value;
 }
 export function GameLayout() {
-  const styles=useStyles();
-  const palette=useAppearance();
   const path=usePathname();
   const [dialog,setDialog]=useState<Session['dialog']>(null);
   const [hold,setHold]=useState(false);
@@ -124,13 +122,28 @@ export function GameLayout() {
     return ()=>{active=false;};
   },[game.ready,game.finished,game.archived,game.id,game.body,cursor,path]); // eslint-disable-line react-hooks/exhaustive-deps
   return <SessionContext.Provider value={{reviewFromStart,game,hold,setHold,dialog,setDialog,editing,setEditing}}>
-    <TextColorContext.Provider value={palette.text}><SafeAreaView style={styles.root}><StatusBar style={palette.dark ? "light" : "dark"}/>{!!(game.storageError || archiveError) && <Text>{game.storageError || archiveError}</Text>}{game.ready ? <Stack
+    <ColorModeContext.Provider value={game.settings.colorMode ?? 'system'}>
+      <AppShell archiveError={archiveError}/>
+    </ColorModeContext.Provider>
+  </SessionContext.Provider>;
+}
+
+function AppShell({archiveError}:{archiveError:string}) {
+  const styles=useStyles();
+  const palette=useAppearance();
+  const game=useSession().game;
+  return <TextColorContext.Provider value={palette.text}><SafeAreaView style={styles.root}>
+    <StatusBar style={palette.dark ? "light" : "dark"}/>
+    {!!(game.storageError || archiveError) && <Text>{game.storageError || archiveError}</Text>}
+    {game.ready ? <Stack
       screenOptions={{headerShown:false, fullScreenGestureEnabled:Platform.OS==='ios', animation:'slide_from_right'}}>
       <Stack.Screen name="index" options={{gestureEnabled:false, animation:'none'}}/>
       <Stack.Screen name="records" options={{gestureEnabled:false, animation:'none'}}/>
       <Stack.Screen name="profile" options={{gestureEnabled:false, animation:'none'}}/>
-    </Stack> : <Text>正在恢复对局…</Text>}</SafeAreaView></TextColorContext.Provider>
-  </SessionContext.Provider>;
+      <Stack.Screen name="rooms/index" options={{animation:'slide_from_right'}}/>
+      <Stack.Screen name="rooms/[mode]" options={{animation:'slide_from_right'}}/>
+    </Stack> : <Text>正在恢复对局…</Text>}
+  </SafeAreaView></TextColorContext.Provider>;
 }
 function FlipBoardButton() {
   const {game}=useSession();
@@ -202,6 +215,7 @@ function BoardScreen({children,bar,display}:{children:ReactNode;bar:ReactNode;di
   </View>;
 }
 const levels = ['入门','初级','中级','高级','大师'];
+const colorModes: [ColorMode, string][] = [['system','跟随App'],['light','浅色'],['dark','深色']];
 
 function MatchPlayers({stacked}:{stacked:boolean}) {
   const {game}=useSession();
@@ -444,7 +458,7 @@ export function EndgamePracticeScreen() {
 }
 
 function EntryRow({ title, detail, icon, onPress, divider = false }: {
-  title: string; detail?: string; icon: 'users' | 'sliders' | 'book' | 'history';
+  title: string; detail?: string; icon: ComponentProps<typeof AppIcon>['name'];
   onPress: () => void; divider?: boolean;
 }) {
   const colors = useAppearance();
@@ -465,36 +479,43 @@ export function HomeScreen() {
   const entry = useMatchEntry();
   const colors = useAppearance();
   const {active, currentMode, game} = entry;
+  const {columns,roomy}=useWindowLayout();
   const level = game.settings.defaultLevel ?? game.settings.level ?? defaultAILevel;
   const resumeAI = active && currentMode === 'ai';
   const resumeLocal = active && currentMode === 'local';
   const aiLevel = resumeAI ? (game.settings.level ?? level) : level;
   const chosenSide = resumeAI && game.settings.red === 'ai' ? '执黑' : '执红';
-  return <Page title="中国象棋" nav>
-    <Pressable accessibilityRole="button" accessibilityLabel="人机对弈"
-      accessibilityHint={resumeAI?'继续上一局人机对弈':'立即开始人机对弈'}
-      onPress={()=>entry.choose({mode:'ai',level,...newGameMoveTime(game.settings,level),side:'红方'},true)}
-      style={({pressed})=>[entryStyles.hero,{backgroundColor:colors.hero,opacity:pressed?0.9:1}]}>
-      <View style={entryStyles.heroCopy}>
-        <Text style={[entryStyles.heroTitle,{color:colors.heroText}]}>人机对弈</Text>
-        <Text style={[entryStyles.heroDetail,{color:colors.heroDetail}]}>{levels[aiLevel]} AI · {chosenSide}{resumeAI ? ' · '+game.length+' 手' : ''}</Text>
-        <View style={[entryStyles.heroAction,{backgroundColor:colors.heroButton}]}>
-          <Text style={[entryStyles.heroActionText,{color:colors.heroButtonText}]}>{resumeAI?'继续上一局':'开始对弈'}</Text>
-          <AppIcon name="chevron" size={14} color={colors.heroButtonText}/>
+  return <Page title="中国象棋" nav expanded={columns}>
+    <View style={columns ? entryStyles.columns : entryStyles.stack}>
+      <Pressable accessibilityRole="button" accessibilityLabel="人机对弈"
+        accessibilityHint={resumeAI?'继续上一局人机对弈':'立即开始人机对弈'}
+        onPress={()=>entry.choose({mode:'ai',level,...newGameMoveTime(game.settings,level),side:'红方'},true)}
+        style={({pressed})=>[entryStyles.hero,roomy && entryStyles.largeHero,columns && entryStyles.column,{backgroundColor:colors.hero,opacity:pressed?0.9:1}]}>
+        <View style={entryStyles.heroCopy}>
+          <Text style={[entryStyles.heroTitle,{color:colors.heroText}]}>人机对弈</Text>
+          <Text style={[entryStyles.heroDetail,{color:colors.heroDetail}]}>{levels[aiLevel]} AI · {chosenSide}{resumeAI ? ' · '+game.length+' 手' : ''}</Text>
+          <View style={[entryStyles.heroAction,{backgroundColor:colors.heroButton}]}>
+            <Text style={[entryStyles.heroActionText,{color:colors.heroButtonText}]}>{resumeAI?'继续上一局':'开始对弈'}</Text>
+            <AppIcon name="chevron" size={14} color={colors.heroButtonText}/>
+          </View>
         </View>
+        <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
+          <View style={entryStyles.orbit}/>
+          <Image accessible={false} resizeMode="contain" source={getPieceImage('black','rook',colors.darkBoard)} style={[entryStyles.backPiece,roomy && entryStyles.largeBackPiece]}/>
+          <Image accessible={false} resizeMode="contain" source={getPieceImage('red','horse',colors.darkBoard)} style={[entryStyles.frontPiece,roomy && entryStyles.largeFrontPiece]}/>
+        </View>
+      </Pressable>
+      <View style={[entryStyles.group,columns && {flex:1,justifyContent:'center'},{backgroundColor:colors.surface}]}>
+        <EntryRow title="残局库" icon="book" detail="残局练习、AI 实战与棋力测试" onPress={()=>router.push('/endgames')} divider/>
+        <EntryRow title="联网对弈" icon="users" detail="同一局域网两台设备，用房间号或邀请链接对弈"
+          onPress={()=>router.push('/rooms')} divider/>
+        <EntryRow title="局域网对弈" icon="target" detail="同一 WiFi 自动发现（即将开放）"
+          onPress={()=>router.push('/rooms/lan')} divider/>
+        <EntryRow title="双人对弈" icon="users" detail={resumeLocal?'继续上一局 · 第 '+game.length+' 手':'两位玩家在同一设备轮流走棋'}
+          onPress={()=>entry.choose({mode:'local'},true)} divider/>
+        <EntryRow title="自定义人机对弈" icon="sliders" detail="选择 AI 难度与执棋方" onPress={()=>router.push('/configure')} divider={active && currentMode==='spectator'}/>
+        {active && currentMode==='spectator' && <EntryRow title="继续上一局" icon="history" detail={'已走 '+game.length+' 手 · '+(game.turn==='red'?'红方':'黑方')+'行棋'} onPress={entry.resume}/>}
       </View>
-      <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
-        <View style={entryStyles.orbit}/>
-        <Image accessible={false} resizeMode="contain" source={getPieceImage('black','rook',colors.darkBoard)} style={entryStyles.backPiece}/>
-        <Image accessible={false} resizeMode="contain" source={getPieceImage('red','horse',colors.darkBoard)} style={entryStyles.frontPiece}/>
-      </View>
-    </Pressable>
-    <View style={[entryStyles.group,{backgroundColor:colors.surface}]}>
-      <EntryRow title="残局库" icon="book" detail="残局练习、AI 实战与棋力测试" onPress={()=>router.push('/endgames')} divider/>
-      <EntryRow title="双人对弈" icon="users" detail={resumeLocal?'继续上一局 · 第 '+game.length+' 手':'两位玩家在同一设备轮流走棋'}
-        onPress={()=>entry.choose({mode:'local'},true)} divider/>
-      <EntryRow title="自定义人机对弈" icon="sliders" detail="选择 AI 难度与执棋方" onPress={()=>router.push('/configure')} divider={active && currentMode==='spectator'}/>
-      {active && currentMode==='spectator' && <EntryRow title="继续上一局" icon="history" detail={'已走 '+game.length+' 手 · '+(game.turn==='red'?'红方':'黑方')+'行棋'} onPress={entry.resume}/>}
     </View>
     <ReplaceMatchDialog show={!!entry.pending} cancel={entry.cancel} confirm={entry.confirm}/>
   </Page>;
@@ -530,6 +551,9 @@ export function ConfigureScreen() {
 
 const entryStyles = StyleSheet.create({
   stack: {gap:14}, columns: {flexDirection:'row',gap:24}, column: {flex:1,minWidth:0,gap:14},
+  largeHero: {minHeight:200,padding:28},
+  largeBackPiece: {width:110,height:110,right:10},
+  largeFrontPiece: {width:145,height:145,right:54},
   hero: {minHeight:160, flexDirection:'row', alignItems:'center', padding:22, borderRadius:22, overflow:'hidden'},
   heroCopy: {flex:1, zIndex:1, paddingRight:'35%', alignItems:'flex-start', gap:4},
   heroTitle: {fontSize:30, fontWeight:'700', letterSpacing:-0.8},
@@ -540,9 +564,9 @@ const entryStyles = StyleSheet.create({
   backPiece: {position:'absolute',width:87,height:87,right:1,top:6,transform:[{rotate:'12deg'}]},
   frontPiece: {position:'absolute',width:119,height:119,right:33,bottom:0,transform:[{rotate:'-11deg'}]},
   group: {borderRadius:18, overflow:'hidden'},
-  row: {flexDirection:'row', alignItems:'center', gap:12, paddingLeft:15},
+  row: {flexGrow:1,flexDirection:'row', alignItems:'center', gap:12, paddingLeft:15},
   rowIcon: {width:38,height:38,borderRadius:11,alignItems:'center',justifyContent:'center'},
-  rowContent: {flex:1,minHeight:72,alignItems:'center',flexDirection:'row',paddingVertical:10,paddingRight:16,gap:8},
+  rowContent: {flex:1,alignSelf:'stretch',minHeight:72,alignItems:'center',flexDirection:'row',paddingVertical:10,paddingRight:16,gap:8},
   rowCopy: {flex:1, gap:3},
   rowTitle: {fontSize:17,fontWeight:'600'},
   rowDetail: {fontSize:14,lineHeight:20},
@@ -680,6 +704,18 @@ export function PreferencesScreen(){
   return <Page title="偏好设置" expanded={columns}>
     <View style={columns ? entryStyles.columns : entryStyles.stack}>
       <View style={columns ? entryStyles.column : entryStyles.stack}>
+        <Text style={styles.sectionTitle}>颜色切换</Text>
+        <View style={styles.group}>
+          <View style={styles.colorModeRow}>
+            <AppIcon name="sliders" color={palette.secondaryText} size={21}/>
+            <Text style={styles.settingLabel}>颜色</Text>
+            <View style={styles.options}>
+              {colorModes.map(([mode,label]) => <Chip key={mode} label={label}
+                selected={(game.settings.colorMode ?? 'system') === mode}
+                press={()=>change({colorMode:mode})}/>)}
+            </View>
+          </View>
+        </View>
         {columns && <Text style={[styles.sectionTitle,{minHeight:38}]}>棋盘与声音</Text>}
         <View style={styles.group}>
           {([['soundEffects','行棋音效','volume'],['music','背景音乐','music'],['showTargets','合法落点','target'],
@@ -1701,6 +1737,7 @@ function createStyles(p:AppAppearance) {
     cancelText:{fontSize:16,fontWeight:'600',color:p.text},confirmText:{fontSize:16,fontWeight:'600',color:p.onAccent},
     row:{minHeight:48,flexDirection:'row',alignItems:'center',gap:6},label:{flex:1,fontSize:15,fontWeight:'500',color:p.text},
     option:{minHeight:44,minWidth:50,paddingHorizontal:10,justifyContent:'center',alignItems:'center',borderRadius:10,backgroundColor:p.secondarySurface},
+    colorModeRow:{minHeight:57,flexDirection:'row',alignItems:'center',gap:12},
     settingBlock:{gap:8},options:{flexDirection:'row',flexWrap:'wrap',gap:8},
     engineHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
     swapButton:{minHeight:44,justifyContent:'center',paddingHorizontal:4},

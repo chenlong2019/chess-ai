@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import { Platform, useColorScheme } from 'react-native';
 
 export const lightAppearance = {
@@ -28,6 +29,13 @@ const iosDark: AppAppearance = {
   hero: '#1c1c1e', heroText: '#f2f2f7', heroDetail: '#8e8e93', heroButton: '#30b0ff', heroButtonText: '#07131c',
 };
 export const darkAppearance = iosDevice ? iosDark : defaultDark;
+export type ColorMode = 'system' | 'light' | 'dark';
+const ColorModeContext = createContext<ColorMode>('system');
+
 export function useAppearance() {
-  return useColorScheme() === 'dark' ? darkAppearance : lightAppearance;
+  const mode = useContext(ColorModeContext);
+  const systemDark = useColorScheme() === 'dark';
+  return mode === 'dark' || (mode === 'system' && systemDark) ? darkAppearance : lightAppearance;
 }
+
+export { ColorModeContext };

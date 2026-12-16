@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppIcon } from './AppIcon';
 import { useAppearance } from './appearance';
 
@@ -28,8 +28,9 @@ export function ReplayNote({text, height, fontScale, expanded, onToggle}:Props) 
   const expandable = expanded || textHeight > limit + 1;
   const previewHeight = Math.max(44, limit + 2 * padding);
   const top = Math.max(0, height - boardGap - previewHeight);
-  // Measure one extra line, keeping the visible excerpt anchored just above the board.
-  const content = <View style={!expanded && {maxHeight:limit,overflow:'hidden'}}>
+  // Native 'hidden' caps the measured Text at maxHeight. 'scroll' lets Yoga measure
+  // the extra line while a plain View still clips it without handling scroll gestures.
+  const content = <View style={!expanded && {maxHeight:limit,overflow:Platform.OS === 'web' ? 'hidden' : 'scroll'}}>
     <Text style={[styles.text,{color:colors.text}]} numberOfLines={expanded ? undefined : lines + 1}
       onLayout={event=>setTextHeight(event.nativeEvent.layout.height)}>{text}</Text>
   </View>;

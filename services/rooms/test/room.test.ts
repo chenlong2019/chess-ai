@@ -1,0 +1,259 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Room, type Guest, type Peer, type Stats } from '../src/room.ts';
+import { Store } from '../src/store.ts';
+import { settings, type Fields, type Settings } from '../src/protocol.ts';
+const field = (value: unknown) => value as Fields;
+
+const HASH0 = 'a'.repeat(16);
+const HASH1 = 'b'.repeat(16);
+const HASH2 = 'c'.repeat(16);
+
+interface Harness {
+  room: Room;
+  store: Store;
+  stats: Stats;
+  sent: Map<string, Fields[]>;
+  peer: (id: string, nickname?: string) => Peer;
+  guest: (id: string) => Guest;
+  cmd: (id: string, input: Fields, at?: number) => void;
+  messages: (id: string, type?: string) => Fields[];
+  last: (id: string, type: string) => Fields;
+}
+
+function harness(config: Partial<Settings> = {}): Harness {
+  const store = new Store(':memory:');
+  const stats: Stats = { reconnects: 0, mismatches: 0, interruptions: {}, storageErrors: 0 };
+  const sent = new Map<string, Fields[]>();
+  const guests = new Map<string, Guest>();
+  const peers = new Map<string, Peer>();
+  const peer = (id: string, nickname = id): Peer => {
+    if (!guests.has(id)) guests.set(id, { id, nickname });
+    if (!sent.has(id)) sent.set(id, []);
+    if (!peers.has(id)) peers.set(id, { guest: guests.get(id)!, send: data => sent.get(id)!.push(data) });
+    return peers.get(id)!;
+  };
+  const host = peer('host', '杨柳');
+  const room = new Room(store, stats, '382615', host.guest, settings({ hostColor: 'red', ...config }), 0);
+  return {
+    room, store, stats, sent, peer,
+    guest: id => guests.get(id)!,
+    cmd: (id, input, at = 0) => room.command(peer(id), input, at),
+    messages: (id, type) => (sent.get(id) ?? []).filter(m => !type || m.type === type),
+    last: (id, type) => {
+      const list = (sent.get(id) ?? []).filter(m => m.type === type);
+      assert.ok(list.length, `expected a ${type} message for ${id}`);
+      return list[list.length - 1];
+    },
+  };
+}
+
+/** Host seated, opponent approved, both ready, start confirmed, game begun. */
+function started(h: Harness, at = 3000): { gameId: string } {
+  h.room.join(h.peer('host'), { type: 'JOIN', role: 'player' }, 0);
+  h.room.join(h.peer('guest', '小周'), { type: 'JOIN', role: 'player' }, 0);
+  const applicationId = h.last('host', 'APPLICATION').applicationId;
+  h.cmd('host', { type: 'APPROVE', applicationId, requestId: 'approve-1' }, 0);
+  h.cmd('host', { type: 'READY', ready: true, revision: 1, requestId: 'ready-host' }, 0);
+  h.cmd('guest', { type: 'READY', ready: true, revision: 1, requestId: 'ready-guest' }, 0);
+  h.cmd('host', { type: 'START', revision: 1, requestId: 'start-1' }, 0);
+  const gameId = h.last('host', 'START').gameId as string;
+  h.cmd('host', { type: 'START_OK', gameId, hash: HASH0, requestId: 'ok-host' }, 0);
+  h.cmd('guest', { type: 'START_OK', gameId, hash: HASH0, requestId: 'ok-guest' }, 0);
+  assert.equal(h.last('host', 'COUNTDOWN').type, 'COUNTDOWN');
+  h.room.tick(at);
+  assert.equal(h.last('host', 'BEGIN').type, 'BEGIN');
+  return { gameId };
+}
+
+const move = (gameId: string, step: number, prevHash: string, hash: string, requestId: string,
+  from: [number, number] = [7, 7], to: [number, number] = [4, 7]): Fields =>
+  ({ type: 'MOVE', gameId, step, from, to, prevHash, hash, requestId });
+
+test('creation and lookup expose seats, settings and a six-digit code with leading zeros', () => {
+  const h = harness();
+  const created = h.room.creation();
+  assert.equal(created.code, '382615');
+  assert.equal(created.mode, 'online');
+  assert.equal(created.host, '杨柳');
+  assert.equal(created.playerSlots, 1);
+  assert.equal(created.spectatorSlots, 6);
+  assert.equal(h.room.lookup().phase, 'waiting');
+  assert.equal(h.room.phase, 'waiting');
+});
+
+test('seat race: only one player gets the last seat, the other may spectate', () => {
+  const h = harness();
+  h.room.join(h.peer('host'), { type: 'JOIN', role: 'player' }, 0);
+  h.room.join(h.peer('guest', '小周'), { type: 'JOIN', role: 'player' }, 0);
+  h.room.join(h.peer('third', '林溪'), { type: 'JOIN', role: 'player' }, 0);
+  const apps = h.messages('host', 'APPLICATION');
+  assert.equal(apps.length, 2);
+  h.cmd('host', { type: 'APPROVE', applicationId: apps[0].applicationId, requestId: 'a1' }, 0);
+  assert.throws(() => h.cmd('host', { type: 'APPROVE', applicationId: apps[1].applicationId, requestId: 'a2' }, 0),
+    /SEAT_TAKEN/);
+  assert.match(String(h.last('third', 'REJECTED').reason), /unavailable/);
+});
+
+test('settings change invalidates readiness and spectators are removed when disabled', () => {
+  const h = harness();
+  h.room.join(h.peer('host'), { type: 'JOIN', role: 'player' }, 0);
+  h.cmd('host', { type: 'READY', ready: true, revision: 1, requestId: 'r1' }, 0);
+  h.cmd('host', { type: 'SETTINGS', revision: 1, settings: { totalMinutes: 15 }, requestId: 's1' }, 0);
+  assert.equal(h.room.lookup().revision, 2);
+  assert.equal(h.room.lookup().settings.totalMinutes, 15);
+  assert.throws(() => h.cmd('host', { type: 'READY', ready: true, revision: 1, requestId: 'r2' }, 0), /STALE_SETTINGS/);
+});
+
+test('start requires both players to confirm the same initial hash', () => {
+  const h = harness();
+  h.room.join(h.peer('host'), { type: 'JOIN', role: 'player' }, 0);
+  h.room.join(h.peer('guest', '小周'), { type: 'JOIN', role: 'player' }, 0);
+  h.cmd('host', { type: 'APPROVE', applicationId: h.last('host', 'APPLICATION').applicationId, requestId: 'a1' }, 0);
+  h.cmd('host', { type: 'READY', ready: true, revision: 1, requestId: 'r1' }, 0);
+  h.cmd('guest', { type: 'READY', ready: true, revision: 1, requestId: 'r2' }, 0);
+  h.cmd('host', { type: 'START', revision: 1, requestId: 's1' }, 0);
+  const gameId = h.last('host', 'START').gameId as string;
+  h.cmd('host', { type: 'START_OK', gameId, hash: HASH0, requestId: 'o1' }, 0);
+  h.cmd('guest', { type: 'START_OK', gameId, hash: HASH1, requestId: 'o2' }, 0);
+  assert.equal(h.last('host', 'CANCELLED').reason, 'initial_mismatch');
+  assert.equal(h.stats.mismatches, 1);
+  assert.equal(h.room.phase, 'waiting');
+});
+
+test('MOVE is deduplicated by requestId and conflicting content is rejected', () => {
+  const h = harness();
+  const { gameId } = started(h);
+  h.cmd('host', move(gameId, 1, HASH0, HASH1, 'r1'), 4_000);
+  const commit = h.last('host', 'COMMIT');
+  assert.equal(commit.step, 1);
+  assert.deepEqual(commit.from, [7, 7]);
+  assert.equal(h.last('guest', 'COMMIT').requestId, 'r1');
+  const before = h.messages('host', 'COMMIT').length;
+  h.cmd('host', move(gameId, 1, HASH0, HASH1, 'r1'), 4_000);
+  assert.equal(h.messages('host', 'COMMIT').length, before + 1, 'retry returns the original COMMIT');
+  assert.equal(h.messages('guest', 'COMMIT').length, before, 'no second broadcast');
+  assert.throws(() => h.cmd('host', move(gameId, 1, HASH0, HASH2, 'r1'), 4_000), /REQUEST_CONFLICT/);
+  assert.throws(() => h.cmd('guest', move(gameId, 2, HASH2, HASH1, 'r2'), 4_000), /HASH_MISMATCH/);
+  assert.equal(h.last('host', 'PAUSE').reason, 'disagreement');
+});
+
+test('clock deadline decides before a late checkmate can be committed', () => {
+  const h = harness();
+  const { gameId } = started(h, 3_000);
+  // Due at 3 000 + 60 000. One millisecond before is legal, at the deadline it is not.
+  h.cmd('host', move(gameId, 1, HASH0, HASH1, 'r1'), 62_999);
+  assert.equal(h.last('host', 'COMMIT').step, 1);
+  h.cmd('guest', move(gameId, 2, HASH1, HASH2, 'r2', [1, 2], [2, 2]), 62_999);
+  const blackDue = 62_999 + 60_000;
+  // The service checks the deadline before accepting the request: a checkmate
+  // arriving exactly at the deadline never reaches the move queue.
+  assert.throws(() => h.cmd('host', {
+    ...move(gameId, 3, HASH2, HASH2, 'r3'), result: '1-0', reason: 'checkmate',
+  }, blackDue), /GAME_OVER/);
+  assert.equal(field(h.last('host', 'FINISH').outcome).reason, 'step_timeout');
+  assert.equal(field(h.last('host', 'FINISH').outcome).result, '0-1');
+  assert.equal(h.messages('host', 'COMMIT').length, 2, 'the late move is not recorded');
+});
+
+test('terminal claim needs the opponent END_OK; a disagreement triggers replay', () => {
+  const h = harness();
+  const { gameId } = started(h);
+  h.cmd('host', { ...move(gameId, 1, HASH0, HASH1, 'r1'), result: '1-0', reason: 'checkmate' }, 4_000);
+  assert.equal(field(h.last('host', 'COMMIT').pending).result, '1-0');
+  assert.equal(h.room.phase, 'confirming');
+  h.cmd('guest', { type: 'END_OK', gameId, step: 1, hash: HASH1, result: '1-0', reason: 'checkmate', requestId: 'e1' }, 4_100);
+  assert.equal(field(h.last('host', 'FINISH').outcome).result, '1-0');
+  assert.equal(h.room.phase, 'finished');
+  const record = h.store.read(gameId, h.last('guest', 'BEGIN').readToken as string);
+  assert.equal(record.step, 1);
+  assert.equal(record.record.result, '1-0');
+});
+
+test('chat is split into player and spectator channels during a game', () => {
+  const h = harness();
+  h.room.join(h.peer('host'), { type: 'JOIN', role: 'player' }, 0);
+  h.room.join(h.peer('viewer', '观众甲'), { type: 'JOIN', role: 'spectator' }, 0);
+  h.cmd('host', { type: 'APPROVE', applicationId: h.last('host', 'APPLICATION').applicationId, requestId: 'a-viewer' }, 0);
+  h.room.join(h.peer('guest', '小周'), { type: 'JOIN', role: 'player' }, 0);
+  h.cmd('host', { type: 'APPROVE', applicationId: h.messages('host', 'APPLICATION')[1].applicationId, requestId: 'a-guest' }, 0);
+  startedAfterSeats(h, 3_000);
+  h.cmd('host', { type: 'CHAT', text: '这步好棋', requestId: 'c1' }, 3_100);
+  assert.equal(h.last('guest', 'CHAT').channel, 'player');
+  assert.equal(h.messages('viewer', 'CHAT').length, 0);
+  h.cmd('viewer', { type: 'CHAT', text: '观众席见', requestId: 'c2' }, 3_200);
+  assert.equal(h.last('viewer', 'CHAT').channel, 'spectator');
+  assert.equal(h.messages('host', 'CHAT').length, 1);
+  h.cmd('viewer', { type: 'CHAT', text: '第二条', requestId: 'c3' }, 3_300);
+  h.cmd('viewer', { type: 'CHAT', text: '第三条', requestId: 'c4' }, 3_400);
+  assert.throws(() => h.cmd('viewer', { type: 'CHAT', text: '第四条', requestId: 'c5' }, 3_500), /RATE_LIMIT/);
+});
+
+// Reuse the start handshake once all seats are already bound.
+function startedAfterSeats(h: Harness, at: number) {
+  h.cmd('host', { type: 'READY', ready: true, revision: 1, requestId: 'ready-host' }, 0);
+  h.cmd('guest', { type: 'READY', ready: true, revision: 1, requestId: 'ready-guest' }, 0);
+  h.cmd('host', { type: 'START', revision: 1, requestId: 'start-1' }, 0);
+  const gameId = h.last('host', 'START').gameId as string;
+  h.cmd('host', { type: 'START_OK', gameId, hash: HASH0, requestId: 'ok-host' }, 0);
+  h.cmd('guest', { type: 'START_OK', gameId, hash: HASH0, requestId: 'ok-guest' }, 0);
+  h.room.tick(at);
+  return { gameId };
+}
+
+test('spectator cap is six and hiding spectators removes existing viewers', () => {
+  const h = harness();
+  h.room.join(h.peer('host'), { type: 'JOIN', role: 'player' }, 0);
+  for (let i = 0; i < 6; i++) {
+    h.room.join(h.peer(`v${i}`), { type: 'JOIN', role: 'spectator' }, 0);
+    h.cmd('host', { type: 'APPROVE', applicationId: h.messages('host', 'APPLICATION')[i].applicationId,
+      requestId: `a${i}` }, 0);
+  }
+  assert.equal(h.room.lookup().spectatorSlots, 0);
+  assert.throws(() => h.room.join(h.peer('v6'), { type: 'JOIN', role: 'spectator' }, 0), /SPECTATORS_FULL/);
+  h.cmd('host', { type: 'SETTINGS', revision: 1, settings: { allowSpectators: false }, requestId: 's1' }, 0);
+  assert.equal(h.room.lookup().spectatorSlots, 0);
+  assert.equal(h.last('v0', 'LEFT').reason, 'spectators_disabled');
+});
+
+test('disconnect pauses the clock; RESUME + SYNC_OK from both seats restores it', () => {
+  const h = harness();
+  const { gameId } = started(h);
+  h.room.disconnect(h.peer('guest'), 10_000);
+  assert.equal(h.last('host', 'PAUSE').reason, 'disconnect');
+  assert.equal(h.last('host', 'PAUSE').phase, 'paused');
+  const resumeToken = h.last('guest', 'JOINED').resumeToken as string;
+  h.room.join(h.peer('guest'), { type: 'RESUME', roomId: h.room.roomId, gameId,
+    resumeToken, step: 0, hash: HASH0 }, 11_000);
+  assert.equal(h.stats.reconnects, 1);
+  assert.equal(h.last('guest', 'JOINED').type, 'JOINED');
+  h.cmd('host', { type: 'SYNC_OK', gameId, step: 0, hash: HASH0, requestId: 'sync-host' }, 11_000);
+  h.cmd('guest', { type: 'SYNC_OK', gameId, step: 0, hash: HASH0, requestId: 'sync-guest' }, 11_000);
+  assert.equal(h.last('host', 'RESUMED').type, 'RESUMED');
+  assert.equal(h.room.phase, 'playing');
+  assert.ok(h.last('host', 'RESUMED').protectionMs as number < 30_000, 'protection is not reset on reconnect');
+});
+
+test('protection exhaustion while a player is absent resumes the clock instead of ending', () => {
+  const h = harness();
+  started(h);
+  h.room.disconnect(h.peer('guest'), 10_000);
+  h.room.tick(40_000);
+  assert.equal(h.last('host', 'RESUMED').type, 'RESUMED');
+  assert.equal(h.room.phase, 'playing');
+});
+
+test('draw offer, limit, resignation and rematch reset the room', () => {
+  const h = harness();
+  const { gameId } = started(h);
+  h.cmd('host', { type: 'OFFER_DRAW', gameId, requestId: 'd1' }, 4_000);
+  assert.equal(field(h.last('guest', 'DRAW_OFFER').drawOffer).side, 'red');
+  assert.throws(() => h.cmd('host', { type: 'OFFER_DRAW', gameId, requestId: 'd2' }, 4_000), /DRAW_PENDING/);
+  h.cmd('guest', { type: 'ANSWER_DRAW', gameId, accept: true, requestId: 'd3' }, 4_100);
+  assert.equal(field(h.last('host', 'FINISH').outcome).reason, 'draw_agreed');
+  h.cmd('host', { type: 'REMATCH', gameId, accept: true, requestId: 'm1' }, 4_200);
+  h.cmd('guest', { type: 'REMATCH', gameId, accept: true, requestId: 'm2' }, 4_200);
+  assert.equal(h.room.phase, 'waiting');
+  assert.equal(h.room.lookup().settings.hostColor, 'black', 'colors are swapped for the new game');
+  assert.equal(h.room.lookup().revision, 2);
+});

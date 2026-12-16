@@ -17,6 +17,7 @@ import { engineSettings, gameEngine, searchGameMove, swapEngines, usesOpeningBoo
 import { deepenHint } from './hintSearch';
 import { formatHint, rankCandidates, type HintResult, type RankedMove } from './candidateMoves';
 import { INITIAL_PIECES } from './initialPosition';
+import type { ColorMode } from './appearance';
 import type { GridPoint, Piece, PieceColor } from './types';
 
 import { decodeSetup, encode, validateSetup } from './setup';
@@ -44,6 +45,7 @@ export interface Settings extends EngineSettings {
   ponder?: boolean;
   music: boolean;
   soundEffects: boolean;
+  colorMode?: ColorMode;
 }
 
 interface Position {

@@ -1,0 +1,295 @@
+import { deadline, nextClock, pauseClock, readClock, startClock, type Clock } from './clock.ts';
+import { check, flag, hash, id, numberIn, opposite, point, win, type Color, type Fields } from './protocol.ts';
+import { Store, StorageError, type Header, type Move, type Outcome, type Snapshot } from './store.ts';
+
+const draw = '1/2-1/2';
+const winReasons = ['checkmate', 'stalemate', 'no_legal_variation'];
+const drawReasons = ['insufficient_material', 'repetition', 'quiet_60'];
+
+interface State {
+  clock: Clock;
+  protection: number;
+  pausedAt: number | null;
+  disputedFrom: number | null;
+  pending: Outcome | null;
+  outcome: Outcome | null;
+}
+
+export interface Events {
+  broadcast: (message: Fields) => void;
+  connected: (side: Color) => boolean;
+  mismatch: () => void;
+  finished: (outcome: Outcome, at: number) => void;
+}
+
+function claim(input: Fields, side: Color): Outcome | null {
+  if (input.result === undefined && input.reason === undefined) return null;
+  const { result, reason } = input;
+  check(typeof reason === 'string', 'BAD_RESULT');
+  if (winReasons.includes(reason)) {
+    check(result === win(side), 'BAD_RESULT');
+    return { result: win(side), reason };
+  }
+  check(drawReasons.includes(reason) && result === draw, 'BAD_RESULT');
+  return { result: draw, reason };
+}
+
+export class Game {
+  readonly header: Header;
+  private store: Store;
+  private events: Events;
+  private state: State;
+  private moves: Move[] = [];
+  private verified = new Set<Color>();
+  private drawCount = { red: 0, black: 0 };
+  private offer: { side: Color; expires: number } | null = null;
+  private fault: { at: number; retry: number } | null = null;
+
+  constructor(store: Store, header: Header, tokens: string[], at: number, events: Events) {
+    this.store = store;
+    this.header = header;
+    this.events = events;
+    this.state = {
+      clock: startClock(header.settings, at), pausedAt: null, protection: 30_000,
+      pending: null, outcome: null, disputedFrom: null,
+    };
+    store.create(header, this.snapshot(at), tokens);
+  }
+
+  get phase() {
+    if (this.fault) return 'storage';
+    if (this.state.outcome) return 'finished';
+    if (this.state.disputedFrom !== null) return 'paused';
+    if (this.state.pending) return 'confirming';
+    return this.state.pausedAt !== null ? 'paused' : 'playing';
+  }
+
+  private hashAt(step: number) {
+    return step === 0 ? this.header.initialHash : this.moves[step - 1]?.hash;
+  }
+
+  private remaining(at: number, state = this.state) {
+    return Math.max(0, state.protection - (state.pausedAt === null ? 0 : at - state.pausedAt));
+  }
+
+  private snapshot(at: number, state = this.state, move?: Move): Snapshot {
+    const step = move?.step ?? this.moves.length;
+    return {
+      step, hash: move?.hash ?? this.hashAt(step),
+      safeStep: state.disputedFrom ?? (state.pending ? step - 1 : step),
+      clock: readClock(state.clock, this.header.settings, at),
+      protectionMs: this.remaining(at, state), pending: state.pending,
+    };
+  }
+
+  view(at: number) {
+    const { step, hash, clock, protectionMs, pending } = this.snapshot(this.fault?.at ?? at);
+    return {
+      gameId: this.header.gameId, step, hash, phase: this.phase, protectionMs, pending,
+      clock: this.fault ? { ...clock, running: false } : clock,
+      outcome: this.state.outcome, replayRequired: this.state.disputedFrom !== null,
+      drawOffer: this.offer && { side: this.offer.side, leftMs: Math.max(0, this.offer.expires - at) },
+    };
+  }
+
+  sync(input: Fields, at: number) {
+    const step = input.step === undefined ? 0 : numberIn(input.step, 0, 4096);
+    const fromStep = this.state.disputedFrom === null && step <= this.moves.length &&
+      this.hashAt(step) === input.hash ? step : 0;
+    return {
+      type: 'SYNC', ...this.header, ...this.view(at), fromStep, moves: this.moves.slice(fromStep),
+    };
+  }
+
+  // The only state publication path. No step, clock switch or outcome becomes visible before commit.
+  private save(next: State, at: number, move?: Move) {
+    try {
+      this.store.save(this.header.gameId, this.snapshot(at, next, move), move, next.outcome ?? undefined);
+    } catch (error) {
+      if (error instanceof StorageError && !this.fault) {
+        this.fault = { at, retry: at + 2000 };
+        this.offer = null;
+        this.emit('PAUSE', at, { reason: 'storage' });
+      }
+      throw error;
+    }
+    this.state = next;
+    if (move) this.moves.push(move);
+  }
+
+  private emit(type: string, at: number, extra: Fields = {}) {
+    this.events.broadcast({ type, ...extra, ...this.view(at) });
+  }
+
+  private finish(outcome: Outcome, at: number) {
+    const snapshot = this.snapshot(at);
+    const keep = outcome.result === '*' ? snapshot.safeStep : snapshot.step;
+    const next = {
+      ...this.state, clock: pauseClock(this.state.clock, at), protection: snapshot.protectionMs,
+      pausedAt: null, pending: null, disputedFrom: null, outcome,
+    };
+    // Keep the old array intact on a failed terminal write.
+    const original = this.moves;
+    if (keep < original.length) {
+      this.moves = original.slice(0, keep);
+      next.clock = { ...next.clock, turn: keep % 2 ? 'black' : 'red', elapsed: 0 };
+    }
+    try { this.save(next, at); }
+    catch (error) { this.moves = original; throw error; }
+    this.offer = null;
+    this.events.finished(outcome, at);
+    this.emit('FINISH', at, { players: this.header.players });
+  }
+
+  private interrupt(reason: string, at: number) {
+    this.finish({ result: '*', reason }, at);
+  }
+
+  private recover(at: number) {
+    const fault = this.fault!;
+    if (fault.retry > at) return;
+    fault.retry = at + 2000;
+    const { pausedAt, clock } = this.state;
+    // Exclude the outage from both budgets. Never retry the rejected move automatically.
+    this.save({
+      ...this.state,
+      clock: { ...clock, since: clock.since === null ? null : clock.since + at - fault.at },
+      pausedAt: pausedAt === null ? null : pausedAt + at - fault.at,
+    }, at);
+    this.fault = null;
+    this.emit('RECOVERED', at);
+    if (!this.events.connected('red') || !this.events.connected('black')) this.disconnect(at);
+  }
+
+  tick(at: number) {
+    if (this.fault) this.recover(at);
+    if (this.fault || this.state.outcome) return;
+    if (this.state.pausedAt !== null && !this.remaining(at)) {
+      const end = this.state.pausedAt + this.state.protection;
+      if (this.state.disputedFrom !== null) return this.interrupt('sync_timeout', end);
+      if (this.state.pending) return this.interrupt('unconfirmed', end);
+      if (!this.events.connected('red') && !this.events.connected('black')) return this.interrupt('both_absent', end);
+      this.resume(end);
+    }
+    // Charge from the actual deadline even when the timer callback ran late.
+    const due = deadline(this.state.clock, this.header.settings);
+    if (at >= due.at) return this.finish({ result: win(opposite(this.state.clock.turn)), reason: due.reason }, due.at);
+    if (this.offer && at >= this.offer.expires) {
+      this.offer = null;
+      this.emit('DRAW_EXPIRED', at);
+    }
+  }
+
+  disconnect(at: number) {
+    this.verified.clear();
+    this.offer = null;
+    if (this.fault || this.state.outcome || this.state.pausedAt !== null) return;
+    if (!this.state.protection) {
+      if (!this.events.connected('red') && !this.events.connected('black')) this.interrupt('both_absent', at);
+      return;
+    }
+    this.save({ ...this.state, clock: pauseClock(this.state.clock, at), pausedAt: at }, at);
+    this.emit('PAUSE', at, { reason: 'disconnect' });
+  }
+
+  private resume(at: number) {
+    this.save({
+      ...this.state, protection: this.remaining(at), pausedAt: null,
+      disputedFrom: null, clock: { ...this.state.clock, since: at },
+    }, at);
+    this.verified.clear();
+    this.emit('RESUMED', at);
+  }
+
+  private dispute(input: Fields, at: number) {
+    this.events.mismatch();
+    if (this.state.disputedFrom !== null) return this.interrupt('disagreement', at);
+    const lastAgreed = input.agreedStep === undefined ? Math.max(0, this.moves.length - 1)
+      : numberIn(input.agreedStep, 0, Math.max(0, this.moves.length - 1));
+    if (input.agreedStep !== undefined) check(input.agreedHash === this.hashAt(lastAgreed), 'BAD_PREFIX');
+    this.save({
+      ...this.state, clock: pauseClock(this.state.clock, at),
+      pausedAt: this.state.pausedAt ?? at, disputedFrom: lastAgreed,
+    }, at);
+    this.verified.clear();
+    this.offer = null;
+    this.emit('PAUSE', at, { reason: 'disagreement' });
+    this.events.broadcast(this.sync({}, at));
+    this.tick(at);
+  }
+
+  private verify(input: Fields, side: Color, at: number) {
+    const { pending, pausedAt } = this.state;
+    check(pausedAt !== null, 'NOT_PAUSED');
+    const terminal = input.type === 'END_OK';
+    if (terminal) check(pending && side === this.state.clock.turn, 'NOT_VERIFIER');
+    else check(!pending || this.state.disputedFrom !== null && side !== this.state.clock.turn, 'END_OK_REQUIRED');
+    if (input.step !== this.moves.length || input.hash !== this.hashAt(this.moves.length) ||
+      (terminal && (input.result !== pending?.result || input.reason !== pending?.reason))) {
+      return this.dispute(input, at);
+    }
+    this.verified.add(side);
+    if (pending && this.state.disputedFrom === null) return this.finish(pending, at);
+    if (this.verified.size === 2 && this.events.connected('red') && this.events.connected('black')) {
+      if (pending) this.finish(pending, at);
+      else this.resume(at);
+    }
+  }
+
+  private move(input: Fields, side: Color, at: number) {
+    const { clock } = this.state;
+    check(side === clock.turn, 'NOT_YOUR_TURN');
+    check(input.step === this.moves.length + 1, 'BAD_STEP');
+    const move: Move = {
+      step: this.moves.length + 1, side, from: point(input.from), to: point(input.to),
+      hash: hash(input.hash), prevHash: hash(input.prevHash), requestId: id(input.requestId),
+    };
+    check(move.from[0] !== move.to[0] || move.from[1] !== move.to[1], 'BAD_POINT');
+    if (move.prevHash !== this.hashAt(this.moves.length)) {
+      this.dispute(input, at);
+      check(false, 'HASH_MISMATCH');
+    }
+    const pending = claim(input, side);
+    const advanced = nextClock(clock, at);
+    this.save({
+      ...this.state, clock: pending ? pauseClock(advanced, at) : advanced, pending,
+      pausedAt: pending ? at : null,
+    }, at, move);
+    this.offer = null;
+    this.verified.clear();
+    const event = { type: 'COMMIT', ...move, ...this.view(at) };
+    this.events.broadcast(event);
+    return event;
+  }
+
+  command(input: Fields, side: Color, at: number) {
+    check(!this.fault, 'STORAGE_UNAVAILABLE', 503);
+    check(!this.state.outcome, 'GAME_OVER');
+    if (input.type === 'SYNC_OK' || input.type === 'END_OK') return this.verify(input, side, at);
+    if (input.type === 'DESYNC') return this.dispute(input, at);
+    if (input.type === 'RESIGN') {
+      check(!this.state.pending && this.state.disputedFrom === null, 'VERIFYING');
+      return this.finish({ result: win(opposite(side)), reason: 'resignation' }, at);
+    }
+    check(this.phase === 'playing', 'GAME_PAUSED');
+    switch (input.type) {
+      case 'MOVE': return this.move(input, side, at);
+      case 'OFFER_DRAW':
+        check(!this.offer, 'DRAW_PENDING');
+        check(this.drawCount[side] < 2, 'DRAW_LIMIT');
+        this.drawCount[side]++;
+        this.offer = { side, expires: at + 15_000 };
+        this.emit('DRAW_OFFER', at);
+        break;
+      case 'ANSWER_DRAW':
+        check(this.offer && this.offer.side !== side, 'NO_DRAW_OFFER');
+        if (flag(input.accept)) this.finish({ result: draw, reason: 'draw_agreed' }, at);
+        else {
+          this.offer = null;
+          this.emit('DRAW_DECLINED', at);
+        }
+        break;
+      default: check(false, 'UNKNOWN_COMMAND');
+    }
+  }
+}
