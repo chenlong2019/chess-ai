@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppearance } from './appearance';
 
 export function useReplayPlayback(cursor: number, length: number, setCursor: (ply: number) => void) {
@@ -49,30 +49,43 @@ interface Props {
   cursor: number;
   length: number;
   onSelect: (ply: number) => void;
+  onPreviousVariation?: () => void;
+  onNextVariation?: () => void;
 }
 
-export function ReplayNavigation({ cursor, length, onSelect }: Props) {
+export function ReplayNavigation({ cursor, length, onSelect, onPreviousVariation, onNextVariation }: Props) {
   const colors = useAppearance();
-  const actions: [string, (() => void) | undefined][] = [
-    ['开局', cursor > 0 ? () => onSelect(0) : undefined],
-    ['上一步', cursor > 0 ? () => onSelect(cursor - 1) : undefined],
-    ['下一步', cursor < length ? () => onSelect(cursor + 1) : undefined],
-    ['终局', cursor < length ? () => onSelect(length) : undefined],
-  ];
-
-  return <>{actions.map(([label, action]) =>
-    <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+  const back = cursor > 0, forward = cursor < length;
+  function button(label: string, action?: () => void) {
+    return <Pressable accessibilityRole="button" accessibilityLabel={label}
       accessibilityState={{ disabled: !action }} disabled={!action} onPress={action}
       style={({ pressed }) => [styles.button, pressed && { backgroundColor: colors.tint }]}>
       <Text style={[styles.label, { color: action ? colors.accent : colors.secondaryText }, !action && styles.disabled]}>
         {label}
       </Text>
-    </Pressable>,
-  )}</>;
+    </Pressable>;
+  }
+
+  // Keep each direction together when a narrow side panel needs two rows.
+  return <View style={styles.actions}>
+    <View style={styles.group}>
+      {button('开局', back ? () => onSelect(0) : undefined)}
+      {button('上变', onPreviousVariation)}
+      {button('上一步', back ? () => onSelect(cursor - 1) : undefined)}
+    </View>
+    <View style={styles.group}>
+      {button('下一步', forward ? () => onSelect(cursor + 1) : undefined)}
+      {button('下变', onNextVariation)}
+      {button('终局', forward ? () => onSelect(length) : undefined)}
+    </View>
+  </View>;
 }
 
 const styles = StyleSheet.create({
-  button: { flex: 1, minWidth: 44, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  actions: { flex: 1, flexDirection: 'row', flexWrap: 'wrap' },
+  group: { flexGrow: 1, flexShrink: 1, minWidth: 3 * 44, flexDirection: 'row' },
+  button: { flexGrow: 1, flexShrink: 1, minWidth: 44, minHeight: 48,
+    alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
   label: { fontSize: 15, fontWeight: '500', textAlign: 'center' },
   disabled: { opacity: 0.58 },
 });

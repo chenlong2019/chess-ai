@@ -29,7 +29,7 @@ import type { RecordFileInput } from './src/xiangqi/recordFileInput';
 import { RecordFolderDialog, type LibraryImportResult } from './src/xiangqi/RecordFolderDialog';
 import { applyStudyMove, deleteRecordVariation, exportPgn, getReviewPosition, maxRecordChars, mergeStudySnapshot, parseRecordText, recordLine, updatedAnnotations, withRecordAnnotation, type GameRecord } from './src/xiangqi/recordFormat';
 import { studyBoardInput } from './src/xiangqi/studyInput';
-import { variationForks } from './src/xiangqi/recordNavigation';
+import { variationForks, variationNeighbors } from './src/xiangqi/recordNavigation';
 import { ReplayNavigation, useReplayPlayback } from './src/xiangqi/ReplayNavigation';
 import { ReviewMenu, ReviewPagePicker } from './src/xiangqi/ReviewMenu';
 import { useReviewAnalysis, type ReviewPage } from './src/xiangqi/useReviewAnalysis';
@@ -1017,7 +1017,7 @@ export function RecordReviewScreen() {
   return <RecordReview key={id} {...{id,source,batch,gameId,number,folder}}/>;
 }
 
-type StudyOrigin = {lineIndex:number;ply:number};
+type ReviewPosition = {lineIndex:number;ply:number};
 type LiveStudy = {record:SavedRecord;ply:number};
 
 function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,replayOptions}:{
@@ -1046,7 +1046,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   const [lineIndex,setLineIndex]=useState(-1);
   const [parsed,setParsed]=useState<GameRecord|null>(null);
   const [dialog,setDialog]=useState<'moves'|'note'|null>(null);
-  const [studyOrigin,setStudyOrigin]=useState<StudyOrigin|null>(null);
+  const [studyOrigin,setStudyOrigin]=useState<ReviewPosition|null>(null);
   const [selected,setSelected]=useState<GridPoint|null>(null);
   const [feedback,setFeedback]=useState('');
   const [saving,setSaving]=useState(false);
@@ -1055,6 +1055,8 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   const lines=parsed?.variations;
   const analysis=useReviewAnalysis(review,page,cursor,page==='analysis'?analysisMode:'normal');
   const {playing,toggle,stop,select:seek}=useReplayPlayback(cursor,review?.history.length??0,setCursor);
+  const {previous,next}=useMemo(()=>variationNeighbors(lines??[],lineIndex,cursor,parsed?.moves.length),
+    [lines,lineIndex,cursor,parsed?.moves.length]);
   const forks=useMemo(()=>parsed && review ? variationForks(parsed,lineIndex,review.history,
     review.history.length ? undefined : encode(review.pieces)) : [],[parsed,lineIndex,review]);
   const studyInput=useMemo(()=>review ? studyBoardInput(review,cursor,selected) : null,[review,cursor,selected]);
@@ -1124,6 +1126,11 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
       setReview(restored); setLineIndex(index); setError('');
       select(ply ?? (index===-1 ? Math.min(lines?.[lineIndex]?.start??0,restored.history.length) : lines![index].start+1));
     } catch(e) { setError(e instanceof Error?e.message:'无法读取这条变着'); }
+  }
+  function jumpVariation(target:ReviewPosition) {
+    // Show the choices before a distant fork. At the fork, compare the replies directly.
+    if(target.ply!==cursor && target.ply!==cursor+1) select(target.ply-1);
+    else selectLine(target.lineIndex,target.ply);
   }
   // Commit the tree and its displayed position together after the conditional write succeeds.
   async function persist(data:GameRecord,afterSave:()=>void,markRecent=false) {
@@ -1238,7 +1245,9 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     {!review && (error ? <Button label="重新加载棋谱" onPress={()=>setRetry(v=>v+1)}/> : <Text style={styles.status}>正在读取棋谱…</Text>)}
   </>;
   const footer=review && <View style={[styles.reviewFooter,split && styles.railBar]}>
-    <ReplayNavigation cursor={cursor} length={review.history.length} onSelect={select}/>
+    <ReplayNavigation cursor={cursor} length={review.history.length} onSelect={select}
+      onPreviousVariation={previous && !saving ? ()=>jumpVariation(previous) : undefined}
+      onNextVariation={next && !saving ? ()=>jumpVariation(next) : undefined}/>
     <ReviewMenu page={page} onSelectPage={selectPage} showPages={!roomy} lines={lines} lineIndex={lineIndex} onSelectLine={selectLine}
       mode={analysisMode} onModeChange={setAnalysisMode} showHints={showAnalysisArrow} onShowHintsChange={setShowAnalysisArrow}
       onOpen={stop}>{close=><>
