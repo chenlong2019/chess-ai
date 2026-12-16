@@ -30,11 +30,12 @@ import { RecordFolderDialog, type LibraryImportResult } from './src/xiangqi/Reco
 import { applyStudyMove, deleteRecordVariation, exportPgn, getReviewPosition, maxRecordChars, mergeStudySnapshot, parseRecordText, recordLine, updatedAnnotations, withRecordAnnotation, type GameRecord } from './src/xiangqi/recordFormat';
 import { studyBoardInput } from './src/xiangqi/studyInput';
 import { variationForks, variationNeighbors } from './src/xiangqi/recordNavigation';
-import { ReplayNavigation, useReplayPlayback } from './src/xiangqi/ReplayNavigation';
-import { ReviewMenu, ReviewPagePicker } from './src/xiangqi/ReviewMenu';
+import { ReplayJumpMenu, ReplayNavigation, useReplayPlayback } from './src/xiangqi/ReplayNavigation';
+import { DeleteReviewBranch, ReviewMenu, ReviewPagePicker, VariationPicker } from './src/xiangqi/ReviewMenu';
+import { ReplayNote, notePreviewHeight } from './src/xiangqi/ReplayNote';
 import { useReviewAnalysis, type ReviewPage } from './src/xiangqi/useReviewAnalysis';
 import type { ReviewAnalysisMode } from './src/xiangqi/reviewAnalysis';
-import { SelfAnalysisPanel, TrendPanel } from './src/xiangqi/render/ReviewAnalysisPanels';
+import { SelfAnalysisPanel, TrendPanel, TrendTimePicker } from './src/xiangqi/render/ReviewAnalysisPanels';
 import { useGameAudio, type MoveSound } from './src/xiangqi/useGameAudio';
 import { downloadSelfplayRecord, selfplayRecordId } from './src/xiangqi/selfplayRecords';
 import { resultLabel } from './src/xiangqi/selfplayLibrary';
@@ -969,31 +970,6 @@ function MovePicker({onClose,onPick,...props}:MoveListProps & {onClose:()=>void}
   </Sheet>;
 }
 
-function DeleteReviewBranch({index,record,onDelete,onDone}:{index:number;record:GameRecord;
-  onDelete:(change:ReturnType<typeof deleteRecordVariation>)=>Promise<boolean>;onDone:()=>void}) {
-  const styles=useStyles();
-  const colors=useAppearance();
-  const [change,setChange]=useState<ReturnType<typeof deleteRecordVariation>|null>(null);
-  const [busy,setBusy]=useState(false);
-  const [error,setError]=useState('');
-  if(!change) return <Button label="删除当前分支" onPress={()=>setChange(deleteRecordVariation(record,index))}/>;
-  const branch=record.variations![index];
-  async function confirm() {
-    if(!change || busy) return;
-    setBusy(true); setError('');
-    try {if(await onDelete(change)) onDone();}
-    catch(e) {setError(e instanceof Error?e.message:'删除失败，请重试');}
-    finally {setBusy(false);}
-  }
-  return <View style={styles.form}>
-    <Text>{`删除第 ${branch.start+1} 手的「${branch.firstMoveName||'变着 '+(index+1)}」${change.removedCount>1?'及其 '+(change.removedCount-1)+' 条子分支':''}？`}</Text>
-    {!!error && <Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{error}</Text>}
-    <View style={styles.actions}><Button label="取消" disabled={busy} onPress={()=>setChange(null)}/>
-      <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={confirm}>
-        <Text style={[styles.buttonText,{color:colors.danger}]}>{busy?'删除中…':'确认删除'}</Text></Pressable></View>
-  </View>;
-}
-
 export function RecordReviewScreen() {
   const {id,source,batch,gameId,number,folder}=useLocalSearchParams<{id:string;source?:string;batch?:string;gameId?:string;number?:string;folder?:string}>();
   return <RecordReview key={id} {...{id,source,batch,gameId,number,folder}}/>;
@@ -1013,7 +989,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   const fromReplay=source==='replay' || !!liveStudy;
   const destination=home?'/' : fromReplay?'/replay' : source==='selfplay'?{pathname:'/records' as const,params:{tab:'selfplay',batch}}:
     folder?{pathname:'/records' as const,params:{folder}}:'/records';
-  const [review,setReview]=useState<ReturnType<typeof readGameRecord>['restored'] | null>(null);
+  const [loadedReview,setReview]=useState<ReturnType<typeof readGameRecord>['restored'] | null>(null);
   const [record,setRecord]=useState<SavedRecord|null>(null);
   const [localCopy,setLocalCopy]=useState(false);
   const [error,setError]=useState('');
@@ -1024,24 +1000,31 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   const layout=useWindowLayout();
   const {roomy,split,fontScale}=layout;
   const [analysisMode,setAnalysisMode]=useState<ReviewAnalysisMode>('normal');
+  const [trendHeight,setTrendHeight]=useState(0);
   const [showAnalysisArrow,setShowAnalysisArrow]=useState(true);
   const [lineIndex,setLineIndex]=useState(-1);
   const [parsed,setParsed]=useState<GameRecord|null>(null);
-  const [dialog,setDialog]=useState<'moves'|'note'|null>(null);
+  const [dialog,setDialog]=useState<'jump'|'variation'|'trendTime'|'moves'|'editNote'|null>(null);
+  const [noteExpanded,setNoteExpanded]=useState(false);
   const [studyOrigin,setStudyOrigin]=useState<ReviewPosition|null>(null);
   const [selected,setSelected]=useState<GridPoint|null>(null);
   const [feedback,setFeedback]=useState('');
   const [saving,setSaving]=useState(false);
   const [conflict,setConflict]=useState(false);
   const writing=useRef<symbol|null>(null);
-  const lines=parsed?.variations;
+  const mainOnly=page==='trend';
+  const [openOnMain]=useState(mainOnly);
+  // Never send a variation to the trend engine while changing pages or restoring a saved position.
+  const review=mainOnly && lineIndex!==-1 ? null : loadedReview;
+  const lines=mainOnly ? undefined : parsed?.variations;
   const analysis=useReviewAnalysis(review,page,cursor,page==='analysis'?analysisMode:'normal');
   const {playing,toggle,stop,select:seek}=useReplayPlayback(cursor,review?.history.length??0,setCursor);
-  const {previous,next}=useMemo(()=>variationNeighbors(lines??[],lineIndex,cursor,parsed?.moves.length),
-    [lines,lineIndex,cursor,parsed?.moves.length]);
-  const forks=useMemo(()=>parsed && review ? variationForks(parsed,lineIndex,review.history,
-    review.history.length ? undefined : encode(review.pieces)) : [],[parsed,lineIndex,review]);
-  const studyInput=useMemo(()=>review ? studyBoardInput(review,cursor,selected) : null,[review,cursor,selected]);
+  const {previous,next}=useMemo(()=>dialog==='jump' && lines?.length
+    ? variationNeighbors(lines,lineIndex,cursor,parsed?.moves.length) : {previous:null,next:null},
+    [dialog,lines,lineIndex,cursor,parsed?.moves.length]);
+  const forks=useMemo(()=>lines?.length && parsed && review ? variationForks(parsed,lineIndex,review.history,
+    review.history.length ? undefined : encode(review.pieces)) : [],[lines,parsed,lineIndex,review]);
+  const studyInput=useMemo(()=>review && !mainOnly ? studyBoardInput(review,cursor,selected) : null,[review,cursor,selected,mainOnly]);
   const upcomingFork=forks.find(fork=>fork.ply===cursor+1);
   const boardArrows=useMemo(()=>upcomingFork?.choices.flatMap(({move,name,lineIndex},i)=>
     move?[{...move,name,lineIndex,number:i+1}]:[]),[upcomingFork]);
@@ -1050,7 +1033,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   useEffect(()=>{
     const request=new AbortController();
     setReview(null); setRecord(null); setLocalCopy(false); setError(''); setCursor(0); stop();
-    setParsed(null); setLineIndex(-1); setDialog(null);
+    setParsed(null); setLineIndex(-1); setDialog(null); setNoteExpanded(false);
     setSelected(null); setFeedback(''); setStudyOrigin(null); setConflict(false); setSaving(false);
     async function open() {
       const saved=await loadRecord(id);
@@ -1058,7 +1041,8 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
       const local=saved??liveStudy?.record;
       if(local) {
         const parsed=parseRecordText(local.body);
-        const position=liveStudy ? {lineIndex:-1,ply:Math.min(liveStudy.ply,parsed.moves.length)} : getReviewPosition(parsed);
+        const savedPosition=getReviewPosition(parsed);
+        const position=liveStudy || openOnMain ? {lineIndex:-1,ply:Math.min(liveStudy?.ply??savedPosition.ply,parsed.moves.length)} : savedPosition;
         setReview(restoreGameRecord(recordLine(parsed,position.lineIndex),recordSettings,'replay').restored);
         setLineIndex(position.lineIndex); setCursor(position.ply);
         setParsed(parsed);
@@ -1075,7 +1059,18 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     }
     open().catch(e=>{if(!request.signal.aborted)setError(e instanceof Error ? e.message : '读取棋谱失败');});
     return ()=>{request.abort();writing.current=null;};
-  },[id,source,batch,gameId,number,recordSettings,retry,stop,liveStudy]);
+  },[id,source,batch,gameId,number,recordSettings,retry,stop,liveStudy,openOnMain]);
+  useEffect(()=>{
+    if(!mainOnly || lineIndex===-1 || !parsed) return;
+    stop(); setSelected(null); setDialog(null); setStudyOrigin(null);
+    try {
+      setReview(restoreGameRecord(parsed,recordSettings,'replay').restored);
+      setCursor(ply=>Math.min(ply,parsed.moves.length)); setError('');
+    } catch(e) {
+      setReview(null); setError(e instanceof Error?e.message:'无法读取主线');
+    }
+    setLineIndex(-1);
+  },[mainOnly,lineIndex,parsed,recordSettings,stop]);
   const position = review?.history[cursor] ?? review;
   const notice=useMemo(()=>review ? reviewCheckNotice(review,cursor) : null,[review,cursor]);
   const lastStep=review?.history[cursor-1];
@@ -1087,17 +1082,20 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   useGameAudio(false,game.settings.soundEffects,replaySound,notice==='绝杀');
   const notation=useMemo(()=>review?.history.map(({move:{from,to},before,turn})=>({turn,
     name:moveToString({fx:from.col,fy:from.row,tx:to.col,ty:to.row,piece:before[from.row][from.col]})}))??[],[review?.history]);
+  function pauseReview() {
+    stop(); setNoteExpanded(false); setDialog(null);
+  }
   function select(ply:number) {
     if(writing.current) return;
-    setSelected(null); setFeedback(''); seek(ply);
+    setDialog(null); setNoteExpanded(false); setSelected(null); setFeedback(''); seek(ply);
   }
   function selectPage(next:ReviewPage) {
     if(next===page) return;
-    stop(); setSelected(null); setFeedback(''); router.setParams({view:next});
+    pauseReview(); setSelected(null); setFeedback(''); router.setParams({view:next});
   }
   function selectLine(index:number,ply?:number) {
     if(writing.current || !parsed || (index!==-1 && !lines?.[index])) return;
-    stop();
+    pauseReview();
     if(index===lineIndex) {
       if(ply!==undefined) select(ply);
       return;
@@ -1109,10 +1107,12 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
       select(ply ?? (index===-1 ? Math.min(lines?.[lineIndex]?.start??0,restored.history.length) : lines![index].start+1));
     } catch(e) { setError(e instanceof Error?e.message:'无法读取这条变着'); }
   }
-  function jumpVariation(target:ReviewPosition) {
-    // Show the choices before a distant fork. At the fork, compare the replies directly.
-    if(target.ply!==cursor && target.ply!==cursor+1) select(target.ply-1);
-    else selectLine(target.lineIndex,target.ply);
+  function chooseFork() {
+    if(!upcomingFork || writing.current) return;
+    pauseReview(); setSelected(null);
+    const [only]=upcomingFork.choices;
+    if(upcomingFork.choices.length===1 && only.move) selectLine(only.lineIndex,only.ply);
+    else setDialog('variation');
   }
   // Commit the tree and its displayed position together after the conditional write succeeds.
   async function persist(data:GameRecord,afterSave:()=>void,markRecent=false) {
@@ -1142,10 +1142,16 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     } catch(e) {setFeedback(e instanceof Error?e.message:'保存失败，请重试');}
   }
   async function deleteBranch(change:ReturnType<typeof deleteRecordVariation>) {
-    const restored=restoreGameRecord(recordLine(change.record,change.lineIndex),recordSettings,'replay').restored;
+    const remaining=change.remap({lineIndex,ply:cursor});
+    const target=remaining ?? change;
+    // A surviving line only changes index. Keep its board, move audio and analysis intact.
+    const restored=remaining && review ? review : restoreGameRecord(recordLine(change.record,target.lineIndex),recordSettings,'replay').restored;
     return persist(change.record,()=>{
-      setReview(restored); setLineIndex(change.lineIndex); setCursor(change.ply);
-      setStudyOrigin(null); setSelected(null); setFeedback('已删除分支');
+      setReview(restored); setLineIndex(target.lineIndex); setCursor(target.ply);
+      setStudyOrigin(dialog==='variation' && studyOrigin ? change.remap(studyOrigin) : null);
+      setSelected(null); setError(''); setFeedback('已删除分支');
+      // Removing one choice leaves the picker useful only if there are still alternatives.
+      if(dialog==='variation' && upcomingFork && upcomingFork.choices.length<=2) setDialog(null);
     });
   }
   async function studyPress(at:GridPoint,from?:GridPoint) {
@@ -1191,10 +1197,24 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   const reply=analysis.result?.reply;
   const showPrediction=page==='analysis' && showAnalysisArrow && !selected;
   function reanalyze() {
-    stop();
+    pauseReview();
     analysis.reanalyze();
   }
+  function openTrendTime() {
+    stop(); setDialog('trendTime');
+  }
   const note=review?.annotations[cursor]??'';
+  const preview=note.trim();
+  // Reserve the same space on every ply and branch of an annotated record.
+  const hasNotes=useMemo(()=>{
+    const annotated=(line:{annotations?:Record<number,string>})=>Object.values(line.annotations??{}).some(text=>text.trim());
+    return parsed && (annotated(parsed) || parsed.variations?.some(annotated));
+  },[parsed]);
+  const aboveBoard=page==='record' && hasNotes ? {
+    minHeight:notePreviewHeight(layout.height,fontScale),
+    render:(height:number)=>!!preview && <ReplayNote key={lineIndex+':'+cursor} text={preview}
+      height={height} fontScale={fontScale} expanded={noteExpanded} onToggle={()=>{stop();setDialog(null);setNoteExpanded(!noteExpanded);}}/>,
+  } : undefined;
   const moveName=notation[cursor-1]?.name;
   const title=page==='trend'?'局势图':page==='analysis'?'自我分析':liveStudy?'打谱':record?.title??'棋谱';
   const header=<View style={[styles.reviewHeader,roomy && styles.tabletHeader,split && styles.railHeader]}>
@@ -1204,48 +1224,41 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     </Pressable>
     <Text numberOfLines={1} accessibilityRole="header" style={styles.reviewTitle}>{title}</Text>
     {review && <Text numberOfLines={1} style={styles.status}>{page==='record' && moveName?moveName+' · ':''}{cursor} / {review.history.length} 手</Text>}
-    {playing && <Pressable accessibilityRole="button" accessibilityLabel="暂停" style={styles.iconButton} onPress={stop}>
-      <AppIcon name="pause" color={palette.accent} size={20}/>
-    </Pressable>}
   </View>;
   const renderTrend=review && page==='trend' ? (height:number)=>
     <TrendPanel height={height} points={analysis.points} cursor={cursor} length={review.history.length}
       onSelect={select} error={analysis.error} onRetry={analysis.retry}
-      refreshing={analysis.refreshing} onReanalyze={reanalyze}/> : undefined;
+      refreshing={analysis.refreshing} onReanalyze={reanalyze} onReanalyzeAll={()=>{pauseReview();analysis.reanalyzeAll();}}
+      timeMs={analysis.timeMs} onOpenTime={openTrendTime} analyzingPly={analysis.analyzingPly} onStop={analysis.stopAnalysis}/> : undefined;
   const details=<>
     {review && page==='analysis' && <SelfAnalysisPanel result={analysis.result} turn={position?.turn??review.turn} busy={analysis.busy}
       error={analysis.error} onRetry={analysis.retry} refreshing={analysis.refreshing} onReanalyze={reanalyze}
       onPlayMove={best && !saving && !conflict ? ()=>studyPress(best.to,best.from) : undefined}/>}
     {roomy && review && page==='record' && !notation.length && <Text style={styles.status}>在棋盘上走子，开始推演。着法会按顺序显示在这里。</Text>}
-    {page==='record' && !!note && <Pressable accessibilityRole="button" accessibilityLabel={'当前着法注解：'+note}
-      style={styles.notePreview} onPress={()=>{stop();setDialog('note');}}>
-      <Text numberOfLines={2} style={styles.noteText}>{note}</Text>
-    </Pressable>}
     {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.status}>{feedback}</Text>}
     {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
     {conflict && <Button label="重新载入最新棋谱" onPress={()=>setRetry(v=>v+1)}/>}
     {!review && (error ? <Button label="重新加载棋谱" onPress={()=>setRetry(v=>v+1)}/> : <Text style={styles.status}>正在读取棋谱…</Text>)}
   </>;
   const footer=review && <View style={[styles.reviewFooter,split && styles.railBar]}>
-    <ReplayNavigation cursor={cursor} length={review.history.length} onSelect={select}
-      onPreviousVariation={previous && !saving ? ()=>jumpVariation(previous) : undefined}
-      onNextVariation={next && !saving ? ()=>jumpVariation(next) : undefined}/>
+    <ReplayNavigation cursor={cursor} length={review.history.length} onSelect={select} playing={playing} saving={saving}
+      onToggle={()=>{setDialog(null);setNoteExpanded(false);setSelected(null);setFeedback('');toggle();}}
+      jumpOpen={dialog==='jump'} onToggleJump={()=>{stop();setNoteExpanded(false);setDialog(dialog==='jump'?null:'jump');}}
+      onFork={upcomingFork ? chooseFork : undefined}/>
     <ReviewMenu page={page} onSelectPage={selectPage} showPages={!roomy} lines={lines} lineIndex={lineIndex} onSelectLine={selectLine}
+      trendTimeMs={analysis.timeMs} onOpenTime={openTrendTime}
       mode={analysisMode} onModeChange={setAnalysisMode} showHints={showAnalysisArrow} onShowHintsChange={setShowAnalysisArrow}
-      onOpen={stop}>{close=><>
+      onOpen={pauseReview}>{close=><>
         {record && <Text style={styles.recordTitle}>{record.title}</Text>}
         {(review.pgnHeaders?.Red || review.pgnHeaders?.Black) && <Text style={styles.status}>
           {[review.pgnHeaders.Red && '红方 '+review.pgnHeaders.Red,review.pgnHeaders.Black && '黑方 '+review.pgnHeaders.Black,
             review.recordResult && review.recordResult!=='*' && resultLabel(review.recordResult)].filter(Boolean).join(' · ')}
         </Text>}
         <Button label="着法列表" disabled={!notation.length} onPress={()=>close(()=>setDialog('moves'))}/>
-        <Button label={note?'编辑注解':'添加注解'} disabled={saving || conflict} onPress={()=>close(()=>setDialog('note'))}/>
+        <Button label={preview?'编辑注解':'添加注解'} disabled={saving || conflict} onPress={()=>close(()=>setDialog('editNote'))}/>
         <Button label="翻转棋盘" onPress={()=>{game.flipBoard();close();}}/>
-        <Button label="自动播放" disabled={saving || !notation.length} onPress={()=>close(()=>{
-          setSelected(null);setFeedback('');toggle();
-        })}/>
         <Button label="保存棋局" disabled={saving || conflict} onPress={()=>{close();void savePosition();}}/>
-        {studyOrigin && <Button label="返回原谱" disabled={saving} onPress={()=>{
+        {!mainOnly && studyOrigin && <Button label="返回原谱" disabled={saving} onPress={()=>{
           selectLine(studyOrigin.lineIndex,studyOrigin.ply);setStudyOrigin(null);close();
         }}/>}
         {parsed && lineIndex>=0 && !conflict && <DeleteReviewBranch key={lineIndex} index={lineIndex} record={parsed} onDelete={deleteBranch} onDone={close}/>}
@@ -1254,21 +1267,31 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     </>}</ReviewMenu>
   </View>;
   const toolbarHeight=Math.max(44,Math.ceil(24*fontScale))+8;
-  const minPanelHeight=roomy ? 232 : renderTrend ? 104+toolbarHeight : page==='analysis'
+  // Two touch rows, the plot separator and the card's vertical padding.
+  const trendControls=2*Math.max(44,Math.ceil(24*fontScale))+12+StyleSheet.hairlineWidth;
+  const minPanelHeight=renderTrend ? 104+trendControls+(roomy?84:0) : roomy ? 232 : page==='analysis'
     ? toolbarHeight+Math.ceil(22*fontScale)+52 : Math.max(60,Math.ceil(24*fontScale)+8);
-  function panel(height:number) {
+  function panel() {
     const moves=roomy && review && notation.length>0 && (split || page==='record');
-    const plotHeight=Math.floor(Math.max(104,Math.min(240,split ? height/3 : height-toolbarHeight-(roomy?80:0))));
+    // In the rail the title, page picker, move list and footer all share the window height.
+    const plotHeight=Math.floor(Math.max(88,Math.min(240,trendHeight-trendControls)));
+    const summaryStyle=moves && renderTrend ? {flex:1.75,minHeight:104+trendControls,maxHeight:240+trendControls}
+      : moves ? styles.reviewNotes : styles.panelScroll;
     return <View style={[styles.panelScroll,roomy && styles.reviewPanel]}>
       {roomy && <ReviewPagePicker page={page} onSelectPage={selectPage}/>}
-      <ScrollView style={moves ? styles.reviewNotes : styles.panelScroll} keyboardShouldPersistTaps="handled">
+      <ScrollView key={renderTrend ? 'trend' : 'details'} style={summaryStyle} keyboardShouldPersistTaps="handled"
+        onLayout={renderTrend ? e=>setTrendHeight(e.nativeEvent.layout.height) : undefined}>
         <View style={!roomy && styles.reviewSummary}>{renderTrend?.(plotHeight)}{details}</View>
       </ScrollView>
       {moves && <MoveList notation={notation} cursor={cursor} annotations={review.annotations} onPick={select}/>}
+      {review && dialog==='jump' && <ReplayJumpMenu cursor={cursor} length={review.history.length} saving={saving}
+        mainOnly={mainOnly} onSelect={select} onClose={()=>setDialog(null)}
+        onPreviousVariation={previous ? ()=>select(previous.ply) : undefined}
+        onNextVariation={next ? ()=>select(next.ply) : undefined}/>}
     </View>;
   }
   return <>
-    <BoardWorkspace layout={layout} header={header} footer={footer} fullBleed minPanelHeight={minPanelHeight} panel={panel}>{boardWidth=>review && position &&
+    <BoardWorkspace layout={layout} header={header} aboveBoard={aboveBoard} footer={footer} fullBleed minPanelHeight={minPanelHeight} panel={panel}>{boardWidth=>review && position &&
       <View style={styles.boardShadow}><Board maxWidth={boardWidth} darkAppearance={palette.darkBoard} flipped={game.settings.flipped}
         variationArrows={page==='record' && !selected ? boardArrows : undefined}
         onSelectVariation={page==='record' && upcomingFork?index=>selectLine(index,upcomingFork.ply):undefined}
@@ -1276,11 +1299,16 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
         predictedReply={showPrediction && reply && 'move' in reply ? reply.move : undefined}
         onPressPoint={page==='trend' ? undefined : studyPress} showTargets={game.settings.showTargets!==false}
         state={{pieces:position.pieces,turn:position.turn,selected,legalTargets:studyInput?.legalTargets??[],lastMove:lastStep?.move}}/>
+        {dialog==='jump' && <Pressable accessible={false} focusable={false} style={StyleSheet.absoluteFill} onPress={()=>setDialog(null)}/>}
         {notice && <CheckNotice label={notice} key={lineIndex+':'+cursor+':'+notice}/>}
       </View>}
     </BoardWorkspace>
+    {dialog==='trendTime' && <TrendTimePicker timeMs={analysis.timeMs} onClose={()=>setDialog(null)}
+      onApply={ms=>{analysis.setTimeMs(ms);setDialog(null);}}/>}
+    {dialog==='variation' && upcomingFork && parsed && <VariationPicker fork={upcomingFork} record={parsed} onPick={selectLine}
+      onDelete={conflict ? undefined : deleteBranch} onClose={()=>setDialog(null)}/>}
     {review && dialog==='moves' && <MovePicker notation={notation} cursor={cursor} annotations={review.annotations} onPick={select} onClose={()=>setDialog(null)}/>}
-    {dialog==='note' && <MoveAnnotation ply={cursor} name={moveName} note={note} onSave={saveNote} onClose={()=>setDialog(null)}/>}
+    {dialog==='editNote' && <MoveAnnotation ply={cursor} name={moveName} note={note} onSave={saveNote} onClose={()=>setDialog(null)}/>}
   </>;
 }
 export function ReplayScreen() {
@@ -1594,12 +1622,10 @@ function createStyles(p:AppAppearance) {
     reviewTitle:{flex:1,minWidth:0,fontSize:18,fontWeight:'600',color:p.text},
     reviewSummary:{width:'100%',maxWidth:640,alignSelf:'center',paddingHorizontal:8},
     reviewFooter:{flexDirection:'row',alignItems:'center',borderTopWidth:StyleSheet.hairlineWidth,borderColor:p.separator,backgroundColor:p.surface},
-    notePreview:{minHeight:44,padding:6,justifyContent:'center'},
     noteHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
     moveList:{flex:1,minHeight:0,backgroundColor:p.surface,borderRadius:14},
     moveIndex:{minWidth:36,color:p.secondaryText,fontSize:14,fontVariant:['tabular-nums']},
     moveChoice:{flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:16,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
-    noteText:{fontSize:16,lineHeight:23,color:p.text,paddingBottom:8},
     noteInput:{minHeight:100,maxHeight:170,fontSize:16,lineHeight:23,textAlignVertical:'top',padding:12,borderRadius:12,color:p.text,backgroundColor:p.secondarySurface},
     pressed:{opacity:0.72},disabled:{opacity:0.44},formStack:{gap:12},
     settingsScroll:{flexGrow:0,flexShrink:1,minHeight:0},form:{paddingHorizontal:20,paddingVertical:18,gap:12},

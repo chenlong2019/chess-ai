@@ -78,28 +78,15 @@ export function variationForks(record: GameRecord, lineIndex: number, history: r
   }));
 }
 
-// On a fork, move between its continuations in book order. Away from a fork,
-// seek the nearest annotated fork in that direction on the displayed line.
+// Jump to the position before a choice, keeping the currently selected line.
+// The fork at the cursor itself belongs to the Next button, in neither jump direction.
 export function variationNeighbors(variations: readonly RecordVariation[], lineIndex: number, cursor: number, mainLength = Infinity) {
-  const forks = forksOnLine(variations, lineIndex, mainLength);
-  // Prefer the move just played if two successive plies both have alternatives.
-  const here = forks.get(cursor) ?? forks.get(cursor + 1);
-  let before: Fork | undefined, after: Fork | undefined;
-  for (const fork of forks.values()) {
-    if (fork === here) continue;
-    if (fork.ply < cursor && (!before || fork.ply > before.ply)) before = fork;
-    if (fork.ply > cursor && (!after || fork.ply < after.ply)) after = fork;
+  let previous: VariationTarget | null = null, next: VariationTarget | null = null;
+  for (const fork of forksOnLine(variations, lineIndex, mainLength).values()) {
+    if (fork.choices.length < 2) continue; // A single study continuation is not a branch point.
+    const ply = fork.ply - 1;
+    if (ply < cursor && (!previous || ply > previous.ply)) previous = { lineIndex, ply };
+    if (ply > cursor && (!next || ply < next.ply)) next = { lineIndex, ply };
   }
-
-  function target(fork: Fork, choice: number): VariationTarget {
-    return { lineIndex: fork.choices[choice], ply: fork.ply };
-  }
-
-  // Arriving at a fork from further along the line starts at the last option,
-  // so repeated 'previous' can walk back through every reply to the original.
-  let previous = before ? target(before, before.choices.length - 1) : null;
-  let next = after ? target(after, after.continuation ? 0 : 1) : null;
-  if (here && here.selected > 0) previous = target(here, here.selected - 1);
-  if (here && here.selected + 1 < here.choices.length) next = target(here, here.selected + 1);
   return { previous, next };
 }

@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type KeyDownEvent } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type GestureResponderEvent, type KeyDownEvent } from 'react-native';
 import Svg, { Circle, G, Line, Path, Text as SvgText } from 'react-native-svg';
 import { useAppearance } from '../appearance';
+import { selectedMoveTime } from '../moveTime';
 import { cppMateThreshold } from '../ponder';
 import type { ReviewAnalysisResult } from '../reviewAnalysis';
 import { COLORS } from '../theme';
+import { Sheet } from './Sheet';
 import { trendLines } from './trendLines';
 import { pressPosition } from './pressPosition';
 
@@ -57,7 +59,54 @@ function SearchError({error, onRetry}: {error: string; onRetry?: () => void}) {
   </View>;
 }
 
+export function TrendTimePicker({timeMs, onApply, onClose}: {
+  timeMs: number; onApply: (ms:number) => void; onClose: () => void;
+}) {
+  const colors = useAppearance();
+  const [seconds, setSeconds] = useState(String(timeMs / 1000));
+  const custom = selectedMoveTime({choice:'custom', seconds});
+  function apply() {
+    if (custom) onApply(custom.moveTimeMs);
+  }
+  return <Sheet visible onClose={onClose}>
+    <ScrollView style={styles.timeScroll} contentContainerStyle={styles.timeContent} keyboardShouldPersistTaps="handled">
+      <View style={styles.row}>
+        <Text accessibilityRole="header" style={[styles.value, {color:colors.text}]}>每步用时</Text>
+        <Pressable accessibilityRole="button" onPress={onClose} style={styles.smallButton}>
+          <Text style={[styles.actionText, {color:colors.accent}]}>取消</Text>
+        </Pressable>
+      </View>
+      <View style={styles.presets}>
+        {[100,300,500,1000,3000,5000].map(ms => <Pressable key={ms} accessibilityRole="button"
+          accessibilityState={{selected:timeMs === ms}} aria-selected={timeMs === ms} onPress={() => onApply(ms)}
+          style={({pressed}) => [styles.preset, {backgroundColor:timeMs === ms ? colors.tint : colors.secondarySurface}, pressed && styles.pressed]}>
+          <Text style={[styles.actionText, {color:timeMs === ms ? colors.accent : colors.text}]}>{ms / 1000} 秒</Text>
+        </Pressable>)}
+      </View>
+      <View style={styles.row}>
+        <Text style={[styles.actionText,{color:colors.text}]}>自定义</Text>
+        <TextInput accessibilityLabel="自定义每步用时（秒）" keyboardType="decimal-pad" inputMode="decimal"
+          value={seconds} onChangeText={setSeconds} onSubmitEditing={apply} selectTextOnFocus
+          style={[styles.timeInput,{color:colors.text,backgroundColor:colors.secondarySurface}]}/>
+        <Text style={[styles.actionText,{color:colors.text}]}>秒</Text>
+        <Pressable accessibilityRole="button" accessibilityState={{disabled:!custom}} disabled={!custom} onPress={apply}
+          style={({pressed}) => [styles.playButton, {backgroundColor:colors.accent}, (pressed || !custom) && styles.pressed]}>
+          <Text style={[styles.actionText, {color:colors.onAccent}]}>应用</Text>
+        </Pressable>
+      </View>
+      <Text style={[styles.caption, {color:custom ? colors.secondaryText : colors.danger}]}>
+        {custom ? '仅用于局势图，范围 0.05–60 秒。' : '请输入 0.05–60 之间的秒数，最多三位小数。'}
+      </Text>
+    </ScrollView>
+  </Sheet>;
+}
+
 interface TrendProps extends RefreshProps {
+  timeMs: number;
+  analyzingPly: number | null;
+  onReanalyzeAll: () => void;
+  onStop: () => void;
+  onOpenTime: () => void;
   height: number;
   points: TrendPoints;
   cursor: number;
@@ -67,7 +116,8 @@ interface TrendProps extends RefreshProps {
   onRetry?: () => void;
 }
 
-export function TrendPanel({height, points, cursor, length, onSelect, error, onRetry, refreshing, onReanalyze}: TrendProps) {
+export function TrendPanel({height, points, cursor, length, onSelect, error, onRetry, refreshing, onReanalyze,
+  timeMs, analyzingPly, onReanalyzeAll, onStop, onOpenTime}: TrendProps) {
   const colors = useAppearance();
   const red = colors.dark ? colors.danger : COLORS.red;
   const [width, setWidth] = useState(0);
@@ -88,7 +138,20 @@ export function TrendPanel({height, points, cursor, length, onSelect, error, onR
   const colorFor = (score: number) => score > 0 ? red : score < 0 ? colors.text : colors.secondaryText;
   const current = points[cursor];
   const label = cursor === 0 ? '起始局面' : '第 ' + cursor + ' 手';
-  const status = current ? scoreText(current) : error ? '暂无评分' : '分析中…';
+  const status = current ? scoreText(current) : analyzingPly === cursor ? '分析中…' : '暂无评分';
+  const completed = useMemo(() => points.reduce((n,point) => point ? n+1 : n, 0), [points]);
+  const progress = analyzingPly !== null && points[analyzingPly]
+    ? analyzingPly ? `重算第 ${analyzingPly} 手` : '重算开局'
+    : completed === points.length ? '主线 · 分析完成' : `已分析 ${completed}/${points.length} 个局面`;
+  const compact = width > 0 && width < 300;
+  function action(label:string, onPress:() => void, disabled=false, text=label) {
+    return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
+      accessibilityState={{disabled}} onPress={onPress}
+      style={({pressed}) => [styles.trendAction, pressed && {backgroundColor:colors.tint}]}>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.actionText, compact && styles.compact,
+        {color:disabled ? colors.secondaryText : colors.accent}]}>{text}</Text>
+    </Pressable>;
+  }
   const cursorX = xAt(cursor);
 
   function selectAt(event: GestureResponderEvent) {
@@ -104,10 +167,16 @@ export function TrendPanel({height, points, cursor, length, onSelect, error, onR
     }
   }
   return <View style={[styles.panel, {backgroundColor: colors.surface}]}>
-    <View style={styles.row}>
-      <Text style={[styles.value, {color: colorFor(current?.redScore ?? 0)}]}>{status}</Text>
-      <RefreshButton refreshing={refreshing} onReanalyze={onReanalyze}/>
-    </View>
+    {error ? <SearchError error={error} onRetry={onRetry}/> : <View style={styles.row}>
+      <Text style={[styles.value, compact && styles.compactValue, {color:colorFor(current?.redScore ?? 0)}]}>{status}</Text>
+      <View style={styles.progress}>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.caption, {color:colors.secondaryText}]}>{progress}</Text>
+        {analyzingPly !== null && <Pressable accessibilityRole="button" accessibilityLabel="停止分析" onPress={onStop}
+          style={({pressed}) => [styles.smallButton, pressed && styles.pressed]}>
+          <Text style={[styles.actionText, {color:colors.accent}]}>停止</Text>
+        </Pressable>}
+      </View>
+    </View>}
     <Pressable accessible accessibilityRole="adjustable" accessibilityLabel="局势图手数"
         accessibilityValue={{min: 0, max: length, now: cursor, text: label + '，' + status}}
         aria-valuemin={0} aria-valuemax={length} aria-valuenow={cursor} aria-valuetext={label + '，' + status}
@@ -134,7 +203,11 @@ export function TrendPanel({height, points, cursor, length, onSelect, error, onR
           </Svg>
         </View>}
     </Pressable>
-    {!!error && <SearchError error={error} onRetry={onRetry}/>}
+    <View style={[styles.trendActions, {borderColor:colors.separator}]}>
+      {action('单步分析', onReanalyze, refreshing, refreshing ? '分析中…' : '单步分析')}
+      {action('整局重新分析', onReanalyzeAll)}
+      {action('每步用时', onOpenTime, false, `${timeMs / 1000} 秒/步`)}
+    </View>
   </View>;
 }
 
@@ -185,6 +258,15 @@ const styles = StyleSheet.create({
   caption: {fontSize: 13, flexShrink: 1},
   actionText: {fontSize: 15, fontWeight: '600'},
   refreshButton: {minHeight:44, minWidth:64, alignItems:'center', justifyContent:'center'},
+  progress: {flexDirection:'row', alignItems:'center', gap:4, flexShrink:1},
+  smallButton: {minWidth:44, minHeight:44, justifyContent:'center', alignItems:'center'},
+  trendActions: {flexDirection:'row', borderTopWidth:StyleSheet.hairlineWidth, marginTop:4},
+  trendAction: {minHeight:44, minWidth:44, flexGrow:1, flexShrink:1, alignItems:'center', justifyContent:'center', borderRadius:8},
+  compact: {fontSize:13}, compactValue: {fontSize:15},
+  timeScroll: {flexGrow:0, flexShrink:1}, timeContent: {paddingHorizontal:20, paddingTop:8, paddingBottom:20, gap:12},
+  presets: {flexDirection:'row', flexWrap:'wrap', gap:8},
+  preset: {flexBasis:'30%', flexGrow:1, minHeight:44, borderRadius:10, alignItems:'center', justifyContent:'center'},
+  timeInput: {flex:1, minHeight:44, paddingHorizontal:10, borderRadius:10, fontSize:16},
   predictionRow: {flexDirection:'row', gap:12, paddingBottom:4},
   predictionColumn: {flex:1, alignItems:'flex-start', gap:3},
   playButton: {minHeight: 44, minWidth: 44, borderRadius: 8, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center'},

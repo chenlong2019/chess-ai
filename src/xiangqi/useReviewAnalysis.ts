@@ -1,8 +1,10 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { moveKey } from './engine/repetition';
-import { analyzeReviewLine, analyzeReviewPosition, type ReviewAnalysisMode, type ReviewAnalysisResult } from './reviewAnalysis';
+import { analyzeReviewLine, analyzeReviewPosition, defaultTrendTimeMs, validTrendTimeMs,
+  type ReviewAnalysisMode, type ReviewAnalysisResult } from './reviewAnalysis';
 import { encode } from './setup';
 import type { restoreGameRecord } from './useGame';
 
@@ -12,6 +14,25 @@ type LineAnalysis = {
   points: (ReviewAnalysisResult | undefined)[];
   errors: Record<number, string | undefined>;
 };
+
+const timePreference = 'xiangqi.trend-time-ms';
+
+function useTrendTime() {
+  const [ms,setMs] = useState<number | null>(null);
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(timePreference).catch(() => null).then(value => {
+      const saved = Number(value);
+      if (mounted) setMs(current => current ?? (validTrendTimeMs(saved) ? saved : defaultTrendTimeMs));
+    });
+    return () => { mounted = false; };
+  }, []);
+  function change(ms: number) {
+    setMs(ms);
+    void AsyncStorage.setItem(timePreference,String(ms)).catch(() => {});
+  }
+  return {ms, change};
+}
 
 // Reopening a variation restores fresh snapshots. Include the entire move
 // history since identical diagrams can have different repetition rulings.
@@ -30,48 +51,61 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
     return () => { subscription.remove(); setActive(false); };
   }, []));
 
+  const trendTime = useTrendTime();
+  const timeMs = page === 'trend' ? trendTime.ms ?? defaultTrendTimeMs : defaultTrendTimeMs;
   const line = useMemo(() => review && lineKey(review), [review]);
-  // Trend points use the full budget for one position. Self-analysis shares
-  // its budget between two moves, so its scores belong in a separate cache.
-  const key = (page==='analysis' ? 'line/' : 'score/') + mode + '/' + line;
+  // Trend points use one engine search per position. Self-analysis shares its time between two moves.
+  const key = (page === 'analysis' ? 'line/' + mode : 'score/' + timeMs) + '/' + line;
   const count = review ? review.history.length + 1 : 0;
   const empty = useMemo<LineAnalysis>(() => ({points: new Array(count), errors:{}}), [count]);
   const [cache, setCache] = useState(() => new Map<string, LineAnalysis>());
   const {points, errors} = cache.get(key) ?? empty;
   const result = points[ply];
-  const selection = useMemo(() => ({key, ply, page}), [key, ply, page]);
-  const [manual, setManual] = useState<{selection: typeof selection; pending: boolean}>();
-  const currentOnly = manual?.selection === selection ? manual : undefined;
-  const request = currentOnly?.pending ? currentOnly : undefined;
-  const [progress,setProgress] = useState<{selection:typeof selection;request:typeof request;point:ReviewAnalysisResult}>();
-  const first = active && progress?.selection===selection && progress.request===request ? progress.point : undefined;
+
+  // Browsing a chart must not restart a full scan or turn a single search into a scan.
+  const selfPly = page === 'analysis' ? ply : null;
+  const scope = useMemo(() => ({line, mode, selfPly, page}), [line, mode, selfPly, page]);
+  type Run = {scope: typeof scope} & ({kind:'auto' | 'single'; ply:number} | {kind:'all' | 'paused'});
+  const [plan, setPlan] = useState<Run>();
+  const run = plan?.scope === scope ? plan : undefined;
+  const [progress,setProgress] = useState<{scope:typeof scope; run?:Run; point:ReviewAnalysisResult}>();
+  const first = active && progress?.scope === scope && progress.run === run ? progress.point : undefined;
   const running = useRef<AbortController | null>(null);
+  const enabled = active && page !== 'record' && ply >= 0 && ply < count && (page !== 'trend' || trendTime.ms !== null);
+  // Prioritize the position at entry once, then fill the gaps even as the user browses.
+  if (enabled && page === 'trend' && !run) setPlan({scope, kind:'auto', ply});
   let target = -1;
-  if (active && page !== 'record' && ply >= 0 && ply < count) {
-    // An explicit refresh pauses the automatic scan until the user navigates.
-    if (currentOnly) target = request ? ply : -1;
-    else if (!result) target = ply;
+  if (enabled && run?.kind !== 'paused') {
+    if (run?.kind === 'single' || (run?.kind === 'auto' && !points[run.ply])) target = run.ply;
     else if (page === 'trend') target = points.findIndex(point => !point);
+    else if (!result) target = ply;
   }
-  const error = request ? undefined : errors[currentOnly ? ply : target];
+  const failure = errors[target];
+  const error = page === 'trend' && failure && target !== ply
+    ? (target ? `第 ${target} 手` : '开局') + ' · ' + failure : failure;
+  const searching = target >= 0 && !error;
+  const refreshing = searching && run?.kind === 'single';
 
   useEffect(() => {
-    if (!review || target < 0 || error) return;
+    if (!review || !searching) return;
     const controller = new AbortController();
     running.current = controller;
-    const task = page==='analysis'
+    const task = page === 'analysis'
       ? analyzeReviewLine(review,target,mode,controller.signal,point => {
-          if (!controller.signal.aborted) setProgress({selection,request,point});
+          if (!controller.signal.aborted) setProgress({scope,run,point});
         })
-      : analyzeReviewPosition(review,target,mode,controller.signal);
+      : analyzeReviewPosition(review,target,timeMs,controller.signal);
     task.then(point => {
       if (controller.signal.aborted) return;
       setCache(previous => {
         const entry = previous.get(key) ?? empty;
         const points = entry.points.slice();
         points[target] = point;
-        return new Map(previous).set(key, {points, errors:{...entry.errors, [target]:undefined}});
+        return new Map(previous).set(key, {points, errors:entry.errors});
       });
+      if (run?.kind === 'single') {
+        setPlan(previous => previous === run ? {scope, kind:'paused'} : previous);
+      }
     }, cause => {
       if (controller.signal.aborted) return;
       const message = cause instanceof Error ? cause.message : '引擎搜索中断';
@@ -79,30 +113,49 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
         const entry = previous.get(key) ?? empty;
         return new Map(previous).set(key, {...entry, errors:{...entry.errors, [target]:message}});
       });
-    }).finally(() => {
-      if (request && !controller.signal.aborted) {
-        setManual(previous => previous === request ? {...request, pending:false} : previous);
-      }
     });
     return () => { controller.abort(); running.current = null; };
-  }, [review, target, mode, key, empty, error, request, page, selection]);
+  }, [review, target, mode, timeMs, key, empty, searching, run, page, scope]);
 
-  function reanalyze() {
-    if (!active || !review || page === 'record' || ply < 0 || ply >= count || request) return;
-    running.current?.abort();
-    setManual({selection, pending:true});
-  }
-
-  function retry() {
-    if (!error) return;
+  function clearError(index: number) {
+    if (!errors[index]) return;
     setCache(previous => {
       const entry = previous.get(key);
       if (!entry) return previous;
-      return new Map(previous).set(key, {...entry, errors:{...entry.errors, [target]:undefined}});
+      return new Map(previous).set(key, {...entry, errors:{...entry.errors, [index]:undefined}});
     });
   }
 
-  return {points, result:(request && first) || result || first, error, reanalyze, refreshing:!!request,
-    retry:target >= 0 && target !== ply ? retry : undefined,
-    busy:active && page === 'analysis' && !result && !error};
+  function reanalyze() {
+    if (!enabled || (refreshing && target === ply)) return;
+    running.current?.abort();
+    clearError(ply);
+    setPlan({scope, kind:'single', ply});
+  }
+
+  function reanalyzeAll() {
+    if (!enabled || page !== 'trend') return;
+    running.current?.abort();
+    // A new run also restarts an in-flight search of the opening position.
+    setCache(previous => new Map(previous).set(key, empty));
+    setPlan({scope, kind:'all'});
+  }
+
+  function stopAnalysis() {
+    running.current?.abort();
+    setPlan({scope, kind:'paused'});
+  }
+
+  function setTimeMs(ms: number) {
+    if (ms === trendTime.ms || !validTrendTimeMs(ms)) return;
+    running.current?.abort();
+    trendTime.change(ms);
+    // A different budget has its own scores, but is not a request to resume a stopped scan.
+    setPlan(run?.kind === 'paused' || run?.kind === 'single'
+      ? {scope, kind:'paused'} : {scope, kind:'auto', ply});
+  }
+
+  return {points, result:(refreshing && first) || result || first, error, reanalyze, refreshing:refreshing && target === ply,
+    retry:error ? () => clearError(target) : undefined, busy:page === 'analysis' && searching && !result,
+    timeMs, setTimeMs, reanalyzeAll, stopAnalysis, analyzingPly:searching ? target : null};
 }

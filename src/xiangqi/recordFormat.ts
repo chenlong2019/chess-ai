@@ -225,12 +225,14 @@ export function deleteRecordVariation(record: GameRecord, lineIndex: number) {
   // All ancestors precede the first removed index, so the parent keeps its id.
   const fork = {lineIndex: selected.parent, ply: selected.start};
   const updated = { ...record, variations: variations.length ? variations : undefined };
-  if (record.reviewPosition !== undefined) {
-    const saved = getReviewPosition(record);
-    const remaining = indices.get(saved.lineIndex);
-    updated.reviewPosition = remaining === undefined ? fork : {lineIndex: remaining, ply: saved.ply};
+  // A sibling may be removed while viewing another line, including a shared prefix.
+  // Remap the saved position and the live selection independently.
+  function remap(position: {lineIndex: number; ply: number}) {
+    const remaining = indices.get(position.lineIndex);
+    return remaining === undefined ? null : {lineIndex: remaining, ply: position.ply};
   }
-  return {record: updated, ...fork, removedCount: lines.length - variations.length};
+  if (record.reviewPosition !== undefined) updated.reviewPosition = remap(getReviewPosition(record)) ?? fork;
+  return {record: updated, ...fork, removedCount: lines.length - variations.length, remap};
 }
 
 /** Record a legal move selected on the review board without changing its source game. */

@@ -143,7 +143,13 @@ test('deleting an imported variation prunes interleaved descendants and reindexe
     const changed = deleteRecordVariation({...original,reviewPosition:saved},0).record;
     assert.deepEqual(getReviewPosition(parseRecordText(JSON.stringify(changed))),expected);
   }
+  // The picker can delete a different line while a nested sibling is selected.
+  assert.deepEqual(cut.remap({lineIndex:3,ply:1}),{lineIndex:1,ply:1});
+  assert.deepEqual(cut.remap({lineIndex:1,ply:2}),{lineIndex:0,ply:2});
+  assert.deepEqual(cut.remap({lineIndex:-1,ply:0}),{lineIndex:-1,ply:0});
+  assert.equal(cut.remap({lineIndex:5,ply:4}),null);
   const leaf = deleteRecordVariation(restored,1);
+  assert.equal(leaf.remap({lineIndex:1,ply:3}),null);
   assert.deepEqual([leaf.lineIndex,leaf.ply,leaf.removedCount],[0,2,1]);
   const last = deleteRecordVariation(leaf.record,0);
   assert.equal(parseRecordText(JSON.stringify(last.record)).variations,undefined);

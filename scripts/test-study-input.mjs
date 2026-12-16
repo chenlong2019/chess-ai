@@ -34,7 +34,7 @@ const { restoreGameRecord, restoreGameSession, rematchWithSwappedEngines, advanc
   await import('../src/xiangqi/useGame.ts');
 const { recordLine } = await import('../src/xiangqi/recordFormat.ts');
 const { setSearch } = await import('data:text/javascript,' + encodeURIComponent(nativeImports['./analysisClient']));
-const { analyzeReviewLine, analyzeReviewPosition } = await import('../src/xiangqi/reviewAnalysis.ts');
+const { analyzeReviewLine, analyzeReviewPosition, defaultTrendTimeMs } = await import('../src/xiangqi/reviewAnalysis.ts');
 hooks.deregister();
 
 const point = (col, row) => ({col, row});
@@ -242,6 +242,47 @@ test('each analysis level requests one timed C++ search with this ply’s histor
     }
     assert.deepEqual(restored,original);
   }
+});
+
+test('trend requests the exact per-position budget and validates custom times before searching', async t => {
+  const root = {pieces:[...kings,piece('rook','red',6,5)],turn:'red',settings:{},history:[]};
+  const {signal} = new AbortController();
+  assert.equal(defaultTrendTimeMs,300);
+  let now = 0;
+  t.mock.method(performance,'now',()=>now);
+  const requested = [];
+  setSearch(async input => {
+    requested.push(input.timeMs);
+    now += input.timeMs + 35; // The bridge time should not consume the selected engine budget.
+    return searched(6,5,6,4,42);
+  });
+  for (const ms of [defaultTrendTimeMs,50,525,1000,60000]) {
+    const point = await analyzeReviewPosition(root,0,ms,signal);
+    assert.equal(point.redScore,42);
+  }
+  for (const ms of [NaN,Infinity,-1,0,49,300.1,60001]) {
+    await assert.rejects(analyzeReviewPosition(root,0,ms,signal),/每步用时/);
+  }
+  assert.deepEqual(requested,[300,50,525,1000,60000]);
+});
+
+test('trend cancellation and timeout both stop the underlying search even if it never responds', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  t.mock.method(performance,'now',()=>0);
+  const root = {pieces:[...kings,piece('rook','red',6,5)],turn:'red',settings:{},history:[]};
+  let active;
+  setSearch((_input,signal) => { active = signal; return new Promise(()=>{}); });
+  const controller = new AbortController();
+  const single = analyzeReviewPosition(root,0,300,controller.signal);
+  controller.abort();
+  assert.equal(active.aborted,true);
+  await assert.rejects(single,{name:'AbortError'});
+  const timeout = analyzeReviewPosition(root,0,300,new AbortController().signal);
+  t.mock.timers.tick(300);
+  assert.equal(active.aborted,false);
+  t.mock.timers.tick(500);
+  assert.equal(active.aborted,true);
+  await assert.rejects(timeout,/超时/);
 });
 
 test('draws, stalemates and forced replies finish immediately without inventing a score', async () => {

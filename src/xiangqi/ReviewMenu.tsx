@@ -2,9 +2,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from './AppIcon';
+import { ReplayButton } from './ReplayNavigation';
 import { modalOrientations } from './windowLayout';
 import { useAppearance } from './appearance';
-import type { RecordVariation } from './recordFormat';
+import { deleteRecordVariation, type GameRecord, type RecordVariation } from './recordFormat';
+import type { VariationFork } from './recordNavigation';
+import { Sheet } from './render/Sheet';
 import type { ReviewAnalysisMode } from './reviewAnalysis';
 import type { ReviewPage } from './useReviewAnalysis';
 
@@ -14,6 +17,8 @@ interface Props {
   lines?: readonly RecordVariation[];
   lineIndex: number;
   onSelectLine: (lineIndex: number) => void;
+  trendTimeMs: number;
+  onOpenTime: () => void;
   mode: ReviewAnalysisMode;
   onModeChange: (mode: ReviewAnalysisMode) => void;
   showHints: boolean;
@@ -65,12 +70,115 @@ function branchName(branch: RecordVariation | undefined, index: number) {
   return (branch?.study ? '推演 ' : '变着 ') + (index + 1);
 }
 
+type DeleteBranch = (change: ReturnType<typeof deleteRecordVariation>) => Promise<boolean>;
+
+// Both entry points preview the same subtree and commit it only after confirmation.
+function useBranchDeletion(record: GameRecord, onDelete?: DeleteBranch, onDone?: () => void) {
+  const colors = useAppearance();
+  const [pending, setPending] = useState<{name: string; branch: string; change: ReturnType<typeof deleteRecordVariation>} | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  function request(index: number, name: string) {
+    setError('');
+    const branch = branchName(record.variations?.[index], index);
+    setPending({name, branch, change:deleteRecordVariation(record, index)});
+  }
+  function cancel() {
+    if (!busy) setPending(null);
+  }
+  async function confirm() {
+    if (!pending || busy || !onDelete) return;
+    setBusy(true); setError('');
+    try {
+      if (await onDelete(pending.change)) {
+        setPending(null);
+        onDone?.();
+      }
+    } catch (e) { setError(e instanceof Error ? e.message : '删除失败，请重试'); }
+    finally { setBusy(false); }
+  }
+  const descendants = pending ? pending.change.removedCount - 1 : 0;
+  const confirmation = pending && <View style={styles.confirmation}>
+    <Text accessibilityRole="header" style={[styles.confirmTitle, {color:colors.text}]}>
+      {`删除第 ${pending.change.ply + 1} 手的「${pending.name}」？`}
+    </Text>
+    <Text style={[styles.confirmNote, {color:colors.secondaryText}]}>
+      {`将删除${pending.branch}${descendants ? ` 及其 ${descendants} 条子分支` : ''}，无法撤销。`}
+    </Text>
+    {!!error && <Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{error}</Text>}
+    <View style={[styles.confirmActions, {borderColor:colors.separator}]}>
+      {/* Keep confirmation away from the right-hand delete targets, even for a double tap. */}
+      <Pressable accessibilityRole="button" disabled={busy || !onDelete} onPress={confirm}
+        style={({pressed}) => [styles.confirmButton, (pressed || busy || !onDelete) && styles.pressed]}>
+        <Text style={[styles.label, {color:colors.danger}]}>{busy ? '删除中…' : '确认删除'}</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={cancel}
+        style={({pressed}) => [styles.confirmButton, styles.confirmCancel, {borderColor:colors.separator}, pressed && styles.pressed]}>
+        <Text style={[styles.label, {color:colors.accent}]}>取消</Text>
+      </Pressable>
+    </View>
+  </View>;
+  return {request, cancel, confirmation};
+}
+
+export function DeleteReviewBranch({index, record, onDelete, onDone}: {
+  index: number; record: GameRecord; onDelete: DeleteBranch; onDone: () => void;
+}) {
+  const colors = useAppearance();
+  const {request, confirmation} = useBranchDeletion(record, onDelete, onDone);
+  const line = record.variations?.[index];
+  return confirmation ?? <Pressable accessibilityRole="button" style={styles.headerAction}
+    onPress={() => request(index, line?.firstMoveName || branchName(line,index))}>
+    <Text style={[styles.label, {color:colors.danger}]}>删除当前分支</Text>
+  </Pressable>;
+}
+
+export function VariationPicker({fork, record, onPick, onDelete, onClose}: {
+  fork: VariationFork; record: GameRecord; onPick: (index: number, ply: number) => void;
+  onDelete?: DeleteBranch; onClose: () => void;
+}) {
+  const colors = useAppearance();
+  const {request, cancel, confirmation} = useBranchDeletion(record, onDelete);
+  return <Sheet visible onClose={confirmation ? cancel : onClose} style={styles.picker}>
+    {confirmation ? <ScrollView style={styles.scroll}>{confirmation}</ScrollView> : <>
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={[styles.title, {color:colors.text}]}>选择变着</Text>
+        <Pressable accessibilityRole="button" onPress={onClose} style={styles.headerAction}>
+          <Text style={[styles.label, {color:colors.accent}]}>取消</Text>
+        </Pressable>
+      </View>
+      <FlatList data={fork.choices} keyExtractor={item => String(item.lineIndex)} style={styles.scroll} contentContainerStyle={{paddingBottom:8}}
+        renderItem={({item, index}) => {
+          const line = record.variations?.[item.lineIndex];
+          const branch = item.lineIndex === -1 ? '主线' : branchName(line, item.lineIndex);
+          // A parent reply in a nested fork can itself be a variation that began earlier.
+          const deletable = onDelete && line?.start === fork.ply - 1;
+          return <View style={[styles.forkRow, {borderColor:colors.separator}, item.selected && {backgroundColor:colors.tint}]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`${index+1}，${item.name}，${branch}`}
+              accessibilityState={{selected:item.selected, disabled:!item.move}} aria-selected={item.selected} disabled={!item.move}
+              onPress={() => onPick(item.lineIndex, item.ply)} style={({pressed}) => [styles.forkChoice,
+                !deletable && styles.originalChoice, pressed && {backgroundColor:colors.tint}, !item.move && styles.pressed]}>
+              <Text style={[styles.number, {color:colors.accent}]}>{index+1}</Text>
+              <Text style={[styles.rowLabel, styles.label, {color:colors.text}]}>{item.name}</Text>
+              <Text style={[styles.detail, {color:colors.secondaryText}]}>{branch}</Text>
+              <Text accessible={false} aria-hidden style={[styles.check, {color:colors.accent}]}>{item.selected ? '✓' : ''}</Text>
+            </Pressable>
+            {deletable && <Pressable accessibilityRole="button" accessibilityLabel={`删除分支，${item.name}，${branch}`}
+              onPress={() => request(item.lineIndex, item.name)} style={({pressed}) => [styles.deleteAction, pressed && styles.pressed]}>
+              <Text style={[styles.deleteLabel, {color:colors.danger}]}>删除</Text>
+            </Pressable>}
+          </View>;
+        }}/>
+    </>}
+  </Sheet>;
+}
+
 function RecordActions({children, onClose}: Pick<Props,'children'> & {onClose: (afterDismiss?: () => void) => void}) {
   return <>{children(onClose)}</>;
 }
 
 export function ReviewMenu({page, onSelectPage, lines, lineIndex, onSelectLine, mode, onModeChange,
-  showHints, onShowHintsChange, onOpen, showPages=true, children}: Props) {
+  trendTimeMs, onOpenTime, showHints, onShowHintsChange, onOpen, showPages=true, children}: Props) {
   const colors = useAppearance();
   const insets = useSafeAreaInsets();
   const [section, setSection] = useState<'main' | 'lines' | 'actions' | null>(null);
@@ -90,7 +198,7 @@ export function ReviewMenu({page, onSelectPage, lines, lineIndex, onSelectLine, 
     setSection(null);
   }
   const back = () => setSection(current => current === 'actions' || current === 'lines' ? 'main' : null);
-  const title = section === 'lines' ? '选择线路' : section === 'actions' ? '棋谱操作' : '打谱菜单';
+  const title = section === 'lines' ? '选择线路' : section === 'actions' ? '棋谱操作' : '打谱设置';
   const activeLine = lines?.[lineIndex];
 
   function selectLine(index: number) {
@@ -99,11 +207,7 @@ export function ReviewMenu({page, onSelectPage, lines, lineIndex, onSelectLine, 
   }
 
   return <>
-    <Pressable accessibilityRole="button" accessibilityLabel="打谱菜单" accessibilityState={{expanded:!!section}}
-      aria-expanded={!!section} onPress={() => {onOpen(); setSection('main');}}
-      style={({pressed}) => [styles.trigger, pressed && {backgroundColor:colors.tint}]}>
-      <AppIcon name="menu" size={23} color={colors.accent}/>
-    </Pressable>
+    <ReplayButton label="设置" expanded={!!section} onPress={() => {onOpen(); setSection('main');}}/>
     <Modal supportedOrientations={modalOrientations} visible={section !== null} transparent animationType="none" onRequestClose={back} onDismiss={finishDismiss}
       {...(Platform.OS === 'android' ? {statusBarTranslucent:true, navigationBarTranslucent:true} : {})}>
       <View style={[styles.overlay, {backgroundColor:colors.backdrop, paddingTop:insets.top + 8,
@@ -112,12 +216,12 @@ export function ReviewMenu({page, onSelectPage, lines, lineIndex, onSelectLine, 
         <View accessibilityViewIsModal accessibilityLabel={title} onAccessibilityEscape={back}
           style={[styles.sheet, {backgroundColor:colors.surface, borderColor:colors.separator}]}>
           <View style={styles.header}>
-            {section !== 'main' && <Pressable accessibilityRole="button" accessibilityLabel="返回打谱菜单" onPress={back}
+            {section !== 'main' && <Pressable accessibilityRole="button" accessibilityLabel="返回打谱设置" onPress={back}
               style={({pressed}) => [styles.headerAction, pressed && styles.pressed]}>
               <AppIcon name="back" size={19} color={colors.accent}/>
             </Pressable>}
             <Text accessibilityRole="header" style={[styles.title, {color:colors.text}]}>{title}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="关闭菜单" onPress={() => close()}
+            <Pressable accessibilityRole="button" accessibilityLabel="关闭设置" onPress={() => close()}
               style={({pressed}) => [styles.headerAction, pressed && styles.pressed]}>
               <Text style={[styles.label, {color:colors.accent}]}>关闭</Text>
             </Pressable>
@@ -136,6 +240,7 @@ export function ReviewMenu({page, onSelectPage, lines, lineIndex, onSelectLine, 
                 {showPages && <ReviewPagePicker page={page} onSelectPage={key => {close(); onSelectPage(key);}}/>}
                 {!!lines?.length && <MenuRow label="选择线路" value={activeLine ? branchName(activeLine, lineIndex) : '主线'}
                   onPress={() => setSection('lines')}/>}
+                {page === 'trend' && <MenuRow label="每步用时" value={trendTimeMs/1000+' 秒'} onPress={() => close(onOpenTime)}/>}
                 {page === 'analysis' && <>
                   <Text style={[styles.caption, {color:colors.secondaryText}]}>分析用时</Text>
                   <Options label="自我分析用时" options={modes} value={mode} onPick={key => {close(); onModeChange(key);}}/>
@@ -155,7 +260,20 @@ export function ReviewMenu({page, onSelectPage, lines, lineIndex, onSelectLine, 
 }
 
 const styles = StyleSheet.create({
-  trigger:{width:48, minHeight:48, justifyContent:'center', alignItems:'center', borderRadius:10},
+  picker:{paddingHorizontal:12},
+  forkRow:{flexDirection:'row', borderBottomWidth:StyleSheet.hairlineWidth},
+  forkChoice:{flex:1, minHeight:48, flexDirection:'row', alignItems:'center', gap:8, paddingHorizontal:8, paddingVertical:6},
+  originalChoice:{paddingRight:60},
+  check:{width:16, textAlign:'center'},
+  deleteAction:{minWidth:52, minHeight:48, alignItems:'center', justifyContent:'center'},
+  deleteLabel:{fontSize:15},
+  confirmation:{paddingTop:20, gap:8},
+  confirmTitle:{fontSize:17, fontWeight:'600', textAlign:'center'},
+  confirmNote:{fontSize:14, textAlign:'center'},
+  confirmActions:{flexDirection:'row', borderTopWidth:StyleSheet.hairlineWidth, marginTop:8},
+  confirmButton:{flex:1, minHeight:48, alignItems:'center', justifyContent:'center'},
+  confirmCancel:{borderLeftWidth:StyleSheet.hairlineWidth},
+  number:{minWidth:24, fontWeight:'600', fontVariant:['tabular-nums']},
   overlay:{flex:1, alignItems:'flex-end', justifyContent:'flex-end'},
   sheet:{width:'100%', maxWidth:360, maxHeight:'100%', paddingHorizontal:12, paddingBottom:8,
     borderWidth:StyleSheet.hairlineWidth, borderRadius:16, overflow:'hidden'},

@@ -19,35 +19,40 @@ const variations = [
 const at = (line, ply) => variationNeighbors(variations, line, ply);
 const to = (lineIndex, ply) => ({ lineIndex, ply });
 
-test('from opening and ending jump to the nearest forks in move order', () => {
-  assert.deepEqual(at(-1, 0), { previous: null, next: to(1, 5) });
-  assert.deepEqual(at(-1, 20), { previous: to(0, 13), next: null });
-  assert.deepEqual(at(-1, 9), { previous: to(5, 5), next: to(0, 13) });
+test('the nearest branch point is the position before the move, in game order', () => {
+  assert.deepEqual(at(-1, 0), { previous: null, next: to(-1, 4) });
+  assert.deepEqual(at(-1, 20), { previous: to(-1, 12), next: null });
+  assert.deepEqual(at(-1, 9), { previous: to(-1, 4), next: to(-1, 12) });
   assert.deepEqual(variationNeighbors([], -1, 0), { previous: null, next: null });
 });
 
-test('compare the original reply and siblings on the differing ply', () => {
-  assert.deepEqual(at(-1, 4).next, to(1, 5)); // before playing the move
-  assert.deepEqual(at(-1, 5).next, to(1, 5));
-  assert.deepEqual(at(1, 5), { previous: to(-1, 5), next: to(5, 5) });
-  assert.deepEqual(at(5, 5), { previous: to(1, 5), next: to(6, 6) });
-  assert.deepEqual(at(5, 4).previous, to(1, 5)); // rewound to the fork
+test('skip the current fork and all its siblings, including immediately after the first reply', () => {
+  assert.deepEqual(at(-1, 4), { previous: null, next: to(-1, 12) });
+  assert.deepEqual(at(-1, 5), { previous: to(-1, 4), next: to(-1, 12) });
+  assert.deepEqual(at(-1, 12), { previous: to(-1, 4), next: null });
+  assert.deepEqual(at(-1, 13), { previous: to(-1, 12), next: null });
 });
 
-test('nested choices follow their actual ancestor and exclude cousins at the same ply', () => {
-  assert.deepEqual(at(2, 6), { previous: to(1, 6), next: to(4, 6) });
-  assert.deepEqual(at(4, 6).previous, to(2, 6));
-  assert.deepEqual(at(6, 6).previous, to(5, 6));
-  assert.deepEqual(at(3, 9).previous, to(2, 9)); // original is a variation
-  assert.equal(at(3, 9).next, null); // ply 13 on the main line is not reachable
-  assert.deepEqual(at(3, 0).next, to(1, 5)); // shared ancestor visible before divergence
+test('repeated jumps keep the selected path and visit every reachable ancestor and adjacent fork once', () => {
+  for (const [line, expected] of [[-1,[4,12]], [0,[4,12]], [1,[4,5]], [2,[4,5,8]],
+    [3,[4,5,8]], [4,[4,5]], [5,[4,5]], [6,[4,5]]]) {
+    for (let cursor = 0; cursor <= 14; cursor++) {
+      const previous = expected.filter(n => n < cursor).at(-1);
+      const next = expected.find(n => n > cursor);
+      assert.deepEqual(at(line,cursor), {
+        previous: previous === undefined ? null : to(line,previous),
+        next: next === undefined ? null : to(line,next),
+      }, `line ${line}, cursor ${cursor}`);
+    }
+  }
 });
 
-test('two adjacent forks prefer the just-played move, then the next reachable fork', () => {
-  assert.deepEqual(at(1, 5).next, to(5, 5));
-  assert.deepEqual(at(5, 5).next, to(6, 6));
-  assert.equal(at(-1, 13).next?.ply, 13); // last main-line fork has one alternative
-  assert.deepEqual(at(-1, 13).previous, to(5, 5));
+test('a fork at the initial position can be reached without playing its first move', () => {
+  const lines = [{parent:-1,start:0}, {parent:-1,start:0}, {parent:-1,start:7}];
+  assert.deepEqual(variationNeighbors(lines,-1,0), {previous:null,next:to(-1,7)});
+  assert.deepEqual(variationNeighbors(lines,-1,1), {previous:to(-1,0),next:to(-1,7)});
+  assert.deepEqual(variationNeighbors(lines,1,1), {previous:to(1,0),next:null});
+  assert.deepEqual(variationNeighbors(lines,1,0), {previous:null,next:null});
 });
 
 function forksFor(record, lineIndex) {
@@ -112,11 +117,15 @@ test('continuations beyond the original last move are playable choices without a
   const [tail] = variationForks(record,-1,[{before,after}]);
   assert.equal(tail.continuation,true);
   assert.deepEqual(tail.choices.map(c=>[c.name,c.lineIndex,c.selected]),[['卒1进1',0,false],['马2进3',1,false]]);
-  const next = (line,cursor)=>variationNeighbors(record.variations,line,cursor,record.moves.length).next;
-  assert.deepEqual(next(-1,0),to(0,2));
-  assert.deepEqual(next(-1,1),to(0,2));
-  assert.deepEqual(next(0,2),to(1,2));
-  assert.deepEqual(variationNeighbors(record.variations,1,2,1).previous,to(0,2));
+  const atTail = (line,cursor) => variationNeighbors(record.variations,line,cursor,record.moves.length);
+  assert.deepEqual(atTail(-1,0),{previous:null,next:to(-1,1)});
+  assert.deepEqual(atTail(-1,1),{previous:null,next:null});
+  assert.deepEqual(atTail(0,2),{previous:to(0,1),next:null});
+  assert.deepEqual(atTail(1,2),{previous:to(1,1),next:null});
+  // A lone study extension stays playable with Next, but offers no choice to jump to.
+  const single = record.variations.slice(0,1);
+  assert.deepEqual(variationNeighbors(single,-1,0,1),{previous:null,next:null});
+  assert.deepEqual(variationNeighbors(single,0,2,1),{previous:null,next:null});
   for(const [index,branch] of record.variations.entries()) {
     assert.deepEqual(forksFor(record,index)[0].choices.find(c=>c.selected).move,arrowMove(branch.moves[0]));
   }

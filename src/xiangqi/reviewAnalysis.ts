@@ -4,6 +4,7 @@ import { MATE_SCORE, moveToString } from './engine/chess-ai.js';
 import { isCheck } from './engine/ChessPieceRule.js';
 import { drawReason, reversibleHistory } from './engine/draw.js';
 import { repetitionBans } from './engine/repetition.js';
+import { maxMoveTimeMs } from './moveTime';
 import { completedCppMove, cppMateThreshold } from './ponder';
 import { encode } from './setup';
 import type { GridPoint } from './types';
@@ -14,6 +15,11 @@ type ReviewPosition = Pick<Review,'pieces'|'turn'|'history'> & {board:number[][]
 type Prediction = { from: GridPoint; to: GridPoint; name: string };
 const budgets = {normal:1000, deep:5000, precise:60000};
 export type ReviewAnalysisMode = keyof typeof budgets;
+export const defaultTrendTimeMs = 300;
+export function validTrendTimeMs(ms: number) {
+  return Number.isInteger(ms) && ms >= 50 && ms <= maxMoveTimeMs;
+}
+
 export interface ReviewAnalysisResult {
   ply: number;
   redScore: number | null;
@@ -70,7 +76,7 @@ function afterPrediction(position: ReviewPosition, move: Prediction): ReviewPosi
 }
 
 async function analyzePosition(position: ReviewPosition, deadline: number, budget: number,
-  signal: AbortSignal): Promise<ReviewAnalysisResult> {
+  signal: AbortSignal, fixedSearchMs?: number): Promise<ReviewAnalysisResult> {
   if (signal.aborted) throw cancelled();
   const {history,board}=position;
   const ply=history.length;
@@ -91,9 +97,9 @@ async function analyzePosition(position: ReviewPosition, deadline: number, budge
     banned:[...bans.keys()], history:history.slice(-128).map(step => step.hash),
     reversible:reversibleHistory(board, position.turn, history)};
   const remaining = Math.floor(deadline - performance.now());
-  // Leave time for the native bridge / HTTP round trip within the selected budget.
-  input.timeMs = remaining - Math.min(250, Math.floor(budget * 0.2));
-  if (input.timeMs < 50) throw timedOut();
+  // Self-analysis shares a deadline across two moves. Trend searches have a fixed engine budget.
+  input.timeMs = fixedSearchMs ?? remaining - Math.min(250, Math.floor(budget * 0.2));
+  if (remaining <= 0 || input.timeMs < 50) throw timedOut();
   const controller = new AbortController();
   let interrupt!: (error: Error) => void;
   const stopped = new Promise<never>((_, reject) => { interrupt = reject; });
@@ -118,7 +124,12 @@ async function analyzePosition(position: ReviewPosition, deadline: number, budge
   }
 }
 
-export async function analyzeReviewPosition(review: Review, ply: number, mode: ReviewAnalysisMode, signal: AbortSignal) {
+export async function analyzeReviewPosition(review: Review, ply: number, mode: ReviewAnalysisMode | number, signal: AbortSignal) {
+  if (typeof mode === 'number') {
+    if (!validTrendTimeMs(mode)) throw Error('每步用时应为 0.05 至 60 秒');
+    // Allow for native bridge or HTTP latency without subtracting it from a short engine search.
+    return analyzePosition(positionAt(review,ply), performance.now()+mode+500, mode, signal, mode);
+  }
   const budget=budgets[mode];
   return analyzePosition(positionAt(review,ply), performance.now()+budget, budget, signal);
 }

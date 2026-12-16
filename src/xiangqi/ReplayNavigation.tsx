@@ -1,7 +1,8 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppearance } from './appearance';
+import { useWindowLayout } from './windowLayout';
 
 export function useReplayPlayback(cursor: number, length: number, setCursor: (ply: number) => void) {
   const [playing, setPlaying] = useState(false);
@@ -45,47 +46,64 @@ export function useReplayPlayback(cursor: number, length: number, setCursor: (pl
   return { playing, toggle, stop, select };
 }
 
-interface Props {
+interface NavigationProps {
   cursor: number;
   length: number;
+  saving: boolean;
   onSelect: (ply: number) => void;
-  onPreviousVariation?: () => void;
-  onNextVariation?: () => void;
 }
 
-export function ReplayNavigation({ cursor, length, onSelect, onPreviousVariation, onNextVariation }: Props) {
+export function ReplayButton({label, onPress, expanded, active}: {
+  label: string; onPress?: () => void; expanded?: boolean; active?: boolean;
+}) {
   const colors = useAppearance();
-  const back = cursor > 0, forward = cursor < length;
-  function button(label: string, action?: () => void) {
-    return <Pressable accessibilityRole="button" accessibilityLabel={label}
-      accessibilityState={{ disabled: !action }} disabled={!action} onPress={action}
-      style={({ pressed }) => [styles.button, pressed && { backgroundColor: colors.tint }]}>
-      <Text style={[styles.label, { color: action ? colors.accent : colors.secondaryText }, !action && styles.disabled]}>
-        {label}
-      </Text>
-    </Pressable>;
-  }
+  const {split, railWidth} = useWindowLayout();
+  return <Pressable accessibilityRole="button" accessibilityLabel={label}
+    accessibilityState={{disabled: !onPress, expanded}} aria-expanded={expanded} disabled={!onPress} onPress={onPress}
+    style={({pressed}) => [styles.button, (pressed || active) && {backgroundColor:colors.tint}]}>
+    <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.label, split && railWidth < 280 && styles.compact,
+      {color:onPress ? colors.accent : colors.secondaryText}, !onPress && styles.disabled]}>{label}</Text>
+  </Pressable>;
+}
 
-  // Keep each direction together when a narrow side panel needs two rows.
-  return <View style={styles.actions}>
-    <View style={styles.group}>
-      {button('开局', back ? () => onSelect(0) : undefined)}
-      {button('上变', onPreviousVariation)}
-      {button('上一步', back ? () => onSelect(cursor - 1) : undefined)}
-    </View>
-    <View style={styles.group}>
-      {button('下一步', forward ? () => onSelect(cursor + 1) : undefined)}
-      {button('下变', onNextVariation)}
-      {button('终局', forward ? () => onSelect(length) : undefined)}
+export function ReplayNavigation({cursor, length, playing, saving, onToggle, onSelect, jumpOpen, onToggleJump, onFork}:
+  NavigationProps & {playing: boolean; onToggle: () => void; jumpOpen: boolean; onToggleJump: () => void; onFork?: () => void}) {
+  return <>
+    <ReplayButton label="跳转" expanded={jumpOpen} active={jumpOpen} onPress={onToggleJump}/>
+    <ReplayButton label={playing ? '停止播放' : '自动播放'} active={playing}
+      onPress={playing || (!saving && length > 0) ? onToggle : undefined}/>
+    <ReplayButton label="上一步" onPress={!saving && cursor > 0 ? () => onSelect(cursor - 1) : undefined}/>
+    <ReplayButton label="下一步" onPress={saving ? undefined : onFork ?? (cursor < length ? () => onSelect(cursor + 1) : undefined)}/>
+  </>;
+}
+
+// Render in the panel above the footer so all five controls stay in the native touch area.
+export function ReplayJumpMenu({cursor, length, saving, onSelect, mainOnly, onPreviousVariation, onNextVariation, onClose}:
+  NavigationProps & {mainOnly: boolean; onPreviousVariation?: () => void; onNextVariation?: () => void; onClose: () => void}) {
+  const colors = useAppearance();
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== 'android') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {onClose(); return true;});
+    return () => back.remove();
+  }, [onClose]));
+  return <View style={[StyleSheet.absoluteFill, styles.overlay]} onAccessibilityEscape={onClose}>
+    <Pressable accessibilityRole="button" accessibilityLabel="关闭跳转" style={StyleSheet.absoluteFill} onPress={onClose}/>
+    <View style={[styles.jumps, {backgroundColor:colors.surface, borderColor:colors.separator}]}>
+      <ReplayButton label="开局" onPress={!saving && cursor > 0 ? () => onSelect(0) : undefined}/>
+      <ReplayButton label="终局" onPress={!saving && cursor < length ? () => onSelect(length) : undefined}/>
+      {!mainOnly && <>
+        <ReplayButton label="上变" onPress={saving ? undefined : onPreviousVariation}/>
+        <ReplayButton label="下变" onPress={saving ? undefined : onNextVariation}/>
+      </>}
     </View>
   </View>;
 }
 
 const styles = StyleSheet.create({
-  actions: { flex: 1, flexDirection: 'row', flexWrap: 'wrap' },
-  group: { flexGrow: 1, flexShrink: 1, minWidth: 3 * 44, flexDirection: 'row' },
-  button: { flexGrow: 1, flexShrink: 1, minWidth: 44, minHeight: 48,
-    alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
-  label: { fontSize: 15, fontWeight: '500', textAlign: 'center' },
-  disabled: { opacity: 0.58 },
+  button: {flexGrow:1, flexShrink:1, minWidth:44, minHeight:48, alignItems:'center', justifyContent:'center', borderRadius:10},
+  label: {fontSize:15, fontWeight:'500', textAlign:'center'},
+  compact: {fontSize:13},
+  disabled: {opacity:0.58},
+  overlay: {justifyContent:'flex-end', paddingBottom:4, paddingHorizontal:4},
+  jumps: {flexDirection:'row', paddingHorizontal:4, borderRadius:14, borderWidth:StyleSheet.hairlineWidth},
 });
