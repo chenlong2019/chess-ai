@@ -16,7 +16,9 @@ const exe = process.env.CHESS_CPP_EXE ?? fileURLToPath(new URL(
 await access(exe);
 const tableExe=join(dirname(exe),'chess-tablebase'+(process.platform==='win32'?'.exe':''));
 const tableDir=resolve(process.env.CHESS_TABLEBASE_DIR ?? join(dirname(exe),'..','tablebases'));
+const guardDir=resolve(process.env.CHESS_GUARD_TABLEBASE_DIR ?? process.env.CHESS_TABLEBASE_DIR ?? join(dirname(exe),'..','tb-horse-guards'));
 const hasTables=existsSync(tableExe) && existsSync(join(tableDir,'KK.xqt'));
+const hasGuardTables=existsSync(tableExe) && existsSync(join(guardDir,'KK.xqt'));
 // Only an offline, twice-reviewed candidate may affect ordering. Exact
 // results take precedence and the C++ worker rechecks legality and history.
 async function loadTeacherHints() {
@@ -222,7 +224,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.url === '/health' && req.method === 'GET') return reply(200, {
       engine:'chess-cpp', evaluator:nnue?'nnue':weights?'texel':'classical',
-      searchQuality, tablebase:hasTables, teacherHints:teacherHints.size,
+      searchQuality, tablebase:hasTables || hasGuardTables, teacherHints:teacherHints.size,
       model: nnue ? basename(nnue) : weights ? basename(weights) : null,
       rulesVersion:2, logical, autoThreads, pool, allocated, active, hintMaxDepth, chessdb:bookAvailable ? bookTransport : 'off',
     });
@@ -264,13 +266,14 @@ const server = createServer(async (req, res) => {
       let teacherHint;
       // Only automatic play requests this. Verify the entire reversible line
       // before using the result, including the player to move at its origin.
-      if (input.tablebase && hasTables && count<=5 && !input.banned?.length && knownHistory && (suffix || !input.ply)) {
+      const tables=count<=5 ? hasTables && tableDir : count<=8 && hasGuardTables && guardDir;
+      if (input.tablebase && tables && !input.banned?.length && knownHistory && (suffix || !input.ply)) {
         const {origin=args[1],first=input.turn,moves=[]}=suffix ?? {};
         const line=[args[1],Number(input.turn==='black'),origin,Number(first==='black'),moves.join('')||'-'].join(' ');
         const started=performance.now();
         const slice=Math.min(150,Math.ceil(budget/3));
         const candidate=count===5 && input.endgameHint===undefined && engineHelp.includes('--endgame-hint') && teacherHints.get(line);
-        const msg=await graphQuery(tableExe,line+' prove'+(candidate?' hint='+candidate:''),slice,controller.signal,['probe',tableDir]);
+        const msg=await graphQuery(tableExe,line+' prove'+(candidate?' hint='+candidate:''),slice,controller.signal,['probe',tables]);
         if (controller.signal.aborted) return;
         if (msg?.startsWith('error ')) return reply(400,{error:msg.slice(6)});
         const match=/^ok ([0-8]\d[0-8]\d) (-1|0|1) (\d+)$/.exec(msg);

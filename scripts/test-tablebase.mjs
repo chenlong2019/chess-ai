@@ -8,21 +8,31 @@ import { canMove } from '../src/xiangqi/engine/ChessPieceRule.js';
 import { drawReason, reversibleHistory } from '../src/xiangqi/engine/draw.js';
 import { moveKey, repetitionBans } from '../src/xiangqi/engine/repetition.js';
 import { afterMove, indexStudies, opposite, orient, readBoard } from '../src/xiangqi/endgame/library.ts';
-import { createTablebase, hasSafety, tableIndex } from '../src/xiangqi/endgame/tablebase.ts';
+import { createTablebase, hasSafety, supportsTablebase, tableIndex } from '../src/xiangqi/endgame/tablebase.ts';
 import library from '../src/xiangqi/endgame/positions.json' with {type:'json'};
 import pack from '../src/xiangqi/endgame/tablebase-data.json' with {type:'json'};
 import supplement from '../src/xiangqi/endgame/tablebase-studies.json' with {type:'json'};
+import guards from '../src/xiangqi/endgame/tablebase-horse-guards.json' with {type:'json'};
 import { clock, horse } from './fixtures/tablebase-history.mjs';
 import { verifyStrategy } from './tablebase-review.mjs';
 
+// Run the same lazy JSON imports used by the app with Node's module loader.
+const builtin=new URL('../src/xiangqi/endgame/builtin.ts',import.meta.url).href;
 const loader=registerHooks({resolve(specifier,ctx,next){
+  if (ctx.parentURL===builtin && specifier.endsWith('.json')) return {...next(specifier,ctx),importAttributes:{type:'json'}};
   if (specifier.startsWith('.') && ctx.parentURL) for (const ext of ['.ts','.js']) {
     if (existsSync(new URL(specifier+ext,ctx.parentURL))) return next(specifier+ext,ctx);
   }
   return next(specifier,ctx);
+},load(url,ctx,next){
+  const mod=next(url,ctx);
+  if (url!==builtin) return mod;
+  const preamble="import {createRequire} from 'node:module'; const require=createRequire(import.meta.url);";
+  return {...mod,source:preamble+'\n'+Buffer.from(mod.source).toString()};
 }});
+const {localTablebase,localEndgame}=await import(builtin);
 const {advanceBoard,legalTargetsFor}=await import('../src/xiangqi/studyInput.ts');
-const {decodeSetup,encode}=await import('../src/xiangqi/setup.ts');
+const {decodeSetup,encode,validateSetup}=await import('../src/xiangqi/setup.ts');
 const {proveTableMove}=await import('../src/xiangqi/endgame/ruleProof.ts');
 loader.deregister();
 
@@ -122,6 +132,140 @@ test('material, winner and witness survive a mirror and a colour exchange',()=>{
       assert.equal(hit.key,codeKey(hit.code));
     }
   }
+});
+
+const guardedHorse=horse.slice(0,-19)+'000040000/003504300';
+const guardStore=createTablebase(pack,undefined,()=>guards);
+
+test('the horse extension loads on demand and fails closed on a corrupt or unrelated diagram',()=>{
+  let loads=0;
+  const store=createTablebase(pack,undefined,()=>{loads++;return guards;});
+  const board=readBoard(guardedHorse);
+  const root=tableIndex(board,'red');
+  assert.equal(root.id,0x233444);
+  assert.equal(root.slots,90*90*21*10*5);
+  assert.equal(tb.probe(board,'red'),undefined);
+  assert.equal(store.probe(readBoard(horse),'red').distance,25);
+  for (const bad of [guardedHorse.replace('020/','010/'),guardedHorse.replace('00b000','00a000'),
+    guardedHorse.replace('003504300','003504200'),guardedHorse.replace('003504300','030504300'),
+    guardedHorse.replace('000040000','000440000'),guardedHorse.replace('000000020','000402020'),
+    horse.slice(0,-29)+'000400020/000040000/000504000',
+    // Two red extras vs two black extras must not alias HEA-A.
+    horse.replace(/^000000000/,'000b00000').replace('000500000','003500000')]) {
+    const b=readBoard(bad);
+    assert.equal(supportsTablebase(b,'red'),false,bad);
+    assert.equal(store.probe(b,'red'),undefined,bad);
+  }
+  assert.equal(loads,0);
+  assert.equal(store.probe(board,'red').distance,27);
+  assert.equal(store.probe(board,'black').distance,30);
+  assert.equal(loads,1);
+  assert.equal(Object.keys(guards.tables).length,13);
+  assert.equal(store.verify(),createTablebase(pack).verify()+createTablebase(guards).verify());
+  const table=guards.tables[root.id];
+  const blocks=table.blocks.map(([hash,text])=>[hash^1,text]);
+  for (const data of [{...guards,version:1},{...guards,tables:{[root.id]:{...table,blocks}}}]) {
+    const broken=createTablebase(pack,undefined,()=>data);
+    assert.equal(broken.probe(board,'red'),undefined);
+    assert.equal(broken.readSlot(board,'black'),0);
+    assert.throws(()=>broken.verify());
+    assert.equal(broken.probe(readBoard(horse),'red').distance,25);
+  }
+});
+
+test('a horse with every combination of home defenders converts through capture and mate with live history',t=>{
+  const tails=['000000000/000500000','000000000/000504000','000000000/003500000',
+    '000000000/003504000','000000000/003500300','000040000/000504000',
+    '000000000/003504300','000040000/003504000','000040000/003504300'];
+  const requests=[],answers=[];
+  let games=0,plies=0;
+  const dir=resolve(process.env.CHESS_GUARD_TABLEBASE_DIR??'modules/xiangqi-engine/build/tb-horse-guards');
+  const exe=process.env.CHESS_TABLEBASE_EXE??resolve('modules/xiangqi-engine/build/release/chess-tablebase'+(process.platform==='win32'?'.exe':''));
+  for (const tail of tails) for (const first of ['red','black']) for (const swap of [false,true]) for (const mirror of [false,true]) {
+    const origin=horse.slice(0,-19)+tail;
+    const extended=tableIndex(readBoard(origin),first).extended;
+    const view=orient(origin,first,mirror,swap);
+    const winner=swap?'black':'red';
+    let setup=view.id.slice(1),turn=view.id[0]==='r'?'red':'black',pieces=decodeSetup(setup);
+    const history=[],seen=new Set();
+    let expected,conversion=0;
+    for (;;) {
+      const board=encode(pieces),bans=repetitionBans(history,pieces,board,turn);
+      validateSetup(pieces,turn);
+      assert.equal(drawReason(board,turn,history),null);
+      assert.equal(bans.size,0);
+      const hit=localEndgame(board,turn,history,[]);
+      if (!hit) {
+        assert.equal(expected,0,setup);
+        assert.equal(turn,opposite(winner));
+        assert.equal(guardStore.readSlot(board,turn),1);
+        for (const p of pieces) if (p.color===turn) assert.equal(legalTargetsFor(board.slice().reverse(),p.at,bans).length,0);
+        break;
+      }
+      assert.deepEqual(hit,localTablebase(board,turn,history,[]));
+      assert.equal(hit.outcome,turn===winner?1:-1);
+      assert.ok(hit.distance>0 && hit.distance<=38);
+      if (expected!==undefined) assert.equal(hit.distance,expected);
+      assert.ok(!seen.has(setup+turn));seen.add(setup+turn);
+      assert.ok(history.length<60);
+      if (extended) {
+        const h=reversibleHistory(board,turn,history);
+        requests.push(`${setup} ${Number(turn==='black')} ${h.origin} ${Number(h.first==='black')} ${h.moves.join('')||'-'}`);
+        answers.push(`ok ${hit.code} ${hit.outcome} ${hit.distance}`);
+      }
+      const [x,y,u,v]=Array.from(hit.code,Number);
+      assert.ok(canMove(board.slice().reverse(),9-y,x,9-v,u));
+      if (board[v][u]) {
+        assert.equal(board[v][u],swap?4:11);
+        assert.equal(hit.distance,1);
+        conversion=history.length+1;
+        expected=undefined;
+      } else expected=hit.distance-1;
+      const step=advanceBoard({pieces,turn},{col:x,row:y},{col:u,row:v});
+      history.push(step.snapshot);pieces=step.pieces;turn=opposite(turn);
+      setup=afterMove(setup,hit.code);
+      assert.deepEqual(step.snapshot.after,readBoard(setup));
+    }
+    assert.ok(conversion && conversion<history.length);
+    if (first==='red' && !mirror && !swap) {
+      if (tail==='000000000/003504000') assert.deepEqual([conversion,history.length],[25,31]);
+      if (origin===guardedHorse) assert.deepEqual([conversion,history.length],[27,35]);
+    }
+    games++;plies+=history.length;
+  }
+  t.diagnostic(`${games} games and ${plies} plies with real reversible histories`);
+  if (!existsSync(exe) || !existsSync(resolve(dir,'HEEAA-A.xqt'))) return t.diagnostic('Build --horse-guards for C++ comparison');
+  const replies=execFileSync(exe,['probe',dir],{input:requests.join('\n')+'\n',encoding:'utf8',windowsHide:true}).trim().split(/\r?\n/);
+  assert.equal(replies.length,requests.length);
+  for (const [i,row] of replies.entries()) assert.equal(row,answers[i],requests[i]);
+  t.diagnostic(`${requests.length} C++ and app moves, outcomes and distances agree`);
+});
+
+test('a blocked horse leg, a capturable horse, bans and a 59-ply clock override simpler diagrams',()=>{
+  const leg='000000000/0000c0000/00000b000/000000000/000000000/003000000/002000000/000400000/000000000/000500000';
+  const stripped=leg.replace('003000000','000000000').replace('000400000','000000000');
+  assert.equal(tb.probe(readBoard(stripped),'red').code,'2614');
+  assert.ok(!canMove(readBoard(leg).reverse(),3,2,5,1));
+  assert.equal(localEndgame(readBoard(leg),'red',[],[]).code,'2507');
+  // Both generals on the middle file require an actual screen. It must not
+  // disappear through symmetry reduction or when the player tries to move it.
+  const center=guardedHorse.slice(0,-19)+'000040000/003054300';
+  const open=center.replace('000040000','000000000');
+  assert.ok(localTablebase(readBoard(center),'red',[],[]));
+  assert.equal(localTablebase(readBoard(open),'red',[],[]),undefined);
+  assert.equal(localTablebase(readBoard(open),'black',[],[]),undefined);
+  const exposed=guardedHorse.replace('000000020','000000000').replace('0000c0000','0000c2000');
+  const save=localEndgame(readBoard(exposed),'black',[],[]);
+  assert.deepEqual([save.code,save.outcome,save.distance],['4151',0,null]);
+  assert.equal(drawReason(readBoard(afterMove(exposed,save.code)),'red',[]),'no attacking material');
+  assert.equal(localEndgame(readBoard(exposed),'black',[],[save.key]),undefined);
+  const late=replay(guardedHorse,'black',
+    '414048374041694741407785404137484142394942414769414085774041775641405644404144234140290740412331414031504041493941406987'+
+    '40415071414039495241072941527183404149394140393840413837414287654241294741428375424175634140658740506355524155744152');
+  assert.equal(late.history.length,59);
+  assert.equal(guardStore.probe(late.board,late.turn).distance,27);
+  assert.equal(localTablebase(late.board,late.turn,late.history,[]),undefined);
+  assert.equal(proveTableMove(guardStore.readSlot,late.board,late.turn,late.history,[],{nodes:128}).outcome,0);
 });
 
 test('the conversion witness decreases at every ply through a real history',()=>{

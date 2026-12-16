@@ -8,6 +8,19 @@
 namespace xiangqi::tb {
 namespace {
 constexpr int types[]={1,2,3,4,6,7};
+// High digits: optional H, up to two E and two A. Low digit: A or none.
+// Include the purely defensive leaves after the lone horse is taken.
+constexpr int guardClasses[]={
+    0x2334,0x2344,0x2444,       // HEE-A, HEA-A, HAA-A
+    0x23340,0x23440,            // HEEA-, HEAA-
+    0x23344,0x23444,0x233440,   // HEEA-A, HEAA-A, HEEAA-
+    0x233444,                   // HEEAA-A
+    0x3344,0x3444,0x33440,0x33444 // EEA-A, EAA-A, EEAA-, EEAA-A
+};
+bool guardClass(int tag) {
+    return std::find(std::begin(guardClasses),std::end(guardClasses),tag)!=std::end(guardClasses);
+}
+constexpr int pairsOf(int n) { return n*(n-1)/2; }
 constexpr char letters[]="_RHEAKCP";
 constexpr int pairs[][2]={{3,3},{3,4},{3,5},{4,3},{4,4}};
 const auto domains=[] {
@@ -73,7 +86,8 @@ struct TableFile {
 }
 const Domain& domain(int code) { return domains.at(code); }
 Material material(const Position& pos) {
-    if((pos.own[0]|pos.own[1]).count()>5) return {-1,false};
+    const int count=(pos.own[0]|pos.own[1]).count();
+    if(count>maxTablePieces) return {-1,false};
     int tag[2]{};
     for(int c=0;c<2;++c) for(int k:types) {
         int n=pos.pieces[k+7*c].count();
@@ -81,7 +95,12 @@ Material material(const Position& pos) {
         while(n--) tag[c]=tag[c]*16+k;
     }
     const bool swap=tag[1]>=16 || (!tag[0] && tag[1]) || (tag[1] && tag[0]<16 && tag[0]>tag[1]);
-    return {tag[swap]*16+tag[!swap],swap};
+    // Only one digit is reserved for the smaller army. Reject two-sided
+    // groups before combining them, even if their digits would alias a table.
+    if(tag[!swap]>=16) return {-1,false};
+    const int id=tag[swap]*16+tag[!swap];
+    if(count>5 && !guardClass(id)) return {-1,false};
+    return {id,swap};
 }
 std::vector<Move> orderedMoves(const Position& pos) {
     const bool swap=material(pos).swap;
@@ -94,6 +113,10 @@ std::vector<Move> orderedMoves(const Position& pos) {
 }
 std::vector<int> classes(int pieces) {
     std::vector<int> result;
+    if(pieces>5) {
+        for(int id:guardClasses) if(Layout(id).count==pieces) result.push_back(id);
+        return result;
+    }
     if(pieces==2) result.push_back(0);
     for(int a:types) {
         if(pieces==3) result.push_back(16*a);
@@ -108,19 +131,25 @@ std::vector<int> classes(int pieces) {
     return result;
 }
 Layout::Layout(int tag):id(tag) {
-    for(int shift:{12,8,4,0}) {
+    const bool extended=guardClass(tag);
+    for(int shift:{20,16,12,8,4,0}) {
         if(!shift) name+='-';
         const int k=(tag>>shift)&15;
         if(!k) continue;
-        if(k>7 || k==5 || count>=5) throw std::invalid_argument("invalid material");
+        if(k>7 || k==5 || (count>=5 && !extended)) throw std::invalid_argument("invalid material");
         name+=letters[k];
         codes[count]=shift?k:k+7;
         domains[count]=&domain(codes[count]);
-        slots*=domains[count++]->n;
+        const int size=domains[count]->n;
+        // Preserve every existing 2..5-man offset. Larger tables store each
+        // identical pair just once, ranked by its higher then lower ordinal.
+        if(extended && codes[count]==codes[count-1]) slots=slots/size*pairsOf(size);
+        else slots*=size;
+        ++count;
     }
     if(!tag) name="KK";
 }
-int Layout::encode(const std::array<int,5>& squares,int turn,bool reflect) const {
+int Layout::encode(const Squares& squares,int turn,bool reflect) const {
     const int r=squares[0],b=squares[1];
     const int rx=reflect?8-r%9:r%9,bx=reflect?8-b%9:b%9;
     const int palace=((r/9-7)*3+b/9)*5+(rx-3)*3+bx-3;
@@ -134,6 +163,11 @@ int Layout::encode(const std::array<int,5>& squares,int turn,bool reflect) const
             int b2=ordinal(i++);
             if(b2<0) return -1;
             if(a>b2) std::swap(a,b2);
+            if(count>5) {
+                if(a==b2) return -1;
+                n=n*pairsOf(d.n)+pairsOf(b2)+a;
+                continue;
+            }
             if(i<count && codes[i]==codes[i-1]) {
                 int c=ordinal(i++);
                 if(c<0) return -1;
@@ -148,7 +182,7 @@ int Layout::encode(const std::array<int,5>& squares,int turn,bool reflect) const
     return n*2+turn;
 }
 int Layout::index(const Position& pos,bool swap) const {
-    std::array<int,5> sq{};
+    Squares sq{};
     Bitboard group;
     for(int i=0;i<count;++i) {
         const int code=codes[i];
@@ -159,18 +193,27 @@ int Layout::index(const Position& pos,bool swap) const {
     }
     return encode(sq,pos.turn^swap,mirror(sq[0],sq[1]));
 }
-void Layout::decode(int offset,std::array<int,5>& squares) const {
+void Layout::decode(int offset,Squares& squares) const {
     int index=offset/2;
     for(int i=count-1;i>=2;--i) {
         const auto& d=*domains[i];
-        squares[i]=d.square[index%d.n];
-        index/=d.n;
+        if(count>5 && codes[i]==codes[i-1]) {
+            const int pair=index%pairsOf(d.n);
+            index/=pairsOf(d.n);
+            int b=1;
+            while(pairsOf(b+1)<=pair) ++b;
+            squares[i]=d.square[b];
+            squares[--i]=d.square[pair-pairsOf(b)];
+        } else {
+            squares[i]=d.square[index%d.n];
+            index/=d.n;
+        }
     }
     squares[0]=63+9*(index/15)+pairs[index%5][0];
     squares[1]=9*((index/5)%3)+pairs[index%5][1];
 }
 bool Layout::position(int offset,Position& pos) const {
-    std::array<int,5> sq{};
+    Squares sq{};
     decode(offset,sq);
     for(int i=2;i<count;++i) {
         for(int j=0;j<i;++j) {
@@ -240,7 +283,7 @@ Bytes readRanks(const std::string& file,const Entry& entry) {
 // Bound both memory and file handles in a resident probe worker. Reading a
 // fresh five-man class must not require scanning a 65 MB file on the clock.
 class PageCache {
-    using Keys=std::list<std::uint32_t>;
+    using Keys=std::list<std::uint64_t>;
     struct Page { Bytes data; std::uint32_t generation; Keys::iterator recency; };
     struct OpenFile : TableFile {
         using TableFile::TableFile;
@@ -249,7 +292,7 @@ class PageCache {
     std::uint64_t tick=0;
     std::unordered_map<int,OpenFile> files;
     Keys recent;
-    std::unordered_map<std::uint32_t,Page> cached;
+    std::unordered_map<std::uint64_t,Page> cached;
     OpenFile& open(const std::string& folder,int id,std::optional<std::uint32_t> parent={}) {
         const int tag=id|(parent?0x8000:0);
         auto file=files.find(tag);
@@ -275,7 +318,7 @@ public:
         const int index=table.layout.index(pos,m.swap);
         if(index<0 || index>=table.layout.slots) return invalid;
         const int block=index/blockSize;
-        const auto key=unsigned(m.id|(ranks?0x8000:0))+(unsigned(block)<<16);
+        const auto key=(std::uint64_t(block)<<32)|unsigned(m.id|(ranks?0x8000:0));
         auto page=cached.find(key);
         // Evict only the least recently used block. Capture classes stay hot
         // across large scans, even after a file is closed and later reopened.

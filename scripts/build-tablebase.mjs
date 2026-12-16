@@ -1,7 +1,7 @@
 // Compile the small offline pack and, optionally, larger local service tables.
 // The engine independently checks every legal successor before publishing a class.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -10,8 +10,10 @@ import { deflateRawSync } from 'node:zlib';
 import { blockSize, loadTable } from './tablebase-format.mjs';
 
 const {values} = parseArgs({options:{dir:{type:'string'}, out:{type:'string'}, all:{type:'boolean'},
-  class:{type:'string',multiple:true}, verify:{type:'boolean'}, reuse:{type:'boolean'}, jobs:{type:'string'},
+  'horse-guards':{type:'boolean'}, class:{type:'string',multiple:true}, verify:{type:'boolean'}, reuse:{type:'boolean'}, jobs:{type:'string'},
   'proof-workers':{type:'string'},upgrade:{type:'boolean'}}});
+const guards=values['horse-guards'];
+if (guards && (values.all || values.class || values.upgrade)) throw Error('--horse-guards 单独构建单马带仕相扩展包');
 const jobs=Number(values.jobs??'1');
 const workers=Number(values['proof-workers']??'1');
 if (!Number.isInteger(jobs) || jobs<1 || jobs>8) throw Error('--jobs 应为 1 到 8 之间的整数');
@@ -19,18 +21,30 @@ if (!Number.isInteger(workers) || workers<1 || workers>8) throw Error('--proof-w
 if ([values.reuse,values.verify,values.upgrade].filter(Boolean).length>1) throw Error('--reuse、--verify、--upgrade 请只选其一');
 const root = fileURLToPath(new URL('../modules/xiangqi-engine/build/',import.meta.url));
 const exe = process.env.CHESS_TABLEBASE_EXE ?? resolve(root,'release/chess-tablebase'+(process.platform==='win32'?'.exe':''));
-const dir = resolve(values.dir ?? process.env.CHESS_TABLEBASE_DIR ?? resolve(root,'tablebases'));
-const output = resolve(values.out ?? fileURLToPath(new URL('../src/xiangqi/endgame/tablebase-data.json',import.meta.url)));
+const dir = resolve(values.dir ?? (guards ? process.env.CHESS_GUARD_TABLEBASE_DIR : process.env.CHESS_TABLEBASE_DIR) ??
+  resolve(root,guards?'tb-horse-guards':'tablebases'));
+const data = fileURLToPath(new URL('../src/xiangqi/endgame/',import.meta.url));
+const output = resolve(values.out ?? resolve(data,guards?'tablebase-horse-guards.json':'tablebase-data.json'));
 if (!existsSync(exe)) throw Error('请先运行 npm run engine:build');
-const list = execFileSync(exe,['list'],{encoding:'utf8',windowsHide:true}).trim().split(/\r?\n/).map(row=>{
+const catalog = (...args) => execFileSync(exe,['list',...args],{encoding:'utf8',windowsHide:true}).trim().split(/\r?\n/).map(row=>{
   const [name,id,pieces,slots] = row.split(' ');
   return {name,id:+id,pieces:+pieces,slots:+slots};
 });
+const list=catalog();
+// The base pack already ships these capture leaves. Rebuild and compare them
+// so the separate horse pack never depends on an unverified local table.
+const dependencies=new Set(['KK','EE-','EA-','AA-','HEE-','HEA-','HAA-','EE-A','EA-A','AA-A','EEA-','EAA-']);
+const core=guards?JSON.parse(readFileSync(resolve(data,'tablebase-data.json'))):undefined;
+if (guards) {
+  const extra=catalog('--horse-guards');
+  if (extra.length!==13 || extra.some(t=>t.pieces<6 || t.pieces>8)) throw Error('请重新构建 chess-tablebase');
+  list.push(...extra);
+}
 const requested = new Set(values.class);
 for (const name of requested) if (!list.some(item=>item.name===name)) throw Error('未知的子力组合 '+name);
 // Include the smaller five-piece classes and common endings seen in game replays.
-const mobile = list.filter(t=>t.pieces<=4 || t.slots<=500000 || ['RA-R','RE-R','RC-A','HAC-'].includes(t.name));
-const targets = list.filter(t=>values.all || mobile.includes(t) || requested.has(t.name));
+const mobile = list.filter(t=>guards ? t.pieces>5 : t.pieces<=4 || t.slots<=500000 || ['RA-R','RE-R','RC-A','HAC-'].includes(t.name));
+const targets = list.filter(t=>values.all || mobile.includes(t) || requested.has(t.name) || (guards && dependencies.has(t.name)));
 const pack = {version:2,blockSize,tables:{}};
 const verified = new Map();
 
@@ -79,7 +93,9 @@ async function generate(group,op) {
       const target=group[index++];
       if (!target || target.id!==row.id || target.name!==row.name || target.slots!==row.slots ||
         target.pieces!==row.pieces || row.valid!==row.wins+row.losses+row.draws+row.pending ||
-        (target.pieces<=4 && row.pending)) throw Error('残局表不完整 '+row.name);
+        ((target.pieces<=4 || guards) && row.pending)) throw Error('残局表不完整 '+row.name);
+      if (guards && row.pieces<=5 && core.tables[row.id]?.checksum!==row.checksum)
+        throw Error('扩展包所需子表与内置表不符 '+row.name);
       verified.set(target,row);
       if (mobile.includes(target)) pack.tables[row.id]=compress(row);
       console.log(`[${verified.size}/${targets.length}] ${op} ${row.name}  已证 ${row.valid-row.pending}/${row.valid}  ${row.ms} ms`);
@@ -129,8 +145,11 @@ else {
   }
   await Promise.all(Array.from({length:jobs},worker));
 }
+if (guards) for (let men=6;men<=8;men++) await batches(targets.filter(t=>t.pieces===men));
 const rows=targets.map(t=>verified.get(t));
 if (verified.size!==targets.length || rows.includes(undefined)) throw Error('缺少子力组合');
 const bytes=writeJSON(output,pack);
-writeJSON(resolve(dir,'report.json'),{version:2,blockSize,bytes,offline:mobile.map(t=>t.name),tables:rows});
-console.log(`内置 ${mobile.length-1} 种三至五子组合，${bytes} 字节。完整记录见 ${resolve(dir,'report.json')}`);
+const report=resolve(dir,guards?'report-horse-guards.json':'report.json');
+writeJSON(report,{version:2,blockSize,bytes,offline:mobile.map(t=>t.name),tables:rows});
+const summary=guards?`单马带仕相扩展包 ${mobile.length} 种组合`:`内置 ${mobile.length-1} 种三至五子组合`;
+console.log(`${summary}，${bytes} 字节。完整记录见 ${report}`);

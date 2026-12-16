@@ -662,7 +662,7 @@ function BookSettings({settings, change}: {settings: Settings; change: (patch: P
         <Switch accessibilityLabel="精确残局表与谱着" value={settings.localEndgame!==false}
           trackColor={{false:palette.separator,true:palette.switchOn}} onValueChange={localEndgame=>change({localEndgame})}/>
       </View></View>
-      <Text style={styles.status}>自动对弈优先查三子、四子和部分五子残局表，子数含将帅。棋规允许时直接采用已验证着法，其他谱着仅用于排序。手选引擎和棋力测试时停用。</Text>
+      <Text style={styles.status}>自动对弈优先查三子、四子和部分五子残局表。单马带仕相对单士或光将最多支持八子，含将帅。棋规允许时直接采用已验证着法，其他谱着仅用于排序。手选引擎和棋力测试时停用。</Text>
     </View>
     {(Platform.OS === 'ios' || Platform.OS === 'web') && <View>
     <Text style={styles.sectionTitle}>象棋云库</Text>

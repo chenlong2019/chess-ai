@@ -20,7 +20,6 @@ using namespace xiangqi::tb;
 namespace fs=std::filesystem;
 namespace {
 using Clock=std::chrono::steady_clock;
-using Squares=std::array<int,5>;
 constexpr Byte inf=255;
 struct Safety {
     // u: own pressure moves before a break. v: the previous mover's bound,
@@ -485,10 +484,14 @@ int main(int argc,char** raw) {
     try {
         std::vector<std::string> argv;
         for(int i=0;i<argc;++i) argv.push_back(fs::path(raw[i]).u8string());
-        if(argc<2) throw std::invalid_argument("chess-tablebase list | build/upgrade/verify DIR [class ...] | probe DIR | review DIR NODES");
+        if(argc<2) throw std::invalid_argument("chess-tablebase list [--horse-guards] | build/upgrade/verify DIR [class ...] | probe DIR | review DIR NODES");
         const std::string op=argv[1];
         std::vector<Layout> all;
-        for(int n=2;n<=5;++n) for(int id:classes(n)) all.emplace_back(id);
+        const bool guards=op=="list" && argc==3 && argv[2]=="--horse-guards";
+        // Keep the ordinary catalog and its pack/release jobs unchanged.
+        const int firstSize=guards?6:2;
+        const int lastSize=op=="list" && !guards?5:maxTablePieces;
+        for(int n=firstSize;n<=lastSize;++n) for(int id:classes(n)) all.emplace_back(id);
         if(op=="list") {
             for(const auto& l:all) std::cout<<l.name<<' '<<l.id<<' '<<l.count<<' '<<l.slots<<'\n';
             return 0;

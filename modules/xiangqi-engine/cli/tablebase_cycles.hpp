@@ -31,7 +31,7 @@ class CycleProof {
     // bound and loop membership identical, including across reflected moves.
     int sibling(int id) const {
         if((id/(layout.slots/45))%5!=4) return id;
-        std::array<int,5> sq{};
+        Squares sq{};
         layout.decode(id,sq);
         return layout.encode(sq,id%2,true);
     }

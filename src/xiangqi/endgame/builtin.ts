@@ -1,6 +1,6 @@
 import raw from './positions.json';
 import { afterMove, createLibrary, lookupEndgame, opposite, readBoard, type EndgameLookup, type EndgameLibrary, type Pack, type Problem } from './library';
-import { createTablebase, hasSafety, type StudyTablePack, type TablePack } from './tablebase';
+import { createTablebase, hasSafety, supportsTablebase, type StudyTablePack, type TablePack } from './tablebase';
 import type { Answer } from './training';
 import { quickTableMove } from './ruleProof';
 
@@ -15,7 +15,8 @@ function offlineTables() {
   // Metro resolves the static path, but no table module is initialised during
   // startup, opening play or an unassisted engine benchmark.
   return tables ??= createTablebase(require('./tablebase-data.json') as TablePack,
-    require('./tablebase-studies.json') as StudyTablePack);
+    require('./tablebase-studies.json') as StudyTablePack,
+    () => require('./tablebase-horse-guards.json') as TablePack);
 }
 
 // Only for a legal first answer from a fresh diagram. A one-sided bound
@@ -32,9 +33,7 @@ export function practiceSafety(problem:Problem,answer:Answer) {
 }
 
 function lookupTable([board,turn,history,banned]:Parameters<EndgameLookup>,checkRules:boolean) {
-  if (banned.length) return;
-  let pieces=0;
-  for (const rank of board) for (const p of rank) if (p && ++pieces>5) return;
+  if (banned.length || !supportsTablebase(board,turn)) return;
   const store=offlineTables();
   const exact=store.probe(board,turn,history,banned);
   if (exact || !checkRules) return exact;

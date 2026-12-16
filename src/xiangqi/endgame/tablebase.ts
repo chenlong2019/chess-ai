@@ -102,6 +102,8 @@ const domains=Array.from({length:8},(_,kind)=>{
   return {size,ordinal};
 });
 
+const pairsOf=(n:number)=>n*(n-1)/2;
+
 /** The side with two or more extras is always placed at the bottom. In a
  * one-on-one ending the lower piece code comes first. Black's domain is the
  * vertical reflection of Red's. A horizontal mirror is chosen by the kings. */
@@ -116,7 +118,7 @@ export function tableIndex(board:number[][],turn:PieceColor) {
     for (let x=0;x<9;x++) {
       const p=row[x];
       if (p===0) continue;
-      if (++count>5 || !Number.isInteger(p) || p<1 || p>14) return;
+      if (++count>8 || !Number.isInteger(p) || p<1 || p>14) return;
       const side=Number(p>7),kind=p-side*7;
       const square=side ? (9-y)*9+x : y*9+x;
       if (kind===5) {
@@ -128,6 +130,10 @@ export function tableIndex(board:number[][],turn:PieceColor) {
   if (kings[0]<0 || kings[1]<0) return;
   const [a,b]=groups;
   const swap=Number(b.length>a.length || (b.length===1 && a.length===1 && Math.floor(b[0]/90)<Math.floor(a[0]/90)));
+  const extended=count>5;
+  // The low digit has room for just one enemy piece. Reject larger armies
+  // before forming the material ID, even if the concatenated digits match.
+  if (groups[1-swap].length>1) return;
   const rx=kings[swap]%9, bx=kings[1-swap]%9;
   const mirror=rx>4 || (rx===4 && bx>4);
   const pair=mirror ? (5-rx)*3+5-bx : (rx-3)*3+bx-3;
@@ -137,19 +143,39 @@ export function tableIndex(board:number[][],turn:PieceColor) {
     const group=groups[side^swap];
     if (mirror) for (let j=0;j<group.length;j++) group[j]=horizontal(group[j]);
     if (group.length>1) group.sort((a,b)=>a-b);
-    if (group.length===3 && group[0]<7*90 && Math.floor(group[0]/90)===Math.floor(group[2]/90)) return;
-    for (const entry of group) {
-      const kind=Math.floor(entry/90);
+    for (let j=0;j<group.length;j++) {
+      const entry=group[j],kind=Math.floor(entry/90);
+      if (j>=2 && kind!==7 && Math.floor(group[j-2]/90)===kind) return;
+      // Beyond five men only H + home defenders vs 0/1 A and the leaves
+      // after H is captured are defined. No piece is dropped from the board.
+      if (extended && (side ? kind!==4 : kind!==3 && kind!==4 && !(kind===2 && j===0))) return;
       const {size,ordinal}=domains[kind];
       const pos=ordinal[entry%90];
       if (pos<0) return;
       id=id*16+kind;
-      offset=offset*size+pos;
-      slots*=size;
+      if (extended && j+1<group.length && Math.floor(group[j+1]/90)===kind) {
+        // Doubled guards use unordered pairs. Legacy tables retain their
+        // original rectangular offsets, including unused permutations.
+        const high=ordinal[group[++j]%90];
+        if (high<=pos || kind===2) return;
+        id=id*16+kind;
+        offset=offset*pairsOf(size)+pairsOf(high)+pos;
+        slots*=pairsOf(size);
+      } else {
+        offset=offset*size+pos;
+        slots*=size;
+      }
     }
     if (side && !group.length) id*=16;
   }
-  return {id,offset:offset*2+(Number(turn==='black')^swap),slots,mirror,swap};
+  return {id,offset:offset*2+(Number(turn==='black')^swap),slots,mirror,swap,extended};
+}
+
+// Avoid loading any pack for the opening, or for unrelated 6..8-man positions.
+export function supportsTablebase(board:number[][],turn:PieceColor) {
+  let pieces=0;
+  for (const row of board) for (const p of row) if (p && ++pieces>8) return false;
+  return pieces<=5 || !!tableIndex(board,turn);
 }
 
 type Index = NonNullable<ReturnType<typeof tableIndex>>;
@@ -283,12 +309,15 @@ export function reusablePolicy(root:Index,line:History,read:(index:Index,bound?:
   return before+limit<=NON_CAPTURE_LIMIT;
 }
 
-export function createTablebase(pack:TablePack,studies?:StudyTablePack) {
+export function createTablebase(pack:TablePack,studies?:StudyTablePack,loadGuards?:()=>TablePack) {
+  let guards:TablePack | undefined;
   // This cache contains uncompressed bytes only. No search tree, board or
   // outcome is retained, so a new history cannot inherit another game's move.
   const pages=new Map<number,Uint8Array>();
   function page(id:number,block:number,table:Pages|undefined,sparse?:SparseTable,parent?:number) {
-    const key=(block<<16)|id|(parent===undefined?0:0x8000);
+    // Extended class IDs occupy up to 24 bits. Keep the page number outside
+    // the bitwise (signed 32-bit) range and reserve a distinct rank-page bit.
+    const key=block*0x1000000+id+(parent===undefined?0:0x8000);
     let data=pages.get(key);
     if (data) pages.delete(key);
     else {
@@ -299,16 +328,17 @@ export function createTablebase(pack:TablePack,studies?:StudyTablePack) {
     return data;
   }
   function valueAt(index:Index,bound=false) {
-    if (pack.version!==2 || pack.blockSize!==blockSize || NON_CAPTURE_LIMIT!==60) return 0;
+    const source=index.extended && loadGuards ? (guards??=loadGuards()) : pack;
+    if (source.version!==2 || source.blockSize!==blockSize || NON_CAPTURE_LIMIT!==60) return 0;
     const {id,slots,offset}=index;
     if (offset<0 || offset>=slots) return 0;
-    const table=pack.tables[id];
+    const table=source.tables[id];
     if (table) {
       const selected=bound?table.bounds:table;
       if (!selected || selected.slots!==slots) return 0;
       return page(id,Math.floor(offset/blockSize),selected,undefined,bound?table.checksum:undefined)[offset%blockSize];
     }
-    const sparse=studies?.version===2?studies.tables[id]:undefined;
+    const sparse=!index.extended && studies?.version===2?studies.tables[id]:undefined;
     if (!sparse || sparse.slots!==slots) return 0;
     let lo=0, hi=sparse.blocks.length;
     while (lo<hi) {
@@ -413,6 +443,7 @@ export function createTablebase(pack:TablePack,studies?:StudyTablePack) {
           for (let i=0;i<table.blocks.length;i++) {unpackStudy(table,Number(key),i);blocks++;}
         }
       }
+      if (loadGuards) blocks+=createTablebase(guards??=loadGuards()).verify();
       return blocks;
     },
   };

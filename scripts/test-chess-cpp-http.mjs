@@ -34,7 +34,7 @@ async function startService(t, {nodeArgs=[], transport, onLine, executable=exe, 
     CHESS_CPP_NNUE:'', CHESS_CPP_WEIGHTS:'', CHESS_CPP_SEARCH_QUALITY:quality};
   if (transport === undefined) delete env.CHESS_CPP_CHESSDB;
   else env.CHESS_CPP_CHESSDB = transport;
-  if (tableDir) env.CHESS_TABLEBASE_DIR=tableDir;
+  if (tableDir) env.CHESS_TABLEBASE_DIR=env.CHESS_GUARD_TABLEBASE_DIR=tableDir;
   const child = spawn(process.execPath, [...nodeArgs, cli], {windowsHide:true, stdio:['ignore','pipe','pipe'], env});
   const closed = once(child, 'close');
   t.after(async () => { child.kill(); await closed; });
@@ -69,7 +69,7 @@ test('a certified hit bypasses search, a teacher candidate only orders, and the 
   const hints={[`${hard} 0 ${hard} 0 -`]:'0242',[`${five} 0 ${five} 0 -`]:'4847'};
   const position=text=>({board:text.split('/').map(r=>Array.from(r,p=>parseInt(p,16))),
     turn:'red',tablebase:true,book:false,reversible:{origin:text,first:'red',moves:[]}});
-  execFileSync(tableExe,['build',dir,'KK','A-','H-','P-','H-A','A-P','AP-','A-A','AP-A'],{windowsHide:true});
+  execFileSync(tableExe,['build',dir,'KK','A-','H-','P-','H-A','A-P','AP-','A-A','AP-A','AA-','HAA-','AA-A','HAA-A'],{windowsHide:true});
   writeFileSync(join(dir,'teacher-hints.json'),JSON.stringify({config,hints}));
   const {search,health,pids}=await startService(t,{transport:'off',tableDir:dir});
   t.after(()=>rmSync(dir,{recursive:true,force:true,maxRetries:4}));
@@ -79,6 +79,10 @@ test('a certified hit bypasses search, a teacher candidate only orders, and the 
   assert.equal(hit.move,'4342');
   assert.deepEqual(hit.tablebase,{outcome:1,distance:19});
   assert.deepEqual([hit.score,hit.threads,hit.nodes,hit.depth,hit.teacherHint],[null,0,0,0,undefined]);
+  const guarded=horse.slice(0,-19)+'000040000/000504000';
+  const extended=await (await search(1000,position(guarded))).json();
+  assert.deepEqual(extended.tablebase,{outcome:1,distance:27});
+  assert.deepEqual([extended.move,extended.nodes,extended.depth,extended.teacherHint],['7756',0,0,undefined]);
   const moves=clock.match(/.{4}/g);
   const late=position(moves.reduce(afterMove,horse));
   const fresh=await (await search(1000,late)).json();

@@ -40,17 +40,21 @@ struct Domain {
     std::array<int,90> square{},ordinal{};
 };
 const Domain& domain(int code);
+// Six to eight men are supported only for a horse with home defenders
+// against a bare general or one advisor, including the horse-capture leaves.
+constexpr int maxTablePieces=8;
+using Squares=std::array<int,maxTablePieces>;
 struct Layout {
     int id, count=2, slots=90;
     std::string name;
-    std::array<int,5> codes{{5,12}};
-    std::array<const Domain*,5> domains{};
+    Squares codes{{5,12}};
+    std::array<const Domain*,maxTablePieces> domains{};
     explicit Layout(int tag);
     int index(const Position& pos,bool swap=false) const;
     // Caller supplies a valid pair of generals. Same-colour duplicates may
     // change order after a move or reflection. Sort them before indexing.
-    int encode(const std::array<int,5>& squares,int turn,bool reflect) const;
-    void decode(int offset,std::array<int,5>& squares) const;
+    int encode(const Squares& squares,int turn,bool reflect) const;
+    void decode(int offset,Squares& squares) const;
     bool position(int offset,Position& pos) const;
 };
 struct Entry { Layout layout; Bytes data; };

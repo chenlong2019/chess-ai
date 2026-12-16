@@ -40,6 +40,10 @@ catalog = [s.split() for s in run('list')]
 assert len({r[0] for r in catalog}) == len({r[1] for r in catalog}) == len(catalog)
 assert Counter(int(r[2]) for r in catalog) == {2:1, 3:6, 4:42, 5:177}
 assert sum(int(r[3]) for r in catalog if r[2]=='5') == 3001120020
+guards = [s.split() for s in run('list', '--horse-guards')]
+assert Counter(int(r[2]) for r in guards) == {6:8, 7:4, 8:1}
+assert len({r[1] for r in catalog + guards}) == len(catalog) + len(guards)
+assert sum(int(r[3]) for r in guards) == 21576150
 horse = '000000000/0000c0000/00000b000/000000000/000000000/000000000/000000000/000000020/000000000/000500000'
 mate = '00000c000/000010000/000000000/000000000/000000000/000000000/000000000/000000000/000500000/000000000'
 cannon = '0000c0000/000000000/600000000/000000000/000000000/000000000/000000000/000000000/000500000/000000000'
@@ -59,6 +63,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert sum(r['valid'] for r in base.values() if r['pieces']==4)==6460047
     assert base['R-H']['rules']==1597
     assert build(directory, 'verify')==base
+    # Retain the entire home palace through both possible captures. A horse
+    # taken by the defending king must never inherit the bare-horse win.
+    targets = ('EEAA-', 'EEAA-A', 'HEEAA-', 'HEEAA-A')
+    extended = build(directory, 'build', *targets)
+    assert extended['HEEAA-A']['valid'] == 3918384 and extended['HEEAA-A']['distance'] == 38
+    assert all(row['pending'] == 0 for row in extended.values())
+    assert build(directory, 'verify', *targets) == extended
+    full = horse[:-19] + '000040000/003504300'
+    exposed = full.replace('000000020','000000000').replace('0000c0000','0000c2000')
+    assert run('probe', directory, lines=[request(full,0),request(full,1),request(full,0,extra='7756'),
+        request(exposed,1),request(full.replace('020/','010/'),0)]) == [
+        'ok 7756 1 27','ok 4142 -1 30','miss','ok 4151 0 0','miss']
     strategy = '0000c0000/000000000/100000000/000000000/000000000/000000000/009000000/000000000/000500000/000000000'
     for budget in ('0', '-1', '16000001', '1.5'):
         assert subprocess.run([exe,'review',directory,budget],capture_output=True).returncode!=0
