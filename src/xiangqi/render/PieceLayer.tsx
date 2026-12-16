@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import { Animated, Easing, Image, Platform, StyleSheet, View } from 'react-native';
 import { PIECE_LABEL } from '../constants';
 import type { BoardMetrics } from '../layout';
@@ -55,31 +55,40 @@ const Stone = memo(function Stone({ piece, metrics, from, darkAppearance }: {
 }) {
   const { x, y, pieceRadius } = metrics;
   const size = pieceRadius * 3;
+  const { col, row } = piece.at;
+  const fromCol = from?.col, fromRow = from?.row;
   const previous = useRef(piece.at);
-  const [offset] = useState(() => new Animated.ValueXY());
+  // A stopped native animation can report its last offset after an undo.
+  // Only the current move owns a transform. Resting pieces use the board coordinates directly.
+  const motion = useMemo(() => {
+    if (fromCol === undefined || fromRow === undefined) return null;
+    return {
+      fromCol, fromRow, offset: new Animated.ValueXY(),
+      start: { x: x(fromCol) - x(col), y: y(fromRow) - y(row) },
+    };
+  }, [fromCol, fromRow, col, row, x, y]);
+
   useLayoutEffect(() => {
     const old = previous.current;
-    previous.current = piece.at;
-    if (!from || old.col !== from.col || old.row !== from.row) {
-      offset.setValue({ x: 0, y: 0 });
-      return;
-    }
-    offset.setValue({ x: x(from.col) - x(piece.at.col), y: y(from.row) - y(piece.at.row) });
-    const animation = Animated.timing(offset, {
+    previous.current = { col, row };
+    if (!motion || old.col !== motion.fromCol || old.row !== motion.fromRow) return;
+    motion.offset.setValue(motion.start);
+    const animation = Animated.timing(motion.offset, {
       toValue: { x: 0, y: 0 }, duration: 220,
       easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web',
     });
     animation.start();
     return () => animation.stop();
-  }, [from, offset, piece.at, x, y]);
+  }, [motion, col, row]);
 
-  return <Animated.View style={{
-    position: 'absolute', left: x(piece.at.col) - size / 2, top: y(piece.at.row) - size / 2,
-    width: size, height: size, zIndex: from ? 1 : 0, transform: offset.getTranslateTransform(),
-  }}>
-    <Image source={getPieceImage(piece.color, piece.kind, darkAppearance)} fadeDuration={0}
-      accessible accessibilityLabel={PIECE_LABEL[piece.color][piece.kind]}
-      style={{ width: size, height: size }} resizeMode="stretch" />
+  const position = { position: 'absolute' as const, left: x(col) - size / 2, top: y(row) - size / 2,
+    width: size, height: size };
+  const image = <Image source={getPieceImage(piece.color, piece.kind, darkAppearance)} fadeDuration={0}
+    accessible accessibilityLabel={PIECE_LABEL[piece.color][piece.kind]}
+    style={{ width: size, height: size }} resizeMode="stretch" />;
+  if (!motion) return <View style={position}>{image}</View>;
+  return <Animated.View style={[position, { zIndex: 1, transform: motion.offset.getTranslateTransform() }]}>
+    {image}
   </Animated.View>;
 });
 
