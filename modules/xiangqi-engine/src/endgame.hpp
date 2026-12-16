@@ -13,7 +13,7 @@ class EndgameSolver {
 public:
     explicit EndgameSolver(bool mobile=false);
     ~EndgameSolver();
-    std::optional<GraphResult> solve(Position position, std::vector<StepRecord>& history,
+    std::optional<GraphResult> solve(Position position, const std::vector<StepRecord>& history,
         const std::vector<Move>& bans, int milliseconds, const std::atomic<bool>* cancel=nullptr);
     // Only for a child reached by a capture: no earlier repetitions, bans or quiet plies.
     // Read-only after solve() finishes; unresolved rule-dependent positions return no score.

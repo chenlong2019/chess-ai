@@ -958,6 +958,35 @@ void checkNonCaptureClock() {
             "no playable move takes precedence at root");
 }
 
+void checkEndgameFallbackHistory() {
+    // Study 3: play E7-F7 instead of E7-D7 after Black's F9-E8, E8-F9.
+    auto p=Position::parse("0000cb000/000000000/000000000/000070000/000000000/000000000/000000000/000030000/000000000/000500000",0);
+    auto options=replay(p,{parseMove("4342"),parseMove("5041"),parseMove("3949")});
+    EndgameSolver solver(true);
+    auto proof=solver.solve(p,options.reversibleHistory,options.banned,5000);
+    require(proof && proof->move.code()=="4150" && proof->distance==18,"study 3 before the pawn sidestep");
+    options=replay(p,{proof->move,parseMove("4252")},options);
+    const auto played=options.reversibleHistory;
+    require(options.quietPlies==5 && played.size()==5,"study 3 clock after E7-F7");
+
+    // The graph is already built. Interrupt the rule-dependent continuation
+    // and pass the very same options to the ordinary search, as on mobile.
+    std::atomic<bool> cancel{true};
+    require(!solver.solve(p,options.reversibleHistory,options.banned,5000,&cancel),"cancelled graph result");
+    cancel=false;
+    auto result=solver.solve(p,options.reversibleHistory,options.banned,10,&cancel);
+    require(options.reversibleHistory.size()==played.size(),"graph leaked hypothetical moves into game history");
+    for(size_t i=0;i<played.size();++i) {
+        const auto& step=options.reversibleHistory[i];
+        require(step.move==played[i].move && step.before.hash==played[i].before.hash &&
+                step.before.cells==played[i].before.cells,"graph changed a played move");
+    }
+    if(result) require(p.isLegal(result->move),"study 3 graph reply");
+    options.setGameplayPreset(true);
+    options.depth=3;
+    require(p.isLegal(search(p,options).best),"study 3 fallback must return a legal black move");
+}
+
 void strategyTests() {
     Options o;
     const auto p=Position::parse(initial,0);
@@ -1069,6 +1098,7 @@ int main(int argc,char** argv) {
             }
         }
         checkNonCaptureClock();
+        checkEndgameFallbackHistory();
         checkShortMate();
         checkFlyingGeneralPins();
         checkLooseRookThreats();

@@ -233,7 +233,7 @@ public:
         if(n.score && win-std::abs(n.score)<=nonCaptureLimit) return n.score;
         return {};
     }
-    Answer solve(Position p,std::vector<StepRecord>& history,const std::vector<Move>& bans,Clock::time_point end,bool mobileLimits,const std::atomic<bool>* token) {
+    Answer solve(Position p,const std::vector<StepRecord>& history,const std::vector<Move>& bans,Clock::time_point end,bool mobileLimits,const std::atomic<bool>* token) {
         mobile=mobileLimits; cancel=token;
         deadline=end;
         if(std::count_if(p.cells.begin(),p.cells.end(),[](int piece){return piece!=0;})>5)
@@ -266,7 +266,10 @@ public:
         for(Move m:bans) context+=m.code();
         auto saved=verified.find(context);
         if(saved!=verified.end()) return saved->second;
-        auto answer=resolve(index.at(key),p,history,bans);
+        // A timeout can unwind resolve() before it pops a speculative move.
+        // Keep the played history intact for the fallback search.
+        auto line=history;
+        auto answer=resolve(index.at(key),p,line,bans);
         if(verified.size()>=4096) verified.clear();
         verified.emplace(context,answer);
         return answer;
@@ -297,7 +300,7 @@ EndgameSolver::~EndgameSolver()=default;
 std::optional<int> EndgameSolver::freshCaptureScore(endgame_key::Key key) const {
     return impl->graph.freshCaptureScore(key);
 }
-std::optional<GraphResult> EndgameSolver::solve(Position p,std::vector<StepRecord>& history,
+std::optional<GraphResult> EndgameSolver::solve(Position p,const std::vector<StepRecord>& history,
         const std::vector<Move>& bans,int ms,const std::atomic<bool>* cancel) {
     const auto before=impl->graph.generated();
     try {
