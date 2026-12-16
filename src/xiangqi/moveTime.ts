@@ -6,6 +6,24 @@ export const moveTimePresets = [defaultMoveTimeMs, 5000, maxMoveTimeMs] as const
 export const levelMoveTimesMs = [200, 400, 600, 800, defaultMoveTimeMs] as const;
 export const defaultAILevel = levelMoveTimesMs.length - 1;
 
+export const quickMoveMs = 200;
+export const selfplayDelayMs = 250;
+
+// Count lookup time towards the pause. Return false if the position was left.
+export function waitForTurnTime(started: number, targetMs: number, signal: AbortSignal) {
+  const remaining = Math.ceil(started + targetMs - performance.now());
+  if (remaining <= 0 || signal.aborted) return !signal.aborted;
+  return new Promise<boolean>(resolve => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve(!signal.aborted);
+    };
+    const timer = setTimeout(finish, remaining);
+    signal.addEventListener('abort', finish, {once:true});
+  });
+}
+
 type TimePreference = Pick<Settings, 'moveTimeMs' | 'customMoveTime'>;
 export type MoveTimeDraft = {choice: typeof moveTimePresets[number] | 'custom'; seconds: string};
 

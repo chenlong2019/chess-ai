@@ -11,7 +11,8 @@ import { iosCloudBook, requestAnalysis, requestCpp, requestPonder, searchHintToD
 import { choosePonderReply, legalSearchMove, runPonder, type PonderMove } from './ponder';
 import { cloudBookPhase } from './cloudBook';
 import type { EndgameLookup } from './endgame/library';
-import { effectiveMoveTimeMs, defaultMoveTimeMs } from './moveTime';
+import { supportsTablebase } from './endgame/tablebase';
+import { effectiveMoveTimeMs, defaultMoveTimeMs, quickMoveMs, selfplayDelayMs, waitForTurnTime } from './moveTime';
 import { engineSettings, gameEngine, searchGameMove, swapEngines, usesOpeningBooks, type EngineSettings } from './gameEngine';
 import { deepenHint } from './hintSearch';
 import { formatHint, rankCandidates, type HintResult, type RankedMove } from './candidateMoves';
@@ -460,8 +461,10 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
     const humanMatch = computer && !selfplay;
     const deepSearch = budget >= 30000;
     const {engine, books} = searchPosition;
-    const selfplayDeadline = selfplay && books ? Date.now() + 250 + budget : undefined;
+    const canProbe = computer && books && searchPosition.localEndgame;
+    const selfplayDeadline = selfplay && books ? Date.now() + selfplayDelayMs + budget : undefined;
     const controller = new AbortController();
+    const waitUntil = (ms: number) => waitForTurnTime(started, ms, controller.signal);
     function publish(reply: { from: GridPoint; to: GridPoint }, evaluation?: SearchEvaluation, timing?: SearchTiming, source: Sample['source'] = 'backup') {
       if (!active) return;
       active = false;
@@ -483,10 +486,6 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
         return move(current, from, to, { name, turn, evaluation, sample });
       });
     }
-    if (computer && firstMove.only && engine === 'auto') {
-      publish(firstMove, undefined, undefined, 'forced');
-      return;
-    }
     const cached = prepared.current;
     const reply = computer && searchPosition.ponder && cached?.history === game.history &&
       gameEngine(cached.settings, turn) === engine &&
@@ -507,14 +506,24 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
       setProgress(null);
       setFailure(null);
       try {
-        const local = computer && books && searchPosition.localEndgame ? localEndgame?.(board,turn,game.history,banned) : undefined;
+        if (computer && firstMove.only && engine === 'auto') {
+          if (await waitUntil(quickMoveMs)) publish(firstMove, undefined, undefined, 'forced');
+          return;
+        }
+        const local = canProbe ? localEndgame?.(board,turn,game.history,banned) : undefined;
         if (local?.outcome !== undefined) {
+          if (!await waitUntil(quickMoveMs)) return;
           const [fx,fy,tx,ty] = Array.from(local.code,Number);
           publish({from:{col:fx,row:fy}, to:{col:tx,row:ty}},undefined,{path:'local',budget,localOutcome:local.outcome,
             ...(local.distance===undefined ? {} : {tablebase:{outcome:local.outcome,distance:local.distance,proofNodes:local.proofNodes}}),
             ...(local.proofNodes ? {nodes:local.proofNodes,workers:1} : {})},'book');
           return;
         }
+        const tablebase = canProbe && !banned.length && supportsTablebase(board,turn);
+        // Web can also find a local table move in the C++ service. Start that probe
+        // early, but keep the usual self-play pace for everything else.
+        const earlyProbe = selfplay && tablebase && Platform.OS === 'web';
+        if (selfplay && !earlyProbe && !await waitUntil(selfplayDelayMs)) return;
         const lookup = computer && books && (searchPosition.cloudOpening || searchPosition.cloudEndgame) && !banned.length ? iosCloudBook : null;
         const reversible = computer ? reversibleHistory(board, turn, game.history) : undefined;
         let searchBudget = budget;
@@ -544,10 +553,11 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
           return;
         }
         const input: Input = { board, reversible, banned, red: turn === 'red', ply: game.history.length, history: game.history.map(step => step.hash),
-          tablebase:computer && books && searchPosition.localEndgame && pieces.length<=5 && !banned.length || undefined,
+          tablebase:tablebase || undefined,
           endgameHint:local?.key,
           book: books && !selfplay, cloudBook: webCloudBook ?? undefined, deepSearch, timeMs: searchBudget,
-          cppThreads: game.settings.cppThreads, moveDeadline: selfplayDeadline, gameplaySearch: computer && (humanMatch || !books) };
+          cppThreads: game.settings.cppThreads, moveDeadline: earlyProbe ? Date.now() + searchBudget : selfplayDeadline,
+          gameplaySearch: computer && (humanMatch || !books) };
         const result = computer ? await searchGameMove(engine, input, controller.signal, usesCpp ? requestCpp : null,
           (position, signal) => requestAnalysis('move', position, evaluation => {
             if (active && !signal.aborted) setProgress({position:searchPosition, evaluation});
@@ -556,6 +566,9 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
         const {best,timing} = choosePonderReply(result,legalPrepared ? reply : undefined);
         const legal = legalSearchMove(input, best);
         if (!best || !legal) throw Error('引擎未返回合法着法');
+        if (timing.tablebase || earlyProbe) {
+          if (!await waitUntil(timing.tablebase ? quickMoveMs : selfplayDelayMs)) return;
+        }
         if (timing.book || timing.tablebase) publish(legal, undefined, timing, 'book');
         else publish(legal, { score: best.score, depth: best.depth }, timing,
           timing.graph ? 'graph' : best.book ? 'book' : best.depth ? 'search' : 'static');
@@ -568,7 +581,7 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
         const name = engine === 'cpp' ? 'C++' : 'JS';
         setFailure({position:searchPosition, message:`${side} ${name} 引擎不可用。${message}。请重试或在设置中切换引擎。`});
       }
-    }, humanMatch ? 0 : 250);
+    }, computer ? 0 : selfplayDelayMs);
     return () => { active = false; clearTimeout(timer); controller.abort(); };
   }, [board, banned, bans, computer, firstMove, game.history, game.settings.cppThreads, standaloneForecast, paused, pieces, turn, attempt, selfplay, searchPosition, localEndgame]);
 

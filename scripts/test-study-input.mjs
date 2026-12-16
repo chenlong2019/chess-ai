@@ -5,7 +5,8 @@ import test from 'node:test';
 import { MATE_SCORE, positionHash } from '../src/xiangqi/engine/chess-ai.js';
 import { reversibleHistory } from '../src/xiangqi/engine/draw.js';
 import { repetitionBans } from '../src/xiangqi/engine/repetition.js';
-import { defaultAILevel, editMoveTime, effectiveMoveTimeMs, levelMoveTimesMs, moveTimePresets, newGameMoveTime, sampleSummary, selectedMoveTime } from '../src/xiangqi/moveTime.ts';
+import { defaultAILevel, editMoveTime, effectiveMoveTimeMs, levelMoveTimesMs, moveTimePresets,
+  newGameMoveTime, quickMoveMs, sampleSummary, selectedMoveTime, waitForTurnTime } from '../src/xiangqi/moveTime.ts';
 
 // Only mount-free record helpers are exercised, so native device services
 // need not be loaded in the Node test process.
@@ -355,6 +356,37 @@ test('resuming a checkmated session preserves the original move owners across pl
   assert.deepEqual(restored.history.map(step => step.computer),[true,true]);
   assert.equal(reviewCheckNotice(restored,restored.history.length),'绝杀');
   assert.strictEqual(undoGameMove(restored,true),restored);
+});
+
+test('quick moves take 200 ms from the start of the turn, including lookup time', async t => {
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:1000});
+  t.mock.method(performance, 'now', () => Date.now());
+  const {signal} = new AbortController();
+  for (const lookupMs of [0, 47, 199, 200, 320]) {
+    const started = performance.now();
+    t.mock.timers.tick(lookupMs);
+    let played = false;
+    const turn = Promise.resolve(waitForTurnTime(started,quickMoveMs,signal)).then(ready => { played = ready; });
+    if (lookupMs < 200) {
+      t.mock.timers.tick(199 - lookupMs);
+      await Promise.resolve();
+      assert.equal(played, false);
+      t.mock.timers.tick(1);
+    }
+    await turn;
+    assert.equal(played, true);
+    assert.equal(performance.now() - started, Math.max(200,lookupMs));
+  }
+});
+
+test('leaving the position cancels a pending quick move immediately', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const controller = new AbortController();
+  const wait = waitForTurnTime(performance.now(),quickMoveMs,controller.signal);
+  t.mock.timers.tick(80);
+  controller.abort();
+  assert.equal(await wait,false);
+  assert.equal(await waitForTurnTime(performance.now(),quickMoveMs,controller.signal),false);
 });
 
 test('fresh and restored human games keep the chosen search budget for either color', () => {
