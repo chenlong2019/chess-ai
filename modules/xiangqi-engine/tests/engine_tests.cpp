@@ -81,6 +81,14 @@ void checkLooseRookThreats() {
     check("000000000/0000c0000/000000000/080000000/000000000/000000000/000000000/000000000/000000000/010500000",
           1,{28,37},false,"sliding down the same open file adds no threat");
 }
+Position swapColours(std::string board,int turn=0) {
+    std::reverse(board.begin(),board.end());
+    for(char& piece:board) if(piece!='/' && piece!='0') {
+        const int code=piece<='9'?piece-'0':piece-'a'+10;
+        piece="0123456789abcde"[code<=7?code+7:code-7];
+    }
+    return Position::parse(board,1-turn);
+}
 void checkEndgameRookExchange() {
     // a6b098f. E6-E2 gives the F2 rook a choice to exchange. Red can
     // recapture with the G4 elephant only if its eye at F3 is clear.
@@ -102,13 +110,7 @@ void checkEndgameRookExchange() {
     exchange(busy,true,"six attacking pieces");
     busy[68]='7';
     exchange(busy,false,"seven attacking pieces disable the exchange exception");
-    auto mirrored=board;
-    std::reverse(mirrored.begin(),mirrored.end());
-    for(char& piece:mirrored) if(piece!='/' && piece!='0') {
-        const int code=piece<='9'?piece-'0':piece-'a'+10;
-        piece="0123456789abcde"[code<=7?code+7:code-7];
-    }
-    const auto black=Position::parse(mirrored,1);
+    const auto black=swapColours(board);
     require(black.isLegal({58,22}) && detail::endgameRookExchange(black,{58,22}),"black rook exchange");
 }
 void checkRootTactics() {
@@ -710,14 +712,6 @@ void checkEvaluationPhases() {
     for(char& piece:thin) if(piece=='3' || piece=='4' || piece=='a' || piece=='b') piece='0';
     expect(Position::parse(thin,0),0,4,12);
     expect(Position::parse("0000c0000/000000000/000000000/0000e0000/000000000/000000000/000070000/000000000/000000000/000050000",0),0,0,16);
-    auto swapColours=[](std::string opposite) {
-        std::reverse(opposite.begin(),opposite.end());
-        for(char& piece:opposite) if(piece!='/' && piece!='0') {
-            const int code=piece<='9'?piece-'0':piece-'a'+10;
-            piece="0123456789abcde"[code<=7?code+7:code-7];
-        }
-        return Position::parse(opposite,1);
-    };
     const auto swapped=swapColours(board);
     expect(swapped,0,15,1);
     require(swapped.searchScore()==-score,"phase colour symmetry");
@@ -796,6 +790,72 @@ void checkAttackLine(const char* board,const std::vector<Move>& line) {
         requireAttackScore(p,attacks,"attack line undo");
     }
     requireAttackScore(p,deferred,"deferred attack line undo");
+}
+void checkHorsePawnShelter() {
+    // Game at ply 128. Black's F2-H1+ used to score +759 at depth 12.
+    const char* before="0000c0a00/0000b0000/0000ab000/000000000/000000007/000000000/000000000/000009000/000000000/000405000";
+    const auto root=Position::parse(before,1);
+    const Move check{68,79};
+    Options options;
+    options.fixedDepth=true;
+    options.freshTable=true;
+    options.depth=12;
+    options.setGameplayPreset(true);
+    auto holds=[](const Position& pos,Move move,Options limits) {
+        require(pos.isLegal(move) && pos.searchScore()==0,"shelter before "+move.code());
+        requireAttackScore(pos,AttackState(pos),"shelter before "+move.code());
+        for(Move m:pos.legal()) if(!(m==move)) limits.banned.push_back(m);
+        const auto result=search(pos,limits);
+        require(result.best==move && result.score==0 && result.depth==limits.depth && !result.proven,
+                "playable draw estimate after "+move.code());
+    };
+    holds(root,check,options);
+    auto checked=root;
+    const auto history=replay(checked,{check},options);
+    require(checked.check(0) && checked.legal().size()==2 && checked.evaluate()==-1133,
+            "two evasions and unchanged JS/v1 reference after F2-H1+");
+    holds(checked,{86,85},history); // F0-E0
+    holds(checked,{86,77},history); // F0-F1
+    holds(swapColours(before,1),{89-check.from,89-check.to},options);
+
+    // The horse on G6 attacks I5. Only the side to move can save or take it.
+    const char* hanging="0000c0a00/0000b0000/0000ab000/000000900/000000007/000000000/000000000/000000000/000000000/000405000";
+    auto escape=Position::parse(hanging,0);
+    require(escape.searchScore()==0 && escape.isLegal({44,35}),"pawn can advance out of danger");
+    escape.make({44,35});
+    require(escape.searchScore()==0,"pawn can shuttle one step beyond the riverbank");
+    checkAttackLine(hanging,{{44,35},{33,16},{35,34}});
+    const auto take=Position::parse(hanging,1);
+    options.depth=8;
+    const auto capture=search(take,options);
+    require(take.searchScore()<0 && capture.best==Move{33,44} && capture.score>0,
+            "horse can take the pawn immediately");
+    requireAttackScore(take,AttackState(take),"horse to capture");
+
+    // F4-G6 would expose the two generals. A geometric attack is insufficient.
+    const auto pinned=Position::parse("00000ca00/0000b0000/000ba0000/000000700/000000000/000009000/000000000/000000000/000000000/000405000",1);
+    require(!pinned.isLegal({50,33}) && pinned.searchScore()==0,"pinned horse cannot capture the pawn");
+
+    // E2-G3+ forks F1 and H5.
+    const auto fork=Position::parse("0000c0a00/0000b0000/0000ab000/000000000/000000070/000000000/000000000/000090000/000005000/000400000",1);
+    const auto win=search(fork,options);
+    require(fork.searchScore()<0 && win.best==Move{67,60} && win.score>0,"checking fork wins the pawn");
+    // The two red advisors block the general's escape, allowing E2-C1 mate.
+    const auto blocked=Position::parse("000c00a00/0000b0000/0000ab000/000000000/000000007/000000000/000000000/000090000/000040000/000054000",1);
+    const auto mate=search(blocked,options);
+    require(blocked.searchScore()<0 && mate.proven && mate.score==998998,"blocked escape permits mate");
+    const auto strongPawn=Position::parse("0000c0000/000000000/000000000/000000000/000000007/000000000/000000000/000000000/000040090/003405300",0);
+    require(strongPawn.searchScore()>0,"shelter must not erase a pawn-side advantage");
+
+    // Neither an uncrossed pawn nor a pawn on the last rank has this escape.
+    for(int square:{53,8}) {
+        auto board=std::string(before);
+        std::swap(board[48],board[square+square/9]);
+        require(Position::parse(board,1).searchScore()<0,"pawn outside the two safe ranks");
+    }
+    auto extra=std::string(before);
+    extra[40]='7';
+    require(Position::parse(extra,1).searchScore()<0,"two pawns use normal evaluation");
 }
 void checkLastAttacker() {
     // Game 27, before Red's 191st half-move: taking the last pawn draws.
@@ -1020,6 +1080,7 @@ int main(int argc,char** argv) {
         checkRootPublication();
         checkPalaceCongestion();
         checkEvaluationEdgeCases();
+        checkHorsePawnShelter();
         checkEvaluationPhases();
         checkTranspositionPersistence();
         checkHistoryReload();

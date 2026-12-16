@@ -69,6 +69,32 @@ inline int blockedPalaceExits(const Position& pos,int color) {
     return blocked;
 }
 
+// With only a horse against a pawn (plus generals and guards), the general
+// can answer checks on two adjacent squares of the same file. A horse cannot
+// attack both. The pawn needs a separate pair of squares to evade pursuit.
+inline bool horsePawnShelter(const Position& pos,int defender) {
+    const int king=pos.king[defender];
+    const int back=(defender?0:81)+king%9,second=back+(defender?9:-9);
+    if(king!=back && king!=second) return false;
+    if(pos.own[defender].has(king==back?second:back)) return false;
+
+    auto pawns=pos.pieces[7+7*defender];
+    const int pawn=pawns.pop(),file=pawn%9,advance=defender?pawn/9:9-pawn/9;
+    const int edge=std::min(file,8-file);
+    // One step past the riverbank, a wing pawn can sidestep outside the
+    // palace and elephant points, at least five ranks from the general.
+    // On the riverbank it must also be clear of a possible checking fork.
+    if(advance==5) {
+        if(edge>1 || std::abs(file-king%9)<=2) return false;
+    } else if(advance!=6 || edge>2) return false;
+
+    // A threatened pawn can escape only if it has the move. Respect pins
+    // and blocked horse legs when testing the immediate capture.
+    if(pos.turn==defender) return true;
+    auto horses=pos.pieces[2+7*pos.turn];
+    return !pos.isLegal({horses.pop(),pawn});
+}
+
 template<bool collect=false,bool calibrated=false,class AttackMap>
 int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=nullptr) {
     const auto& g=geometry();
@@ -221,6 +247,12 @@ int scorePosition(const Position& pos,const AttackMap& data,EvalSample* sample=n
         total+=(c?-1:1)*coordination;
     }
     total+=weights.adjustment(opening,ending);
+    if constexpr(calibrated) if(phase==1 && pawns==1) {
+        // The pawn side can hold, but may still win. Leave adjudication to search.
+        const int defender=counts[0][7]?0:1;
+        if(counts[1-defender][2] && (defender?-total:total)<0 && horsePawnShelter(pos,defender))
+            return 0;
+    }
     if(phase==1 && pos.attackingPieces<=2) {
         const int attacker=counts[0][6]?0:1, defender=1-attacker;
         if(counts[attacker][6] && !counts[defender][7] &&
