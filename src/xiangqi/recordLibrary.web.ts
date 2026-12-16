@@ -200,3 +200,24 @@ export async function deleteRecord(id: string) {
     tx.objectStore('records').delete(id);
   });
 }
+
+export async function deleteRecords(ids: readonly string[], folderId: string | null): Promise<number> {
+  if (!ids.length) return 0;
+  const selected = new Set(ids);
+  return transact<number>(recordStores, 'readwrite', (tx, done) => {
+    const summaries = tx.objectStore('summaries');
+    const records = tx.objectStore('records');
+    // Recheck the folder inside the transaction without reading any game bodies.
+    const keys = summaries.index('byFolder').getAllKeys(folderId ?? '');
+    keys.onsuccess = () => {
+      let removed = 0;
+      for (const id of keys.result) {
+        if (typeof id !== 'string' || !selected.has(id)) continue;
+        summaries.delete(id);
+        records.delete(id);
+        removed++;
+      }
+      done(removed);
+    };
+  });
+}

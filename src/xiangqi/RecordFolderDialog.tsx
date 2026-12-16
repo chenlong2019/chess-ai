@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Sheet } from './render/Sheet';
 import { useAppearance } from './appearance';
 import { isCblFile, maxCblBytes, readSingleRecordFile, type RecordFileInput } from './recordFileInput';
 import { parseRecordText, type GameRecord } from './recordFormat';
@@ -26,7 +26,6 @@ interface Props {
 
 export function RecordFolderDialog({file, folders, currentFolderId, settings, onClose, onDone}: Props) {
   const colors = useAppearance();
-  const insets = useSafeAreaInsets();
   const [target, setTarget] = useState(currentFolderId);
   const [creating, setCreating] = useState(!file);
   const [name, setName] = useState(file?.name.replace(/\.[^.]+$/, '') ?? '');
@@ -82,50 +81,42 @@ export function RecordFolderDialog({file, folders, currentFolderId, settings, on
       {selected && <Text accessible={false} style={{color: colors.accent}}>✓</Text>}
     </Pressable>;
   }
-  return <Modal visible transparent animationType="fade" onRequestClose={close}>
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={[styles.overlay, {backgroundColor: colors.backdrop}]}>
-      <Pressable accessible={false} focusable={false} style={StyleSheet.absoluteFill} onPress={close}/>
-      <View accessibilityViewIsModal style={[styles.sheet, {backgroundColor: colors.surface}]}>
-        <ScrollView keyboardShouldPersistTaps="handled" style={styles.scroll} contentContainerStyle={styles.content}>
-          <Text accessibilityRole="header" style={[styles.title, {color: colors.text}]}>{file ? '导入棋谱' : '新建目录'}</Text>
-          {file && <>
-            <Text style={[styles.fileName, {color: colors.secondaryText}]}>{file.name}</Text>
-            <Text style={[styles.label, {color: colors.text}]}>保存到</Text>
-            <View accessibilityRole="radiogroup" style={styles.options}>
-              {destination('root', '我的棋谱（根目录）', !creating && !target, () => {setCreating(false); setTarget(null);})}
-              {folders.map(f => destination(f.id, f.name, !creating && target === f.id, () => {setCreating(false); setTarget(f.id);}))}
-              {destination('new', '新建目录…', creating, () => setCreating(true))}
-            </View>
-          </>}
-          {creating && <View style={styles.options}>
-            <Text style={[styles.label, {color: colors.text}]}>目录名称</Text>
-            <TextInput accessibilityLabel="目录名称" autoFocus={!file} editable={!busy} value={name}
-              onChangeText={setName} placeholder="输入目录名称" placeholderTextColor={colors.secondaryText}
-              style={[styles.input, {color: colors.text, backgroundColor: colors.secondarySurface}]}/>
-          </View>}
-          {!!error && <Text accessibilityLiveRegion="polite" style={{color: colors.danger}}>{error}</Text>}
-        </ScrollView>
-        <View style={[styles.footer, {borderColor: colors.separator, paddingBottom: Math.max(16, insets.bottom)}]}>
-          <Pressable accessibilityRole="button" disabled={busy} accessibilityState={{disabled: busy}} onPress={close}
-            style={({pressed}) => [styles.button, {backgroundColor: colors.secondarySurface}, pressed && styles.pressed, busy && styles.disabled]}>
-            <Text style={[styles.buttonText, {color: colors.text}]}>取消</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{disabled}} onPress={confirm}
-            style={({pressed}) => [styles.button, {backgroundColor: colors.accent}, pressed && styles.pressed, disabled && styles.disabled]}>
-            <Text accessibilityLiveRegion="polite" style={[styles.buttonText, {color: colors.onAccent}]}>
-              {busy ? progress || (file ? '正在导入…' : '正在创建…') : file ? '导入' : '创建'}
-            </Text>
-          </Pressable>
+  return <Sheet visible onClose={close}>
+    <ScrollView keyboardShouldPersistTaps="handled" style={styles.scroll} contentContainerStyle={styles.content}>
+      <Text accessibilityRole="header" style={[styles.title, {color: colors.text}]}>{file ? '导入棋谱' : '新建目录'}</Text>
+      {file && <>
+        <Text style={[styles.fileName, {color: colors.secondaryText}]}>{file.name}</Text>
+        <Text style={[styles.label, {color: colors.text}]}>保存到</Text>
+        <View accessibilityRole="radiogroup" style={styles.options}>
+          {destination('root', '我的棋谱（根目录）', !creating && !target, () => {setCreating(false); setTarget(null);})}
+          {folders.map(f => destination(f.id, f.name, !creating && target === f.id, () => {setCreating(false); setTarget(f.id);}))}
+          {destination('new', '新建目录…', creating, () => setCreating(true))}
         </View>
-      </View>
-    </KeyboardAvoidingView>
-  </Modal>;
+      </>}
+      {creating && <View style={styles.options}>
+        <Text style={[styles.label, {color: colors.text}]}>目录名称</Text>
+        <TextInput accessibilityLabel="目录名称" autoFocus={!file} editable={!busy} value={name}
+          onChangeText={setName} placeholder="输入目录名称" placeholderTextColor={colors.secondaryText}
+          style={[styles.input, {color: colors.text, backgroundColor: colors.secondarySurface}]}/>
+      </View>}
+      {!!error && <Text accessibilityLiveRegion="polite" style={{color: colors.danger}}>{error}</Text>}
+    </ScrollView>
+    <View style={[styles.footer, {borderColor: colors.separator}]}>
+      <Pressable accessibilityRole="button" disabled={busy} accessibilityState={{disabled: busy}} onPress={close}
+        style={({pressed}) => [styles.button, {backgroundColor: colors.secondarySurface}, pressed && styles.pressed, busy && styles.disabled]}>
+        <Text style={[styles.buttonText, {color: colors.text}]}>取消</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{disabled}} onPress={confirm}
+        style={({pressed}) => [styles.button, {backgroundColor: colors.accent}, pressed && styles.pressed, disabled && styles.disabled]}>
+        <Text accessibilityLiveRegion="polite" style={[styles.buttonText, {color: colors.onAccent}]}>
+          {busy ? progress || (file ? '正在导入…' : '正在创建…') : file ? '导入' : '创建'}
+        </Text>
+      </Pressable>
+    </View>
+  </Sheet>;
 }
 
 const styles = StyleSheet.create({
-  overlay: {flex: 1, justifyContent: 'flex-end', alignItems: 'center'},
-  sheet: {width: '100%', maxWidth: 520, maxHeight: '90%', borderTopLeftRadius: 22, borderTopRightRadius: 22, overflow: 'hidden'},
   scroll: {flexGrow: 0, flexShrink: 1}, content: {padding: 20, gap: 12},
   title: {fontSize: 22, fontWeight: '700'}, fileName: {fontSize: 15}, label: {fontSize: 16, fontWeight: '600'},
   options: {gap: 6}, destination: {flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, borderRadius: 12, paddingHorizontal: 14},

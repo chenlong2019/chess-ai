@@ -87,6 +87,37 @@ async function checkFolderDeletion(call, folder, other) {
   assert.deepEqual((await call('listFolders')).map(f => f.id), [other.id]);
 }
 
+async function checkBulkDeletion(call) {
+  const folder = await call('createFolder', '批量删除测试');
+  const other = await call('createFolder', '保留目录');
+  const folders = await call('listFolders');
+  const root = await call('listRecords', null);
+  const rows = Array.from({ length: 1030 }, (_, i) => ({
+    ...oldRecord, id: `bulk-${i}`, folderId: folder.id, saved: i, title: '同名棋谱', body: `批注 ${i}`,
+  }));
+  const unfiled = { ...oldRecord, id: 'unfiled-copy', folderId: null };
+  await call('insertRecordsIfAbsent', [...rows, unfiled]);
+  assert.equal(await call('deleteRecords', [], folder.id), 0);
+  const ids = rows.slice(1).map(row => row.id);
+  // The selection was made before this record moved to another folder.
+  const moved = { ...rows[1], folderId: other.id };
+  await call('saveRecord', moved);
+  const selection = [...ids, ids[1], 'missing', unfiled.id];
+  assert.equal(await call('deleteRecords', selection, folder.id), rows.length - 2);
+  assert.equal(await call('deleteRecords', selection, folder.id), 0);
+  assert.deepEqual((await call('listRecords', folder.id)).map(row => row.id), [rows[0].id]);
+  assert.deepEqual(await call('loadRecord', rows[0].id), rows[0]);
+  assert.equal(await call('loadRecord', ids[1]), null);
+  assert.equal(await call('loadRecord', ids.at(-1)), null);
+  assert.deepEqual(await call('loadRecord', unfiled.id), unfiled);
+  assert.equal(await call('deleteRecords', [unfiled.id, rows[0].id, moved.id], null), 1);
+  assert.equal(await call('loadRecord', unfiled.id), null);
+  assert.deepEqual(await call('listRecords', null), root);
+  assert.deepEqual(await call('loadRecord', rows[0].id), rows[0]);
+  assert.deepEqual(await call('loadRecord', moved.id), moved);
+  assert.deepEqual(await call('listFolders'), folders);
+}
+
 async function checkConditionalWrites(call, folderId) {
   const versions = ['甲', '乙'].map(body => ({ ...oldRecord, id: 'study-race', folderId, body, title: body }));
   async function race(writers, expectation) {
@@ -138,7 +169,20 @@ test('SQLite preserves records across upgrades, imports, edits and folder deleti
   t.after(() => hooks.deregister());
   const library = await import(nativeModule);
   await checkFolders((method, ...args) => library[method](...args));
+  await t.test('SQLite deletes only the selected records still in the current folder', () =>
+    checkBulkDeletion((method, ...args) => library[method](...args)));
   const folder = await library.createFolder('回滚');
+  await t.test('SQLite rolls back earlier deletes if a later batch fails', async () => {
+    const rows = Array.from({ length: 210 }, (_, i) => ({ ...oldRecord, id: `rollback-${i}`, folderId: folder.id }));
+    await library.insertRecordsIfAbsent(rows);
+    sqlite.exec(`CREATE TRIGGER fail_batch AFTER DELETE ON records WHEN OLD.id = 'rollback-209'
+      BEGIN SELECT RAISE(ABORT, 'batch rollback'); END`);
+    await assert.rejects(library.deleteRecords(rows.map(row => row.id), folder.id), /batch rollback/);
+    assert.equal((await library.listRecords(folder.id)).length, rows.length);
+    assert.deepEqual(await library.loadRecord(rows[0].id), rows[0]);
+    sqlite.exec('DROP TRIGGER fail_batch');
+    assert.equal(await library.deleteRecords(rows.map(row => row.id), folder.id), rows.length);
+  });
   const record = { ...oldRecord, id: 'rollback', folderId: folder.id };
   await library.saveRecord(record);
   sqlite.exec("CREATE TRIGGER fail_folder_delete AFTER DELETE ON record_folders BEGIN SELECT RAISE(ABORT, 'test rollback'); END");
@@ -214,7 +258,7 @@ test('IndexedDB keeps records and their index in sync through imports, edits and
     open.onerror = () => reject(open.error);
     open.onsuccess = () => { open.result.close(); resolve(); };
   }), oldRecord);
-  await checkFolders(async (method, ...args) => {
+  async function call(method, ...args) {
     // Playwright serializes ordinary errors without their application code.
     const response = await page.evaluate(async ([name, parameters]) => {
       const api = await import(new URL('/library', location.href).href);
@@ -226,5 +270,33 @@ test('IndexedDB keeps records and their index in sync through imports, edits and
     }, [method, args]);
     if (response.code) throw Object.assign(new Error(response.message), { code: response.code });
     return response.value;
+  }
+  await checkFolders(call);
+  await t.test('IndexedDB deletes only the selected records still in the current folder', () => checkBulkDeletion(call));
+  await t.test('IndexedDB abort restores both summaries and game bodies', async () => {
+    const folder = await call('createFolder', '中断删除');
+    const rows = [1, 2].map(saved => ({ ...oldRecord, id: `abort-${saved}`, folderId: folder.id, saved }));
+    await call('insertRecordsIfAbsent', rows);
+    const ids = rows.map(row => row.id);
+    const aborted = await page.evaluate(async ([ids, folderId]) => {
+      const api = await import(new URL('/library', location.href).href);
+      const remove = IDBObjectStore.prototype.delete;
+      try {
+        IDBObjectStore.prototype.delete = function(key) {
+          const request = remove.call(this, key);
+          if (this.name === 'records' && key === ids[0]) {
+            request.onsuccess = () => this.transaction.abort();
+          }
+          return request;
+        };
+        return await api.deleteRecords(ids, folderId).then(() => false, () => true);
+      } finally {
+        IDBObjectStore.prototype.delete = remove;
+      }
+    }, [ids, folder.id]);
+    assert.ok(aborted);
+    assert.deepEqual((await call('listRecords', folder.id)).map(row => row.id), [...ids].reverse());
+    for (const row of rows) assert.deepEqual(await call('loadRecord', row.id), row);
+    assert.equal(await call('deleteRecords', ids, folder.id), 2);
   });
 });

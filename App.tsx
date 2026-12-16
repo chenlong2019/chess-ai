@@ -8,7 +8,7 @@ import { usesCpp } from './src/xiangqi/analysisClient';
 import { engineLabels, gameEngine, searchLabel, swapEngines, tableResultText, usesOpeningBooks, type EngineSettings } from './src/xiangqi/gameEngine';
 import { advanceStudyReview, readGameRecord, restoreGameRecord, reviewCheckNotice, useGame, type Settings } from './src/xiangqi/useGame';
 import { defaultAILevel, editMoveTime, effectiveMoveTimeMs, levelMoveTimesMs, moveTimePresets, newGameMoveTime, sampleSummary, selectedMoveTime, type MoveTimeDraft } from './src/xiangqi/moveTime';
-import { deleteFolder, listFolders, listRecords, loadRecord, saveRecord, deleteRecord, insertRecordIfAbsent } from './src/xiangqi/recordLibrary';
+import { deleteFolder, listFolders, listRecords, loadRecord, saveRecord, deleteRecord, deleteRecords, insertRecordIfAbsent } from './src/xiangqi/recordLibrary';
 import type { RecordFolder, RecordSummary, SavedRecord } from './src/xiangqi/recordLibrary.types';
 import { moveToString } from './src/xiangqi/engine/chess-ai';
 import type { GridPoint, PieceColor } from './src/xiangqi/types';
@@ -27,6 +27,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { pickLibraryFile, readRecordFile, writeRecordFile } from './src/xiangqi/recordFile';
 import type { RecordFileInput } from './src/xiangqi/recordFileInput';
 import { RecordFolderDialog, type LibraryImportResult } from './src/xiangqi/RecordFolderDialog';
+import { RecordCheck } from './src/xiangqi/RecordCheck';
+import { RecordList } from './src/xiangqi/RecordList';
 import { applyStudyMove, deleteRecordVariation, exportPgn, getReviewPosition, maxRecordChars, mergeStudySnapshot, parseRecordText, recordLine, updatedAnnotations, withRecordAnnotation, type GameRecord } from './src/xiangqi/recordFormat';
 import { studyBoardInput } from './src/xiangqi/studyInput';
 import { variationForks, variationNeighbors } from './src/xiangqi/recordNavigation';
@@ -738,8 +740,10 @@ export function LibraryScreen() {
   const [dialog,setDialog]=useState<{file:RecordFileInput|null}|null>(null);
   const [filter,setFilter]=useState('全部');
   const [removing,setRemoving]=useState('');
+  const [selected,setSelected]=useState<Set<string>|null>(null);
+  const [confirming,setConfirming]=useState(false);
   const [deleteTarget,setDeleteTarget]=useState<RecordFolder|null>(null);
-  const [deletingFolder,setDeletingFolder]=useState(false);
+  const [busy,setBusy]=useState(false);
   const deleting=useRef(false);
   const currentFolder=folders.find(item=>item.id===folderId);
   const showFolder=useCallback((id:string|null)=>{
@@ -747,6 +751,7 @@ export function LibraryScreen() {
     router.setParams({folder:id ?? ''});
   },[]);
   useFocusEffect(useCallback(() => {
+    setSelected(null); setConfirming(false); setRemoving('');
     if (selfplay) return;
     let active = true;
     setError('');
@@ -773,7 +778,7 @@ export function LibraryScreen() {
   }
   async function removeFolder() {
     if(!deleteTarget || deleting.current) return;
-    deleting.current=true; setDeletingFolder(true);
+    deleting.current=true; setBusy(true);
     try {
       await deleteFolder(deleteTarget.id);
       showFolder(null);
@@ -782,7 +787,7 @@ export function LibraryScreen() {
       setDeleteTarget(null);
       setError('未能删除目录，请重试');
     } finally {
-      deleting.current=false; setDeletingFolder(false);
+      deleting.current=false; setBusy(false);
     }
   }
   function finishImport({folderId:target,message,recordId}:LibraryImportResult) {
@@ -799,12 +804,58 @@ export function LibraryScreen() {
     try{await deleteRecord(id);setEntries(rows=>rows?.filter(r=>r.id!==id)??[]);setRemoving('');}
     catch{setError('删除失败，请重试');}
   }
-  const visible=entries?.filter(r=>filter==='全部'||r.result===filter||(!r.result && r.title.startsWith(filter)));
+  const visible=useMemo(()=>{
+    if(!entries) return [];
+    if(filter==='全部') return entries;
+    return entries.filter(r=>r.result===filter || (!r.result && r.title.startsWith(filter)));
+  },[entries,filter]);
+  const allSelected=visible.length>0 && selected?.size===visible.length;
+  function changeSelection(next:Set<string>|null) {
+    if(deleting.current) return;
+    setSelected(next); setRemoving(''); setFeedback(''); setError('');
+  }
+  function openOrSelect(id:string) {
+    if(!selected) return openRecord(id,folderId);
+    if(deleting.current) return;
+    setError('');
+    setSelected(previous=>{
+      if(!previous) return null;
+      const next=new Set(previous);
+      if(next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function changeFilter(value:string) {
+    if(value===filter || deleting.current) return;
+    if(selected) changeSelection(new Set());
+    setFilter(value); setRemoving('');
+  }
+  async function removeSelected() {
+    if(!selected?.size || deleting.current) return;
+    deleting.current=true; setBusy(true); setError('');
+    try {
+      const removed=await deleteRecords([...selected],folderId);
+      if(removed===selected.size) setEntries(rows=>rows?.filter(row=>!selected.has(row.id)) ?? null);
+      else setRefresh(value=>value+1);
+      setSelected(null);
+      setFeedback(`已删除 ${removed} 局棋谱` + (removed<selected.size ? `，另有 ${selected.size-removed} 局已移走或删除` : ''));
+    } catch {
+      setError('批量删除失败，请重试');
+    } finally {
+      deleting.current=false; setBusy(false); setConfirming(false);
+    }
+  }
   // Keep links to the earlier /records?id=… format usable.
   if(id) return <Redirect href={{pathname:'/records/[id]',params:{id,source:source==='home'?'home':'records'}}}/>;
   return <View style={styles.screen}>
-    <View style={styles.libraryTitle}><Text style={styles.largeTitle}>棋谱</Text>
-      {!selfplay && <Button label={picking?'选择文件…':'导入棋谱'} disabled={picking} onPress={pickFile}/>}</View>
+    <View style={styles.libraryTitle}><Text style={styles.largeTitle}>{selected ? '批量删除' : '棋谱'}</Text>
+      {!selfplay && (selected ? <Button label="取消" disabled={busy} onPress={()=>changeSelection(null)}/> :
+        <View style={styles.actions}>
+          {!!entries?.length && <Button label="批量删除" disabled={picking || !visible.length} onPress={()=>changeSelection(new Set())}/>}
+          <Button label={picking?'选择文件…':'导入棋谱'} disabled={picking} onPress={pickFile}/>
+        </View>)}
+    </View>
     <View style={styles.libraryTabs}>{([['我的棋谱',false],['自对弈',true]] as const).map(([label,remote])=><Pressable
       key={label} accessibilityRole="tab" accessibilityState={{selected:selfplay===remote}}
       style={[styles.libraryTab,selfplay===remote && styles.libraryTabActive]} onPress={()=>router.setParams({tab:remote?'selfplay':'local'})}>
@@ -812,8 +863,7 @@ export function LibraryScreen() {
     {selfplay ? <SelfplayArchive settings={game.settings} initialBatch={batch} onSelectBatch={id=>router.setParams({batch:id})}
       onOpen={(selected,item)=>router.push({pathname:'/records/[id]',params:{id:selfplayRecordId(selected.id,item.id),
         source:'selfplay',batch:selected.id,gameId:item.id,number:String(item.number)}})}/> : <View style={styles.body}>
-      <FlatList style={styles.details} contentContainerStyle={styles.detailsContent}
-        data={visible ?? []} keyExtractor={entry=>entry.id}
+      <RecordList key={folderId} contentContainerStyle={styles.detailsContent} data={visible} extraData={selected}
         ListHeaderComponent={<View style={styles.librarySections}>
           {folderId ? <>
             <View style={styles.noteHeading}>
@@ -821,13 +871,13 @@ export function LibraryScreen() {
                 style={({pressed})=>[styles.folderBack, pressed && styles.pressed]}>
                 <AppIcon name="back" size={16} color={colors.accent}/><Text style={styles.buttonText}>我的棋谱</Text>
               </Pressable>
-              {currentFolder && <Pressable accessibilityRole="button" onPress={()=>setDeleteTarget(currentFolder)}
+              {!selected && currentFolder && <Pressable accessibilityRole="button" onPress={()=>setDeleteTarget(currentFolder)}
                 style={({pressed})=>[styles.button,pressed && styles.pressed]}>
                 <Text style={[styles.buttonText,{color:colors.danger}]}>删除目录</Text>
               </Pressable>}
             </View>
             <Text accessibilityRole="header" style={styles.heading}>{currentFolder?.name ?? '棋谱目录'}</Text>
-          </> : <>
+          </> : !selected && <>
             <View style={styles.noteHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>目录</Text>
               <Button label="新建目录" onPress={()=>setDialog({file:null})}/></View>
             {!!folders.length && <View style={styles.recordGroup}>{folders.map(item=><Pressable key={item.id}
@@ -836,30 +886,46 @@ export function LibraryScreen() {
               <AppIcon name="folder" color={colors.accent}/><Text style={styles.folderName}>{item.name}</Text>
               <AppIcon name="chevron" size={15} color={colors.secondaryText}/>
             </Pressable>)}</View>}
-            <Text accessibilityRole="header" style={styles.sectionTitle}>未归档棋谱</Text>
           </>}
-          <View style={styles.actions}>{['全部','胜利','失败','和棋'].map(v=><Chip label={v} key={v} selected={v===filter} press={()=>setFilter(v)}/>)}</View>
+          {!folderId && <Text accessibilityRole="header" style={styles.sectionTitle}>未归档棋谱</Text>}
+          <View style={styles.actions}>{['全部','胜利','失败','和棋'].map(v=><Chip label={v} key={v} selected={v===filter} press={()=>changeFilter(v)}/>)}</View>
           {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.status}>{feedback}</Text>}
-          {!!error && <Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{error}</Text>}
+          {!selected && !!error && <Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{error}</Text>}
         </View>}
         ListEmptyComponent={error ? undefined : <Text style={styles.status}>{!entries ? '正在读取…' : entries.length ? '没有符合条件的棋谱' :
           folderId ? '目录里还没有棋谱，点「导入棋谱」添加。' : folders.length ? '没有未归档棋谱。' : '还没有棋谱。下棋时可在菜单里点「保存对局」。'}</Text>}
-        renderItem={({item:entry})=><View style={styles.recordGroup}><Pressable accessibilityRole="button"
-          onPress={()=>openRecord(entry.id,folderId)} style={({pressed})=>[styles.recordRow,pressed && styles.pressed]}>
+        renderItem={({item:entry,onLayout})=><View onLayout={onLayout} style={styles.recordGroup}><Pressable accessibilityRole={selected?'checkbox':'button'}
+          aria-checked={selected?.has(entry.id)} accessibilityState={selected ? {checked:selected.has(entry.id),disabled:busy} : undefined}
+          disabled={busy} onPress={()=>openOrSelect(entry.id)}
+          style={({pressed})=>[styles.recordRow,selected?.has(entry.id) && styles.highlight,pressed && styles.pressed]}>
+          {selected && <RecordCheck checked={selected.has(entry.id)}/>}
           <View style={styles.recordSummary}><Text style={styles.recordTitle}>{entry.title}</Text>
             <Text style={styles.recordDate}>{new Date(entry.saved).toLocaleString()}</Text></View>
           <Text style={styles.status}>{entry.plies} 手</Text>
-          <Text accessible={false} style={styles.recordDate}>›</Text>
-        </Pressable><View style={styles.actions}>{removing===entry.id ?
+          {!selected && <Text accessible={false} style={styles.recordDate}>›</Text>}
+        </Pressable>{!selected && <View style={styles.actions}>{removing===entry.id ?
           <><Button label="取消" onPress={()=>setRemoving('')}/><Button label="确认删除棋谱" onPress={()=>remove(entry.id)}/></> :
-          <Button label="删除" onPress={()=>setRemoving(entry.id)}/>}</View></View>}/>
+          <Button label="删除" onPress={()=>setRemoving(entry.id)}/>}</View>}</View>}/>
+      {selected && !!error && <Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{error}</Text>}
     </View>}
     {dialog && <RecordFolderDialog file={dialog.file} folders={folders} currentFolderId={folderId}
       settings={game.settings} onClose={()=>setDialog(null)} onDone={finishImport}/>}
-    {deleteTarget && deleteTarget.id===folderId && !selfplay && <ConfirmDialog show busy={deletingFolder}
+    {deleteTarget && deleteTarget.id===folderId && !selfplay && <ConfirmDialog show busy={busy}
       title={`删除目录「${deleteTarget.name}」？`} message="目录中的棋谱将移到「未归档棋谱」。"
-      action={deletingFolder?'删除中…':'确认删除目录'} cancel={()=>{if(!deleting.current) setDeleteTarget(null);}} confirm={removeFolder}/>}
-    <Navigation/>
+      action={busy?'删除中…':'确认删除目录'} cancel={()=>{if(!deleting.current) setDeleteTarget(null);}} confirm={removeFolder}/>}
+    {selected && confirming && <ConfirmDialog show busy={busy} title={`删除选中的 ${selected.size} 局棋谱？`}
+      message={'棋谱及其批注和变着将永久删除。\n此操作无法撤销。'} action={busy?'删除中…':'确认删除'}
+      cancel={()=>{if(!deleting.current) setConfirming(false);}} confirm={removeSelected}/>}
+    {selected && !selfplay ? <View style={styles.bar}><View style={styles.selectionBar}>
+      <Button label={allSelected?'取消全选':'全选'} disabled={busy || !visible.length}
+        onPress={()=>changeSelection(new Set(allSelected ? [] : visible.map(row=>row.id)))}/>
+      <Text accessibilityLiveRegion="polite" style={styles.status}>已选 {selected.size} 局</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="删除所选棋谱" disabled={busy || !selected.size}
+        accessibilityState={{disabled:busy || !selected.size}} onPress={()=>setConfirming(true)}
+        style={({pressed})=>[styles.button,pressed && styles.pressed,!selected.size && styles.disabled]}>
+        <Text style={[styles.buttonText,{color:colors.danger}]}>删除</Text>
+      </Pressable>
+    </View></View> : <Navigation/>}
   </View>;
 }
 
@@ -1571,11 +1637,12 @@ function createStyles(p:AppAppearance) {
     pageContent:{width:'100%',maxWidth:800,alignSelf:'center',paddingHorizontal:20,paddingTop:14,paddingBottom:36,gap:14},
     largeTitleRow:{minHeight:59,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
     largeTitle:{fontSize:33,lineHeight:42,fontWeight:'700',letterSpacing:-1.2,color:p.text},
-    libraryTitle:{width:'100%',maxWidth:640,alignSelf:'center',paddingHorizontal:20,paddingTop:14,minHeight:79,
+    libraryTitle:{width:'100%',maxWidth:800,alignSelf:'center',paddingHorizontal:20,paddingTop:14,minHeight:79,flexWrap:'wrap',
       flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
-    libraryTabs:{width:'92%',maxWidth:608,alignSelf:'center',flexDirection:'row',padding:3,marginBottom:8,borderRadius:14,backgroundColor:p.secondarySurface},
+    libraryTabs:{width:'92%',maxWidth:768,alignSelf:'center',flexDirection:'row',padding:3,marginBottom:8,borderRadius:14,backgroundColor:p.secondarySurface},
     libraryTab:{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:11}, libraryTabActive:{backgroundColor:p.surface},
     librarySections:{gap:8},
+    selectionBar:{width:'100%',maxWidth:800,paddingHorizontal:8,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
     folderRow:{minHeight:52,paddingHorizontal:16,paddingVertical:8,flexDirection:'row',alignItems:'center',gap:12,
       borderBottomWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
     folderName:{flex:1,fontSize:16,color:p.text},folderBack:{alignSelf:'flex-start',minHeight:44,flexDirection:'row',alignItems:'center',gap:4},
@@ -1586,7 +1653,6 @@ function createStyles(p:AppAppearance) {
     navItem:{flex:1,minHeight:54,gap:3,alignItems:'center',justifyContent:'center'},
     tabLabel:{fontSize:12,color:p.secondaryText}, selectedTab:{fontWeight:'600',color:p.accent},
     body:{flex:1,minHeight:0,alignItems:'center',gap:10},
-    details:{flex:1,width:'100%',maxWidth:800,minHeight:0},
     detailsContent:{paddingHorizontal:16,paddingTop:8,paddingBottom:20,gap:10},
     panelScroll:{flex:1,minHeight:0},
     tabletContent:{paddingHorizontal:0,paddingTop:16,gap:12},

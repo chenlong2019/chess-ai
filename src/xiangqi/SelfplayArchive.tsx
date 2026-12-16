@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useAppearance } from './appearance';
 import { AppIcon } from './AppIcon';
+import { RecordCheck } from './RecordCheck';
+import { RecordList } from './RecordList';
 import { getSelfplayServiceUrl, listSelfplayBatches, resultLabel, saveSelfplayServiceUrl, type SelfplayBatch, type SelfplayGame } from './selfplayLibrary';
 import { saveSelfplayGame } from './selfplayRecords';
 import type { Settings } from './useGame';
@@ -174,17 +176,14 @@ function BatchGames({settings, onOpen, onSelectBatch, batch, batches, loading, e
       {!!error && <Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{error}</Text>}
       {!progress && children}
     </View>
-    <FlatList data={batch?.games ?? []} keyExtractor={item => item.id}
+    <RecordList data={batch?.games ?? []}
       contentContainerStyle={styles.list} ListEmptyComponent={!loading && !error ? <Text style={{color:colors.secondaryText}}>{batch ? '本批次还没有已完成的对局。' : '还没有自对弈批次。'}</Text> : undefined}
-      renderItem={({item}) => <Pressable accessibilityRole={selected ? 'checkbox' : 'button'} disabled={!!progress}
+      renderItem={({item,onLayout}) => <Pressable onLayout={onLayout} accessibilityRole={selected ? 'checkbox' : 'button'} disabled={!!progress}
         aria-checked={selected ? selected.has(item.id) : undefined}
         accessibilityState={selected ? {checked:selected.has(item.id),disabled:!!progress} : undefined}
         accessibilityLabel={selected ? `选择第 ${item.number} 局` : `复盘第 ${item.number} 局，${resultLabel(item.result)}`}
         style={({pressed}) => [styles.row,{backgroundColor:colors.surface},pressed && styles.pressed]} onPress={() => openOrSelect(item)}>
-        {selected && <View style={[styles.check,{borderColor:selected.has(item.id) ? colors.accent : colors.secondaryText,
-          backgroundColor:selected.has(item.id) ? colors.accent : colors.surface}]}>
-          {selected.has(item.id) && <View style={[styles.checkMark,{borderColor:colors.onAccent}]}/>}
-        </View>}
+        {selected && <RecordCheck checked={selected.has(item.id)}/>}
         <View style={styles.name}><Text style={[styles.title,{color:colors.text}]}>第 {item.number} 局</Text>
           {!!item.reason && <Text numberOfLines={1} style={[styles.caption,{color:colors.secondaryText}]}>{reasons[item.reason] ?? item.reason}</Text>}</View>
         <Text style={{color:colors.text}}>{resultLabel(item.result)}</Text>{!selected && <AppIcon name="chevron" size={16} color={colors.secondaryText}/>}
@@ -193,12 +192,10 @@ function BatchGames({settings, onOpen, onSelectBatch, batch, batches, loading, e
 }
 
 const styles = StyleSheet.create({
-  panel: {flex:1,width:'100%',maxWidth:640,minHeight:0,alignSelf:'center'}, controls: {paddingHorizontal:16,gap:4},
+  panel: {flex:1,width:'100%',maxWidth:800,minHeight:0,alignSelf:'center'}, controls: {paddingHorizontal:16,gap:4},
   batches:{gap:8,paddingVertical:4}, batch:{borderRadius:12,paddingHorizontal:12,minHeight:44,justifyContent:'center'},
   toolbar:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',columnGap:8},
   tools:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',columnGap:8},
-  check:{width:22,height:22,borderRadius:11,borderWidth:1.5,alignItems:'center',justifyContent:'center'},
-  checkMark:{width:6,height:11,borderRightWidth:2,borderBottomWidth:2,transform:[{translateY:-1},{rotate:'45deg'}]},
   caption:{fontSize:14},refresh:{minWidth:48,minHeight:44,alignItems:'center',justifyContent:'center'},
   connection:{gap:6,paddingVertical:8},addressRow:{flexDirection:'row',alignItems:'center',gap:8},
   input:{minHeight:44,flex:1,paddingHorizontal:10,borderWidth:StyleSheet.hairlineWidth,borderRadius:10,fontSize:16},

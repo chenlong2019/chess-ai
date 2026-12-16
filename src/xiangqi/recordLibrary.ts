@@ -140,3 +140,21 @@ export async function loadRecord(id: string): Promise<SavedRecord | null> {
 export async function deleteRecord(id: string) {
   await write(db => db.runAsync('DELETE FROM records WHERE id = ?', id));
 }
+
+export async function deleteRecords(ids: readonly string[], folderId: string | null): Promise<number> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return 0;
+  return write(async db => {
+    let removed = 0;
+    await db.withExclusiveTransactionAsync(async tx => {
+      for (let offset = 0; offset < unique.length; offset += perStatement) {
+        const batch = unique.slice(offset, offset + perStatement);
+        // Match unfiled rows as in the web index and let SQLite use the id index
+        // instead of scanning the entire folder for each batch.
+        const sql = `DELETE FROM records WHERE COALESCE(folderId, '') = ? AND id IN (${batch.map(() => '?').join(',')})`;
+        removed += (await tx.runAsync(sql, [folderId ?? '', ...batch])).changes;
+      }
+    });
+    return removed;
+  });
+}
