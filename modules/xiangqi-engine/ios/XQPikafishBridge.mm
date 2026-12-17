@@ -121,11 +121,31 @@ void setOption(SF::Engine &engine, const std::string &name, const std::string &v
 
 - (void)ensureEngine {
     if (_engine) return;
+    NSFileManager *fm = [NSFileManager defaultManager];
     NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
     NSString *net = [docs stringByAppendingPathComponent:@"pikafish.nnue"];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:net])
+    // A bundled network (B1-style build) is preferred when file sharing was skipped.
+    if (![fm fileExistsAtPath:net]) {
+        NSString *bundled = [NSBundle.mainBundle pathForResource:@"pikafish" ofType:@"nnue"];
+        if (bundled) net = bundled;
+    }
+    if (![fm fileExistsAtPath:net]) {
+        NSArray<NSString *> *entries = [fm contentsOfDirectoryAtPath:docs error:nil] ?: @[];
+        NSMutableArray<NSString *> *listed = [NSMutableArray array];
+        for (NSString *entry in entries) {
+            if (listed.count >= 8) break;
+            NSDictionary *attrs = [fm attributesOfItemAtPath:[docs stringByAppendingPathComponent:entry] error:nil];
+            [listed addObject:[NSString stringWithFormat:@"%@ (%llu B)",
+                               entry, [attrs[NSFileSize] unsignedLongLongValue]]];
+        }
+        std::string detail = listed.count
+          ? "；Documents 内现有 " + std::to_string(entries.count) + " 项：" +
+            std::string([[listed componentsJoinedByString:@", "] UTF8String])
+          : "；Documents 当前为空";
         throw std::runtime_error("缺少 pikafish.nnue：请通过「文件」App 或 iTunes 文件共享，"
-                                 "把 pikafish.nnue 放到本 App 的 Documents 目录");
+                                 "把 50,308,806 字节的 pikafish.nnue 放到 " +
+                                 std::string([docs UTF8String]) + detail);
+    }
 
     // Passing the network path as argv0 makes Engine's binaryDirectory point
     // at Documents, so get_default_network() loads pikafish.nnue during

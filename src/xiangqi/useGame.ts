@@ -13,7 +13,7 @@ import { cloudBookPhase } from './cloudBook';
 import type { EndgameLookup } from './endgame/library';
 import { supportsTablebase } from './endgame/tablebase';
 import { effectiveMoveTimeMs, defaultMoveTimeMs, quickMoveMs, selfplayDelayMs, waitForTurnTime } from './moveTime';
-import { engineSettings, gameEngine, searchGameMove, swapEngines, usesOpeningBooks, type EngineSettings } from './gameEngine';
+import { engineLabels, engineSettings, gameEngine, searchGameMove, swapEngines, usesOpeningBooks, type EngineSettings } from './gameEngine';
 import { deepenHint } from './hintSearch';
 import { formatHint, rankCandidates, type HintResult, type RankedMove } from './candidateMoves';
 import { INITIAL_PIECES } from './initialPosition';
@@ -580,7 +580,7 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
         setProgress(null);
         const side = turn === 'red' ? '红方' : '黑方';
         const message = error instanceof Error ? error.message : '搜索失败';
-        const name = engine === 'cpp' ? 'C++' : 'JS';
+        const name = engineLabels[engine];
         setFailure({position:searchPosition, message:`${side} ${name} 引擎不可用。${message}。请重试或在设置中切换引擎。`});
       }
     }, computer ? 0 : selfplayDelayMs);
