@@ -172,6 +172,9 @@ void setOption(SF::Engine &engine, const std::string &name, const std::string &v
         if (err.has_value()) throw std::runtime_error("invalid position: " + std::string([fen UTF8String]));
 
         auto snapshot = std::make_shared<Snapshot>();
+        _engine->set_on_start([] {});
+        _engine->set_on_iter([](const SF::Engine::InfoIter &) {});
+        _engine->set_on_update_no_moves([](const SF::Engine::InfoShort &) {});
         _engine->set_on_update_full([snapshot](const SF::Engine::InfoFull &info) {
             snapshot->depth = info.depth;
             snapshot->nodes = info.nodes;

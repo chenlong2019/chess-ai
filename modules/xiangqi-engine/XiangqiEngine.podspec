@@ -15,6 +15,7 @@ Pod::Spec.new do |s|
   # universal-binary entries are intentionally not part of the copy.
   s.source_files = 'ios/*.{h,mm,swift}', 'src/*.{hpp,cpp}',
                    'pikafish/*.{h,cpp}', 'pikafish/nnue/*.{h,cpp}',
+                   'pikafish/nnue/**/*.{h,cpp}',
                    'pikafish/external/**/*.{h,cpp}'
   s.public_header_files = 'ios/XQEngineBridge.h', 'ios/XQPikafishBridge.h'
   s.libraries = 'c++'
