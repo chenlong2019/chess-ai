@@ -11,7 +11,7 @@ export const lightAppearance = {
 export type AppAppearance = typeof lightAppearance;
 const defaultDark: AppAppearance = {
   ...lightAppearance,
-  dark: true, bg: '#0D0D11', surface: '#1C1C22', secondarySurface: '#2C2C34',
+  dark: true, darkBoard: true, bg: '#0D0D11', surface: '#1C1C22', secondarySurface: '#2C2C34',
   text: '#F6F6FA', secondaryText: '#B0B0BC', separator: '#3A3A45',
   accent: '#BBBBFF', onAccent: '#202047', tint: '#303049', danger: '#FF9398', switchOn: '#32874B',
   backdrop: 'rgba(0,0,0,0.66)', hero: '#302F70',
