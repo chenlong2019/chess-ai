@@ -23,6 +23,16 @@ interface NativeReply {
 }
 interface NativeEngine {
   hintMaxDepth?: number;
+  usesPikafish?: boolean;
+  begin(): number;
+  cancel(id: number): void;
+  search(id: number, request: object): Promise<NativeReply>;
+  pikafishBegin(): number;
+  pikafishCancel(id: number): void;
+  searchPikafish(id: number, request: object): Promise<NativeReply>;
+}
+
+interface NativeTransport {
   begin(): number;
   cancel(id: number): void;
   search(id: number, request: object): Promise<NativeReply>;
@@ -30,11 +40,28 @@ interface NativeEngine {
 
 const engine = Platform.OS === 'ios' ? requireOptionalNativeModule<NativeEngine>('XiangqiEngine') : null;
 export const usesCpp = engine !== null;
+export const usesPikafish = engine?.usesPikafish === true;
+
+const cppTransport = (native: NativeEngine): NativeTransport => ({
+  begin: () => native.begin(),
+  cancel: id => native.cancel(id),
+  search: (id, request) => native.search(id, request),
+});
+const pikafishTransport = (native: NativeEngine): NativeTransport => ({
+  begin: () => native.pikafishBegin(),
+  cancel: id => native.pikafishCancel(id),
+  search: (id, request) => native.searchPikafish(id, request),
+});
 export const iosCloudBook = Platform.OS === 'ios' ? createCloudBookLookup('http', expoFetch) : null;
 
 export async function requestCpp(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
   if (!engine) throw Error('当前设备未安装 C++ 象棋引擎');
-  return nativeSearch(engine, input, signal);
+  return nativeSearch(cppTransport(engine), input, signal);
+}
+
+export async function requestPikafish(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
+  if (!engine || !usesPikafish) throw Error('当前设备未安装 Pikafish 引擎');
+  return nativeSearch(pikafishTransport(engine), input, signal);
 }
 
 export const requestReviewSearch = requestCpp;
@@ -42,7 +69,7 @@ export const requestReviewSearch = requestCpp;
 export async function requestPonder(input: Input, signal: AbortSignal): Promise<Jobs['move'] | null> {
   if (!engine) return null;
   try {
-    return await nativeSearch(engine, { ...input, book:false, cppThreads:1 }, signal);
+    return await nativeSearch(cppTransport(engine), { ...input, book:false, cppThreads:1 }, signal);
   } catch (error) {
     if (signal.aborted) throw error;
     return null;
@@ -54,14 +81,14 @@ export async function searchHintToDepth(input: Input, depth: number, signal: Abo
   if (!Number.isInteger(depth) || depth < 1 || depth > 64) throw RangeError('Invalid hint depth');
   if (!engine || !Number.isInteger(engine.hintMaxDepth) || (engine.hintMaxDepth ?? 0) < 64) return null;
   try {
-    return await nativeSearch(engine, input, signal, depth);
+    return await nativeSearch(cppTransport(engine), input, signal, depth);
   } catch (error) {
     if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
     return null;
   }
 }
 
-async function nativeSearch(native: NativeEngine, input: Input, signal: AbortSignal, hintDepth?: number): Promise<Jobs['move']> {
+async function nativeSearch(native: NativeTransport, input: Input, signal: AbortSignal, hintDepth?: number): Promise<Jobs['move']> {
   if (signal.aborted) throw Error('Search cancelled');
   const budget = hintDepth === undefined ? input.timeMs ?? 5000 : 0;
   const request = native.begin();

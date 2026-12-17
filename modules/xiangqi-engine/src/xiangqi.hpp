@@ -123,6 +123,7 @@ struct Options {
     std::shared_ptr<const NnueModel> nnue;
     bool exchangeProbe=true; // Pre-solve selected five-to-four-piece captures.
     bool rootVerification=false; // Recheck a changed best move in time-limited gameplay searches.
+    bool explicitRootVerification=false; // A CLI opt-in overrides the short-budget guard.
     bool adaptiveVerification=false; // Experimental time allocation for classical, single-worker rechecks.
     bool threatOrdering=false; // Use the root move when ranking its tactical replies.
     bool cycleSearch=false; // Narrow searches of verified, reversible checking cycles.
@@ -150,8 +151,12 @@ struct Options {
         rootHeuristics=enabled;
     }
 };
+// Below this whole-move budget an isolated root recheck costs a large share
+// of the main iterative search. Gameplay presets opt out of rechecks here;
+// an explicit --root-verification 1 still keeps the old behaviour for tests.
+inline constexpr int verificationMinBudgetMs=1000;
 struct Result { Move best; int score=0, depth=0; std::uint64_t nodes=0; int seldepth=0, workers=0; bool proven=false; };
-Result search(const Position& p,const Options& options);
+Result search(const Position& p,Options options);
 // Replay actual game moves and derive history-dependent bans for the next turn.
 std::vector<Move> repetitionBans(const Position& p,const std::vector<StepRecord>& line);
 std::vector<Move> avoidableRepeatingChecks(const Position& p,const std::vector<StepRecord>& line);

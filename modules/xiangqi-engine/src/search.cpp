@@ -1964,7 +1964,12 @@ Result searchSelected(const Position& root,const Options& options,std::vector<Mo
     return runWorkers<false,false>(root,options,moves,shared,workers,weights);
 }
 }
-Result search(const Position& root,const Options& options) {
+Result search(const Position& root,Options options) {
+    // Short timed searches cannot absorb a private recheck without starving
+    // the main iterations. Fixed-depth and explicit opt-ins are untouched.
+    if(options.rootVerification && !options.explicitRootVerification && !options.fixedDepth &&
+       !options.diagnostics && !options.stats && options.milliseconds<verificationMinBudgetMs)
+        options.rootVerification=false;
     for(double w:options.weights) if(!std::isfinite(w) || std::abs(w)>maxEvalWeight)
         throw std::invalid_argument("invalid evaluation weight");
     const bool learned=options.explicitWeights ||

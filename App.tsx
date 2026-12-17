@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Redirect, router, Stack, useFocusEffect, usePathname, useLocalSearchParams } from 'expo-router';
 import { FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Switch, Text as NativeText, TextInput, type TextProps, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { usesCpp } from './src/xiangqi/analysisClient';
+import { usesCpp, usesPikafish } from './src/xiangqi/analysisClient';
 import { engineLabels, gameEngine, searchLabel, swapEngines, tableResultText, usesOpeningBooks, type EngineSettings } from './src/xiangqi/gameEngine';
 import { advanceStudyReview, readGameRecord, restoreGameRecord, reviewCheckNotice, useGame, type Settings } from './src/xiangqi/useGame';
 import { defaultAILevel, editMoveTime, effectiveMoveTimeMs, levelMoveTimesMs, moveTimePresets, newGameMoveTime, sampleSummary, selectedMoveTime, type MoveTimeDraft } from './src/xiangqi/moveTime';
@@ -616,6 +616,7 @@ function EngineChoices({settings, change}: {settings: Settings; change: (patch: 
   const styles = useStyles();
   const same = settings.redEngine === settings.blackEngine;
   const forcedCpp = settings.redEngine === 'cpp' || settings.blackEngine === 'cpp';
+  const forcedPikafish = settings.redEngine === 'pikafish' || settings.blackEngine === 'pikafish';
   return <View style={styles.settingBlock}>
     <View style={styles.engineHeader}>
       <Text accessibilityRole="header" style={styles.sectionTitle}>AI 引擎</Text>
@@ -628,9 +629,9 @@ function EngineChoices({settings, change}: {settings: Settings; change: (patch: 
       {([['redEngine','红方'], ['blackEngine','黑方']] as const).map(([key, side]) =>
         <View key={key} style={styles.engineRow} accessibilityRole="radiogroup" accessibilityLabel={`${side} AI 引擎`}>
           <Text style={styles.engineSide}>{side}</Text>
-          {(['auto','cpp','js'] as const).map(value=>{
+          {(['auto','cpp','pikafish','js'] as const).map(value=>{
             const selected = settings[key] === value;
-            const label = value === 'auto' ? '自动' : `${engineLabels[value]} 引擎`;
+            const label = value === 'auto' ? '自动' : value === 'pikafish' ? 'Pikafish' : `${engineLabels[value]} 引擎`;
             return <Pressable key={value} accessibilityRole="radio" accessibilityLabel={`${side} ${label}`}
               aria-checked={selected} accessibilityState={{checked:selected}} onPress={()=>change({[key]: value})}
               style={({pressed})=>[styles.engineOption, selected && styles.active, pressed && styles.pressed]}>
@@ -641,6 +642,8 @@ function EngineChoices({settings, change}: {settings: Settings; change: (patch: 
     </View>
     <Text style={styles.status}>自动（默认）优先使用 C++，不可用时改用本地 JS。指定引擎后，搜索失败会暂停对局。</Text>
     {!usesCpp && forcedCpp && <Text accessibilityRole="alert" style={styles.engineAlert}>当前设备没有 C++ 引擎。请选择自动或 JS 引擎。</Text>}
+    {!usesPikafish && forcedPikafish && <Text accessibilityRole="alert" style={styles.engineAlert}>当前设备没有 Pikafish 引擎。请选择其他引擎。</Text>}
+    {usesPikafish && forcedPikafish && <Text style={styles.status}>Pikafish 为离线引擎：首次使用需通过文件共享把 pikafish.nnue 放入本 App 的 Documents 目录，此后无需联网。</Text>}
     {(settings.redEngine !== 'auto' || settings.blackEngine !== 'auto') &&
       <Text style={styles.status}>指定引擎会跳过开局谱和云库，自弈时对双方生效。</Text>}
   </View>;

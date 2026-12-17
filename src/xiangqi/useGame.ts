@@ -7,7 +7,7 @@ import { cloudMoveAllowed, drawReason, reversibleHistory } from './engine/draw';
 import { moveKey, repetitionBans } from './engine/repetition';
 import { chooseSelfplayOpening, knownSelfplayOpening, openingMoveCode, selfplayOpeningMove } from './engine/selfplay-opening';
 import type { Input, Jobs, SearchTiming, SearchEvaluation } from './analysisJobs';
-import { iosCloudBook, requestAnalysis, requestCpp, requestPonder, searchHintToDepth, usesCpp } from './analysisClient';
+import { iosCloudBook, requestAnalysis, requestCpp, requestPikafish, requestPonder, searchHintToDepth, usesCpp, usesPikafish } from './analysisClient';
 import { choosePonderReply, legalSearchMove, runPonder, type PonderMove } from './ponder';
 import { cloudBookPhase } from './cloudBook';
 import type { EndgameLookup } from './endgame/library';
@@ -359,7 +359,7 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
   const humanVsAI = game.settings.red !== game.settings.black;
   const engine = gameEngine(game.settings, turn);
   const books = usesOpeningBooks(game.settings, turn);
-  const ponder = humanVsAI && engine !== 'js' && usesCpp && game.settings.ponder === true;
+  const ponder = humanVsAI && engine !== 'js' && engine !== 'pikafish' && usesCpp && game.settings.ponder === true;
   const moveBudget = effectiveMoveTimeMs(game.settings);
   const searchPosition = useMemo(() => ({
     id: game.id, board, turn, history: game.history, computer, selfplay, opening: game.selfplayOpening,
@@ -563,7 +563,7 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
         const result = computer ? await searchGameMove(engine, input, controller.signal, usesCpp ? requestCpp : null,
           (position, signal) => requestAnalysis('move', position, evaluation => {
             if (active && !signal.aborted) setProgress({position:searchPosition, evaluation});
-          }, signal)) : await requestAnalysis('move', input, undefined, controller.signal);
+          }, signal), usesPikafish ? requestPikafish : null) : await requestAnalysis('move', input, undefined, controller.signal);
         if (!active) return;
         const {best,timing} = choosePonderReply(result,legalPrepared ? reply : undefined);
         const legal = legalSearchMove(input, best);

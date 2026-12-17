@@ -154,7 +154,7 @@ int searchCommand(int argc,char**argv,GamePlan* plan=nullptr) {
            flag=="--pvs" || flag=="--lmr" || flag=="--nmp" || flag=="--tt") {
             if(arg!="0" && arg!="1") throw std::invalid_argument(flag+" expects 0 or 1");
             const bool enabled=arg=="1";
-            if(flag=="--root-verification") o.rootVerification=enabled;
+            if(flag=="--root-verification") { o.rootVerification=enabled; o.explicitRootVerification=true; }
             else if(flag=="--adaptive-verification") o.adaptiveVerification=enabled;
             else if(flag=="--threat-ordering") o.threatOrdering=enabled;
             else if(flag=="--cycle-search") o.cycleSearch=enabled;
@@ -188,6 +188,9 @@ int searchCommand(int argc,char**argv,GamePlan* plan=nullptr) {
         } else throw std::invalid_argument("unknown option");
     }
     if(o.stats && diagnostic) throw std::invalid_argument("choose --profile or --diagnostics");
+    // Keep diagnostics and gameplay in agreement about the short-budget guard.
+    if(o.rootVerification && !o.explicitRootVerification && !o.fixedDepth &&
+       !diagnostic && !o.stats && o.milliseconds<verificationMinBudgetMs) o.rootVerification=false;
     if(o.nodeLimit && o.threads!=1) throw std::invalid_argument("--nodes requires one thread");
     bool completeHistory=!suffix.empty() || (o.history.empty() && o.quietPlies==0);
     if(!suffix.empty()) {

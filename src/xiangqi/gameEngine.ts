@@ -2,16 +2,17 @@ import type { Input, Jobs, SearchTiming } from './analysisJobs';
 import { legalSearchMove } from './ponder';
 import type { PieceColor } from './types';
 
-export type EngineChoice = 'auto' | 'cpp' | 'js';
+export type EngineChoice = 'auto' | 'cpp' | 'js' | 'pikafish';
 export interface EngineSettings {
   redEngine: EngineChoice;
   blackEngine: EngineChoice;
 }
 
-export const engineLabels = { auto: '自动', cpp: 'C++', js: 'JS' } as const;
+export const engineLabels = { auto: '自动', cpp: 'C++', js: 'JS', pikafish: 'Pikafish' } as const;
 
 export function engineSettings(saved: Partial<EngineSettings> = {}): EngineSettings {
-  const read = (value?: EngineChoice) => value === 'cpp' || value === 'js' ? value : 'auto';
+  const read = (value?: EngineChoice) =>
+    value === 'cpp' || value === 'js' || value === 'pikafish' ? value : 'auto';
   return { redEngine: read(saved.redEngine), blackEngine: read(saved.blackEngine) };
 }
 
@@ -75,13 +76,19 @@ async function timedSearch(search: MoveSearch, input: Input, signal: AbortSignal
 }
 
 export async function searchGameMove(choice: EngineChoice, input: Input, signal: AbortSignal,
-  cpp: MoveSearch | null, js: MoveSearch): Promise<Jobs['move']> {
+  cpp: MoveSearch | null, js: MoveSearch, pikafish: MoveSearch | null = null): Promise<Jobs['move']> {
   if (signal.aborted) throw cancelled();
   if (input.blindTest && choice === 'auto') throw Error('无库测试需要指定引擎');
   if (choice !== 'auto') {
     input = {...input, book:false, cloudBook:undefined};
     delete input.endgameHint;
     delete input.tablebase;
+  }
+  if (choice === 'pikafish') {
+    if (!pikafish) throw Error('当前设备未安装 Pikafish 引擎');
+    const result = await timedSearch(pikafish, input, signal, 'Pikafish');
+    if (!legalSearchMove(input, result.best)) throw Error('Pikafish 未返回合法着法');
+    return result;
   }
   if (choice === 'cpp' && !cpp) throw Error('当前设备未安装 C++ 象棋引擎');
   if (choice !== 'js' && cpp) {

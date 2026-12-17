@@ -4,6 +4,10 @@ import type { Input, Jobs, OnIteration } from './analysisJobs';
 import { searchTimedJsMove } from './timedJsMove';
 
 export const usesCpp = true;
+export const usesPikafish = false;
+export async function requestPikafish(_input: Input, _signal: AbortSignal): Promise<Jobs['move']> {
+  throw Error('Pikafish 引擎仅在 iOS 设备上可用');
+}
 // Web book access is handled by the configured C++ service.
 export const iosCloudBook: ReturnType<typeof import('./cloudBook').createCloudBookLookup> | null = null;
 const serviceEndpoint = () => process.env.EXPO_PUBLIC_CHESS_CPP_URL ??

@@ -10,6 +10,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.chessgames.xiangqi",
       "infoPlist": {
+        "UIFileSharingEnabled": true,
+        "LSSupportsOpeningDocumentsInPlace": true,
         "NSLocalNetworkUsageDescription": "连接局域网中的象棋服务，查看已完成的自对弈棋谱。",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true,

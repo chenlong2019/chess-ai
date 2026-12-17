@@ -1,0 +1,96 @@
+{
+  "version": 3,
+  "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\release\\baseline-current.exe",
+  "output": "D:\\games\\chess-games\\play\\benchmarks\\strength-optimization-2026-12-17\\games\\stable-smoke",
+  "maxPlies": 320,
+  "concurrency": 6,
+  "resume": true,
+  "search": {
+    "depth": 32,
+    "timeMs": 200,
+    "threads": 1
+  },
+  "players": {
+    "a": {
+      "name": "current",
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\release\\baseline-current.exe",
+      "weights": null
+    },
+    "b": {
+      "name": "stable-smoke",
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\release\\baseline-current.exe",
+      "weights": null,
+      "search": {
+        "rootVerification": true,
+        "forwardPruning": true,
+        "singularExtension": true,
+        "rootHeuristics": true
+      }
+    }
+  },
+  "pairs": [
+    {
+      "id": "p001",
+      "opening": {
+        "id": "5ba70fe0a807a107e11b3385f200c534e56852fb685be429c65102c240a97e10-p13",
+        "group": "各地杯賽",
+        "phase": "opening",
+        "board": "89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321",
+        "turn": "red",
+        "moves": [
+          "2625",
+          "2042",
+          "1737",
+          "6364",
+          "1927",
+          "1022",
+          "0919",
+          "0010",
+          "7773",
+          "7062",
+          "7967",
+          "6254",
+          "7323"
+        ]
+      }
+    },
+    {
+      "id": "p002",
+      "opening": {
+        "id": "24c782f1b59ea89491419c85d037ff0cf51e3067761c2fd667cd90f2d8158c0b-p26",
+        "group": "全國賽對局譜",
+        "phase": "middlegame",
+        "board": "89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321",
+        "turn": "red",
+        "moves": [
+          "7747",
+          "7062",
+          "7967",
+          "8070",
+          "8979",
+          "6364",
+          "7973",
+          "1022",
+          "1927",
+          "2324",
+          "0908",
+          "1213",
+          "7375",
+          "2042",
+          "2625",
+          "7274",
+          "0838",
+          "3041",
+          "3833",
+          "1310",
+          "6748",
+          "1020",
+          "2524",
+          "7424",
+          "7570",
+          "6270"
+        ]
+      }
+    }
+  ]
+}

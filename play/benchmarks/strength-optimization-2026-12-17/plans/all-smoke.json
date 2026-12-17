@@ -1,0 +1,35 @@
+{
+  "version": 3,
+  "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\release\\baseline-current.exe",
+  "output": "D:\\games\\chess-games\\play\\benchmarks\\strength-optimization-2026-12-17\\games\\all-smoke",
+  "maxPlies": 320,
+  "concurrency": 6,
+  "resume": true,
+  "search": {
+    "depth": 32,
+    "timeMs": 200,
+    "threads": 1
+  },
+  "players": {
+    "a": {
+      "name": "current",
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\release\\baseline-current.exe",
+      "weights": null
+    },
+    "b": {
+      "name": "all-smoke",
+      "engine": "D:\\games\\chess-games\\modules\\xiangqi-engine\\build\\release\\baseline-current.exe",
+      "weights": null,
+      "search": {
+        "rootVerification": true,
+        "forwardPruning": true,
+        "singularExtension": true,
+        "rootHeuristics": true,
+        "threatOrdering": true,
+        "cycleSearch": true,
+        "tacticalVerification": true
+      }
+    }
+  },
+  "pairs": []
+}

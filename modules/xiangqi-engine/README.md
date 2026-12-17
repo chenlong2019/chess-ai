@@ -239,6 +239,8 @@ python -B -X utf8 scripts/learning/arena_continuity.py --dir ./path/to/arena/gam
 | `--singular-extension` | `singularExtension` | 验证其他候选后，为明显优于其他着法的置换表候选延伸搜索 |
 | `--root-heuristics` | `rootHeuristics` | 根节点的重复回避、走子节奏惩罚和经典评估的战略候选 |
 
+**短预算守卫。** 整步用时低于 1000 ms 时，整组预设自动不启用根复核：独立复核使用临时置换表，在短预算里会占掉主迭代加深的一大块时间。`--root-verification 1` 显式指定、`--fixed-depth`、`--profile` 和 `--diagnostics` 请求不受守卫影响，方便定深、诊断与回归测试复现原行为。预算达到 1000 ms 时沿用原有复核策略。守卫同时作用于 CLI、常驻 `serve` 和 iOS 原生调用。
+
 用同一局面、历史、模型、线程数与用时对照。下例单独开启前向剪枝。比赛计划的 `search` 可设置共享布尔值，`players.a.search` 和 `players.b.search` 可按引擎覆盖，换色后仍跟随同一引擎。带 `--profile` 时，`root_rechecks` 统计尝试复核首选变化的次数，`root_recheck_nodes` 统计这些复核实际访问的节点，包含超时前已完成的工作。总节点数 `nodes` 已包含复核节点。
 
 ```powershell
@@ -280,3 +282,28 @@ npx eas-cli@latest build --platform ios --profile preview
 模拟器包在 Mac 的 iOS 模拟器中运行。preview 是含 JS bundle 的独立内测包，真机安装需要 Apple 签名和已登记设备。首次绑定 EAS 项目时确认应用标识 `com.chessgames.xiangqi` 与 Apple 团队匹配。C++ 或桥接变动后重新构建安装包。
 
 真机验收：关闭网络后开局，确认 AI 上一步标为 C++；搜索时悔棋、切到后台再返回；连续走四子残局，确认距离、缓存命中和内存占用。桌面回归中的单马对士用例从 34 手递减至终局。
+
+## Pikafish 离线引擎（仅内部使用）
+
+`pikafish/` 是 [Pikafish](https://github.com/official-pikafish/Pikafish) 源码的裁剪副本（GPLv3，许可见 `pikafish/Copying.txt`），与自研引擎一起编进同一个静态 framework，**仅用于内部/不上架构建**。删除了 `main.cpp` 与 `universal/` 入口，改为通过 `Stockfish::Engine` 类 API 直接调用，不启动子进程、不走 UCI 协议、不联网。
+
+### 首次准备
+
+NNUE 网络**不随包**（约 47.98 MiB）。通过 iTunes/Finder 文件共享或「文件」App，把与源码匹配的 `pikafish.nnue`（50,308,806 字节，sha256 前缀 `071aefc0`）放入本 App 的 `Documents` 目录。`app.json` 已开启 `UIFileSharingEnabled` 与 `LSSupportsOpeningDocumentsInPlace`。桥接把网络路径作为 `Engine` 构造参数（等价 argv0），使 `binaryDirectory` 指向 Documents，构造时 `get_default_network()` 就直接加载并常驻；随后调 `verify_network()` 确认，加载失败会抛异常而不是 `exit()` 杀掉 App。这条路径避免了额外一次 61 MiB 的网络拷贝。之后全程离线。
+
+### 使用
+
+在「AI 引擎」里给红/黑任一方选 `Pikafish`。`XQPikafishBridge` 复用 `begin/cancel/search` 契约的并行版本（`pikafishBegin/pikafishCancel/searchPikafish`），与自研桥共用串行队列。输入十六进制 10×9 棋盘转成 UCCI FEN，输出 `bestmove e2c0` 转成 4 位 `fxfytxty`。
+
+### 与自研引擎的口径差异
+
+- 规则时限：Pikafish 120 半回合判和、本项目 60，桥接把 `quietPlies` 乘 2 传入 FEN 的 rule60（上限 119）。
+- 评分：返回 Pikafish 内部单位，**与本项目 score 不可比**，仅作相对显示；`timing.path` 仍记为 `cpp` 以复用现有 UI 逻辑。
+- 不支持 `banned`、`reversible`、`history` 禁令与 `hintDepth` 定深提示；`blindTest` 会报错。对手回合思考（ponder）也不对 Pikafish 启用。
+- 资源限制：`Threads=1`、`Hash=8 MiB`，NNUE 常驻约 61 MiB。
+
+### 构建与验证状态
+
+Xcode 编译参数在 `XiangqiEngine.podspec`：`PIKAFISH_NO_SHM=1`（沙盒内不走 POSIX 共享内存，走本地内存回退）、`USE_NEON=8`、`IS_64BIT=1`；**不定义 `USE_NEON_DOTPROD`**，以保留 iOS 16.4 部署目标下 A11 设备的兼容性。C++17、`-O3`、编译与链接均 `-flto`。
+
+本机为 Windows 且无 Xcode，`arm64-apple-ios` 静态库与真机 nps 尚未实测，需在 EAS Build / Mac 上完成。已在本机验证：`npx tsc --noEmit` 与 `npx expo lint` 通过；改动过的 Pikafish 源码与桥接所用 C++ API 经 `g++ -std=c++17 -fsyntax-only` 检查通过；FEN 往返转换与 `bestmove` 映射经 `pikafish.exe` 实测（案例局面 `000c00000/…/000450000` 往返一致，Pikafish `bestmove f7d6` → 项目 `5233`，在 `chess-cpp legal` 的合法着法表内）。
