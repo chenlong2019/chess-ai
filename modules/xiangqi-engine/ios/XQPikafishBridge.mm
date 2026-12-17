@@ -10,12 +10,16 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -69,11 +73,33 @@ NSString *projectMove(NSString *uci) {
     return [NSString stringWithFormat:@"%d%d%d%d", fx, 9 - r1, tx, 9 - r2];
 }
 
+// Project "fx fy tx ty" -> UCCI "e2c0", for `position fen ... moves <uci>`.
+NSString *ucciMove(NSString *move) {
+    if (move.length != 4) return nil;
+    const int fx = [move characterAtIndex:0] - '0';
+    const int fy = [move characterAtIndex:1] - '0';
+    const int tx = [move characterAtIndex:2] - '0';
+    const int ty = [move characterAtIndex:3] - '0';
+    if (fx < 0 || fx > 8 || tx < 0 || tx > 8 || fy < 0 || fy > 9 || ty < 0 || ty > 9) return nil;
+    return [NSString stringWithFormat:@"%c%d%c%d", 'a' + fx, 9 - fy, 'a' + tx, 9 - ty];
+}
+
+struct Candidate {
+    std::string move;
+    int score = 0;
+    int depth = 0;
+    int matePlies = -1;  // -1 means a centipawn score
+};
+
 struct Snapshot {
     std::string bestmove;
     int score = 0;
     int depth = 0;
+    int maxDepth = 0;  // deepest completed iteration across all MultiPV lines
+    int matePlies = -1;
     std::uint64_t nodes = 0;
+    std::mutex mutex;
+    std::map<std::size_t, Candidate> candidates;  // keyed by InfoFull::multiPV
 };
 
 void setOption(SF::Engine &engine, const std::string &name, const std::string &value) {
@@ -184,24 +210,60 @@ void setOption(SF::Engine &engine, const std::string &name, const std::string &v
         if (!fen) throw std::invalid_argument("invalid board encoding");
 
         int budget = std::clamp([input[@"timeMs"] intValue], 1, 60000);
+        const BOOL hints = [input[@"hints"] boolValue];
+        const BOOL quick = [input[@"quick"] boolValue];
+        const int multiPv = hints ? std::clamp([input[@"multiPv"] intValue], 1, 32) : 1;
         NSNumber *hintDepth = input[@"hintDepth"];
         if (hintDepth && [hintDepth isKindOfClass:[NSNumber class]])
             throw std::invalid_argument("Pikafish engine does not support fixed-depth hints");
 
-        auto err = _engine->set_position([fen UTF8String], {});
+        // The incremental scheduler deepens one root move at a time and needs
+        // every MultiPV line from the quick scan, even shallower iterations.
+        std::vector<std::string> moves;
+        id rawMoves = input[@"moves"];
+        if ([rawMoves isKindOfClass:[NSArray class]]) {
+            if ([(NSArray *)rawMoves count] > 128) throw std::invalid_argument("too many moves");
+            for (id item in (NSArray *)rawMoves) {
+                if (![item isKindOfClass:[NSString class]]) throw std::invalid_argument("invalid moves");
+                NSString *uci = ucciMove((NSString *)item);
+                if (!uci) throw std::invalid_argument("invalid move code");
+                moves.push_back([uci UTF8String]);
+            }
+        }
+        auto err = _engine->set_position([fen UTF8String], moves);
         if (err.has_value()) throw std::runtime_error("invalid position: " + std::string([fen UTF8String]));
+        setOption(*_engine, "MultiPV", std::to_string(multiPv));
 
         auto snapshot = std::make_shared<Snapshot>();
         _engine->set_on_start([] {});
         _engine->set_on_iter([](const SF::Engine::InfoIter &) {});
         _engine->set_on_update_no_moves([](const SF::Engine::InfoShort &) {});
-        _engine->set_on_update_full([snapshot](const SF::Engine::InfoFull &info) {
-            snapshot->depth = info.depth;
-            snapshot->nodes = info.nodes;
+        _engine->set_on_update_full([snapshot, hints](const SF::Engine::InfoFull &info) {
+            int score = 0, matePlies = -1;
             if (info.score.is<SF::Score::InternalUnits>())
-                snapshot->score = info.score.get<SF::Score::InternalUnits>().value;
-            else if (info.score.is<SF::Score::Mate>())
-                snapshot->score = info.score.get<SF::Score::Mate>().plies > 0 ? 100000 : -100000;
+                score = info.score.get<SF::Score::InternalUnits>().value;
+            else if (info.score.is<SF::Score::Mate>()) {
+                const int plies = info.score.get<SF::Score::Mate>().plies;
+                score = plies > 0 ? 100000 : -100000;
+                matePlies = std::abs(plies);
+            }
+            std::lock_guard<std::mutex> lock(snapshot->mutex);
+            snapshot->depth = info.depth;
+            snapshot->maxDepth = std::max(snapshot->maxDepth, info.depth);
+            snapshot->nodes = info.nodes;
+            if (!hints) {
+                snapshot->score = score;
+                snapshot->matePlies = matePlies;
+                return;
+            }
+            // Keep the deepest iteration for each MultiPV line. The first token
+            // of the PV is that line's root move in UCCI coordinates.
+            const std::string_view pv = info.pv;
+            const std::string root = std::string(pv.substr(0, pv.find(' ')));
+            if (root.empty()) return;
+            auto it = snapshot->candidates.find(info.multiPV);
+            if (it == snapshot->candidates.end() || info.depth >= it->second.depth)
+                snapshot->candidates[info.multiPV] = Candidate{root, score, info.depth, matePlies};
         });
         _engine->set_on_bestmove([snapshot](std::string_view best, std::string_view) {
             snapshot->bestmove.assign(best);
@@ -217,10 +279,34 @@ void setOption(SF::Engine &engine, const std::string &name, const std::string &v
         NSString *move = projectMove([NSString stringWithUTF8String:snapshot->bestmove.c_str()]);
         if (!move) throw std::runtime_error("Pikafish returned no best move");
         const int elapsedMs = int(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count());
-        // score is in Pikafish internal units and is NOT comparable with the
-        // project's own evaluation; it is only displayed as a relative number.
-        return @{@"move": move, @"score": @(snapshot->score), @"depth": @(snapshot->depth),
-                 @"nodes": @(snapshot->nodes), @"threads": @1, @"elapsedMs": @(elapsedMs)};
+        // multiPV 1 is reported at every completed depth, so its last score
+        // belongs to maxDepth. Every candidate must be scored at that same
+        // layer; shallower iterations are dropped instead of being mixed in.
+        NSMutableDictionary *reply = [@{@"move": move, @"score": @(snapshot->score), @"depth": @(snapshot->maxDepth),
+            @"nodes": @(snapshot->nodes), @"threads": @1, @"elapsedMs": @(elapsedMs)} mutableCopy];
+        if (snapshot->matePlies >= 0) reply[@"matePlies"] = @(snapshot->matePlies);
+        if (hints) {
+            NSMutableArray *rows = [NSMutableArray array];
+            {
+                std::lock_guard<std::mutex> lock(snapshot->mutex);
+                const int topDepth = snapshot->maxDepth;
+                for (const auto &[index, candidate] : snapshot->candidates) {
+                    (void)index;
+                    if (!quick && candidate.depth < topDepth) continue;
+                    NSString *code = projectMove([NSString stringWithUTF8String:candidate.move.c_str()]);
+                    if (!code) continue;
+                    NSMutableDictionary *row = [@{@"move": code, @"score": @(candidate.score),
+                                                  @"depth": @(candidate.depth)} mutableCopy];
+                    if (candidate.matePlies >= 0) row[@"matePlies"] = @(candidate.matePlies);
+                    [rows addObject:row];
+                }
+            }
+            reply[@"candidates"] = rows;
+        }
+        // Score is a UCI centipawn value (or a mate marker normalized by the
+        // client). It is not interchangeable with the project's evaluation
+        // scale, but shares its sign convention: positive favours side to move.
+        return reply;
     } catch (const std::exception &e) {
         return @{@"error": @(e.what())};
     }

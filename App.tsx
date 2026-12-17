@@ -5,6 +5,7 @@ import { Redirect, router, Stack, useFocusEffect, usePathname, useLocalSearchPar
 import { FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Switch, Text as NativeText, TextInput, type TextProps, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usesCpp, usesPikafish } from './src/xiangqi/analysisClient';
+import { analysisEngineLabels, analysisEngineName, availableAnalysisEngines, type AnalysisEngine } from './src/xiangqi/analysisEngine';
 import { engineLabels, gameEngine, searchLabel, swapEngines, tableResultText, usesOpeningBooks, type EngineSettings } from './src/xiangqi/gameEngine';
 import { advanceStudyReview, readGameRecord, restoreGameRecord, reviewCheckNotice, useGame, type Settings } from './src/xiangqi/useGame';
 import { defaultAILevel, editMoveTime, effectiveMoveTimeMs, levelMoveTimesMs, moveTimePresets, newGameMoveTime, sampleSummary, selectedMoveTime, type MoveTimeDraft } from './src/xiangqi/moveTime';
@@ -643,9 +644,34 @@ function EngineChoices({settings, change}: {settings: Settings; change: (patch: 
     <Text style={styles.status}>自动（默认）优先使用 C++，不可用时改用本地 JS。指定引擎后，搜索失败会暂停对局。</Text>
     {!usesCpp && forcedCpp && <Text accessibilityRole="alert" style={styles.engineAlert}>当前设备没有 C++ 引擎。请选择自动或 JS 引擎。</Text>}
     {!usesPikafish && forcedPikafish && <Text accessibilityRole="alert" style={styles.engineAlert}>当前设备没有 Pikafish 引擎。请选择其他引擎。</Text>}
-    {usesPikafish && forcedPikafish && <Text style={styles.status}>Pikafish 为离线引擎：首次使用需通过文件共享把 pikafish.nnue 放入本 App 的 Documents 目录，此后无需联网。</Text>}
+    {usesPikafish && forcedPikafish && <Text style={styles.status}>{Platform.OS === 'web'
+      ? '网页端 Pikafish 由本机的 pikafish:serve 服务提供，引擎与 NNUE 权重均不上传。'
+      : 'Pikafish 为离线引擎：首次使用需通过文件共享把 pikafish.nnue 放入本 App 的 Documents 目录，此后无需联网。'}</Text>}
     {(settings.redEngine !== 'auto' || settings.blackEngine !== 'auto') &&
       <Text style={styles.status}>指定引擎会跳过开局谱和云库，自弈时对双方生效。</Text>}
+  </View>;
+}
+
+function AnalysisEngineChoices({value, change}: {value: AnalysisEngine; change: (engine: AnalysisEngine) => void}) {
+  const styles = useStyles();
+  return <View style={styles.settingBlock}>
+    <Text accessibilityRole="header" style={styles.sectionTitle}>分析引擎</Text>
+    <View style={styles.engineGroup}>
+      <View style={styles.engineRow} accessibilityRole="radiogroup" accessibilityLabel="分析引擎">
+        {availableAnalysisEngines().map(choice => {
+          const selected = value === choice;
+          const label = choice === 'auto' ? '自动' : analysisEngineLabels[choice];
+          return <Pressable key={choice} accessibilityRole="radio" accessibilityLabel={label}
+            aria-checked={selected} accessibilityState={{checked:selected}} onPress={()=>change(choice)}
+            style={({pressed})=>[styles.engineOption, selected && styles.active, pressed && styles.pressed]}>
+            <Text style={[styles.engineText, selected && styles.activeText]}>{label}</Text>
+          </Pressable>;
+        })}
+      </View>
+    </View>
+    <Text style={styles.status}>打谱的局势图、自我分析按此引擎搜索；候选着法与评分也按此引擎，Pikafish 用 MultiPV 给出 NNUE 评分，C++/JS 沿用本地候选快评。与对弈 AI 的选择相互独立。</Text>
+    {value === 'pikafish' && !usesPikafish &&
+      <Text accessibilityRole="alert" style={styles.engineAlert}>当前设备没有 Pikafish 引擎。请选择其他引擎。</Text>}
   </View>;
 }
 
@@ -733,6 +759,7 @@ export function PreferencesScreen(){
       </View>
       <View style={columns ? entryStyles.column : entryStyles.stack}>
         <EngineChoices settings={game.settings} change={change}/>
+        <AnalysisEngineChoices value={game.settings.analysisEngine} change={analysisEngine=>change({analysisEngine})}/>
         {(game.settings.redEngine !== 'js' || game.settings.blackEngine !== 'js') &&
           <PonderSetting enabled={game.settings.ponder===true} change={ponder=>change({ponder})}/>}
         <BookSettings settings={game.settings} change={change}/>
@@ -1122,7 +1149,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   // Never send a variation to the trend engine while changing pages or restoring a saved position.
   const review=mainOnly && lineIndex!==-1 ? null : loadedReview;
   const lines=mainOnly ? undefined : parsed?.variations;
-  const analysis=useReviewAnalysis(review,page,cursor,page==='analysis'?analysisMode:'normal');
+  const analysis=useReviewAnalysis(review,page,cursor,page==='analysis'?analysisMode:'normal',game.settings.analysisEngine);
   const {playing,toggle,stop,select:seek}=useReplayPlayback(cursor,review?.history.length??0,setCursor);
   const {previous,next}=useMemo(()=>dialog==='jump' && lines?.length
     ? variationNeighbors(lines,lineIndex,cursor,parsed?.moves.length) : {previous:null,next:null},
@@ -1334,10 +1361,12 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     <TrendPanel height={height} points={analysis.points} cursor={cursor} length={review.history.length}
       onSelect={select} error={analysis.error} onRetry={analysis.retry}
       refreshing={analysis.refreshing} onReanalyze={reanalyze} onReanalyzeAll={()=>{pauseReview();analysis.reanalyzeAll();}}
-      timeMs={analysis.timeMs} onOpenTime={openTrendTime} analyzingPly={analysis.analyzingPly} onStop={analysis.stopAnalysis}/> : undefined;
+      timeMs={analysis.timeMs} onOpenTime={openTrendTime} analyzingPly={analysis.analyzingPly} onStop={analysis.stopAnalysis}
+      engine={analysisEngineName(game.settings.analysisEngine)}/> : undefined;
   const details=<>
     {review && page==='analysis' && <SelfAnalysisPanel result={analysis.result} turn={position?.turn??review.turn} busy={analysis.busy}
       error={analysis.error} onRetry={analysis.retry} refreshing={analysis.refreshing} onReanalyze={reanalyze}
+      engine={analysisEngineName(game.settings.analysisEngine)}
       onPlayMove={best && !saving && !conflict ? ()=>studyPress(best.to,best.from) : undefined}/>}
     {roomy && review && page==='record' && !notation.length && <Text style={styles.status}>在棋盘上走子，开始推演。着法会按顺序显示在这里。</Text>}
     {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.status}>{feedback}</Text>}
@@ -1353,6 +1382,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     <ReviewMenu page={page} onSelectPage={selectPage} showPages={!roomy} lines={lines} lineIndex={lineIndex} onSelectLine={selectLine}
       trendTimeMs={analysis.timeMs} onOpenTime={openTrendTime}
       mode={analysisMode} onModeChange={setAnalysisMode} showHints={showAnalysisArrow} onShowHintsChange={setShowAnalysisArrow}
+      analysisEngine={game.settings.analysisEngine} onAnalysisEngineChange={game.setAnalysisEngine}
       onOpen={pauseReview}>{close=><>
         {record && <Text style={styles.recordTitle}>{record.title}</Text>}
         {(review.pgnHeaders?.Red || review.pgnHeaders?.Black) && <Text style={styles.status}>
@@ -1547,16 +1577,8 @@ export default function App() {
             </View>
           </View>}
           {hold && <Button label="继续对局" onPress={()=>setHold(false)}/>}
-          {game.settings.showScore && (
-            game.liveEvaluation ? <Text>AI 搜索中　评分 {formatScore(game.liveEvaluation.score, game.turn)}　深度 {game.liveEvaluation.depth} 层</Text>
-              : game.lastAI && <Text>{searchLabel(game.lastAI.sample.timing)} 上一步　{game.lastAI.name}　{game.lastAI.evaluation
-                ? `评分 ${formatScore(game.lastAI.evaluation.score, game.lastAI.turn)}　${game.lastAI.sample.timing?.graph ? (game.lastAI.sample.timing.graph.distance === null ? '残局图和棋' : '距终局 ' + game.lastAI.sample.timing.graph.distance + ' 手') : '深度 ' + game.lastAI.evaluation.depth + ' 层'}`
-                : game.lastAI.sample.timing?.book === 'chessdb-opening' ? '云库开局'
-                : game.lastAI.sample.timing?.book === 'chessdb-endgame' ? '云库残局'
-                : game.lastAI.sample.timing?.tablebase ? tableResultText(game.lastAI.sample.timing.tablebase)
-                : game.lastAI.sample.timing?.path === 'local' ? (game.lastAI.sample.timing.localOutcome===1?'已验证保胜':game.lastAI.sample.timing.localOutcome===0?'已验证守和':'已验证最优应对')
-                : game.lastAI.sample.source === 'book' ? '开局谱' : game.lastAI.sample.source === 'forced' ? '唯一合法着' : '备用着法 · 暂无评分'}</Text>
-          )}
+          {game.settings.showScore && game.analysisScore &&
+            <Text>{game.analysisScore.engine} 评估　评分 {formatScore(game.analysisScore.score, game.turn)}　深度 {game.analysisScore.depth} 层</Text>}
           {game.settings.candidatePanel && <MoveAnalysis moves={game.candidates} turn={game.turn}
             finished={game.finished} computer={game.settings[game.turn] === 'ai'} />}
           {game.showHints && <View>
@@ -1613,6 +1635,7 @@ export default function App() {
               <Choice label={dialog === 'new' ? '先手方' : '行棋方'} options={['红方', '黑方']}
                 value={side === 'red'} change={red => setSide(red ? 'red' : 'black')} />
               <EngineChoices settings={draft} change={patch=>setDraft(current=>({...current,...patch}))}/>
+              <AnalysisEngineChoices value={draft.analysisEngine} change={analysisEngine=>setDraft(current=>({...current,analysisEngine}))}/>
               {usesCpp && ((draft.red==='ai' && draft.redEngine!=='js') || (draft.black==='ai' && draft.blackEngine!=='js')) &&
               <View style={styles.row}><Text style={styles.label}>C++ 线程</Text>
                 {(['auto', 1, 2, 4] as const).map(n => <Pressable key={n} accessibilityRole="radio"

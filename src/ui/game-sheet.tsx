@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usesCpp } from '../xiangqi/analysisClient';
+import { analysisEngineLabels, availableAnalysisEngines, type AnalysisEngine } from '../xiangqi/analysisEngine';
 import type { PieceColor } from '../xiangqi/types';
 import type { Settings, useGame } from '../xiangqi/useGame';
 import { effectiveMoveTimeMs, moveTimePresets, sampleSummary } from '../xiangqi/moveTime';
@@ -25,6 +26,8 @@ function Choice<T extends string | number>({ label, value, options, change }: {
 const players: [Settings['red'], string][] = [['human', '玩家'], ['ai', 'AI 电脑']];
 const sides: [PieceColor, string][] = [['red', '红方'], ['black', '黑方']];
 const threads: [Settings['cppThreads'], string][] = [['auto', '自动'], [1, '1 线程'], [2, '2 线程']];
+const analysisEngines: [AnalysisEngine, string][] = availableAnalysisEngines().map(choice =>
+  [choice, choice === 'auto' ? '自动' : analysisEngineLabels[choice]]);
 
 interface Props {
   mode: SheetMode; visible: boolean; draft: Settings; setDraft: (draft: Settings) => void;
@@ -76,6 +79,8 @@ export function GameSheet({ mode, visible, draft, setDraft, side, setSide, sampl
             </FieldGroup.Section>
             <FieldGroup.Section title="引擎">
               {usesCpp && <Choice label="搜索线程" value={draft.cppThreads} options={threads} change={cppThreads => setDraft({ ...draft, cppThreads })} />}
+              <Choice label="分析引擎" value={draft.analysisEngine} options={analysisEngines}
+                change={analysisEngine => setDraft({ ...draft, analysisEngine })} />
               <Choice label="AI 每步搜索时间" value={moveTime} options={timeOptions} change={moveTimeMs =>
                 setDraft({ ...draft, moveTimeMs, customMoveTime: !moveTimePresets.some(ms => ms === moveTimeMs) })} />
             </FieldGroup.Section>

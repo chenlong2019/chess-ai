@@ -114,10 +114,11 @@ interface TrendProps extends RefreshProps {
   onSelect: (ply: number) => void;
   error?: string;
   onRetry?: () => void;
+  engine?: string;
 }
 
 export function TrendPanel({height, points, cursor, length, onSelect, error, onRetry, refreshing, onReanalyze,
-  timeMs, analyzingPly, onReanalyzeAll, onStop, onOpenTime}: TrendProps) {
+  timeMs, analyzingPly, onReanalyzeAll, onStop, onOpenTime, engine}: TrendProps) {
   const colors = useAppearance();
   const red = colors.dark ? colors.danger : COLORS.red;
   const [width, setWidth] = useState(0);
@@ -143,6 +144,7 @@ export function TrendPanel({height, points, cursor, length, onSelect, error, onR
   const progress = analyzingPly !== null && points[analyzingPly]
     ? analyzingPly ? `重算第 ${analyzingPly} 手` : '重算开局'
     : completed === points.length ? '主线 · 分析完成' : `已分析 ${completed}/${points.length} 个局面`;
+  const engineTag = engine ? ' · ' + engine + ' 评估' : '';
   const compact = width > 0 && width < 300;
   function action(label:string, onPress:() => void, disabled=false, text=label) {
     return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
@@ -170,7 +172,7 @@ export function TrendPanel({height, points, cursor, length, onSelect, error, onR
     {error ? <SearchError error={error} onRetry={onRetry}/> : <View style={styles.row}>
       <Text style={[styles.value, compact && styles.compactValue, {color:colorFor(current?.redScore ?? 0)}]}>{status}</Text>
       <View style={styles.progress}>
-        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.caption, {color:colors.secondaryText}]}>{progress}</Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.caption, {color:colors.secondaryText}]}>{progress + engineTag}</Text>
         {analyzingPly !== null && <Pressable accessibilityRole="button" accessibilityLabel="停止分析" onPress={onStop}
           style={({pressed}) => [styles.smallButton, pressed && styles.pressed]}>
           <Text style={[styles.actionText, {color:colors.accent}]}>停止</Text>
@@ -218,14 +220,16 @@ interface AnalysisProps extends RefreshProps {
   error?: string;
   onRetry?: () => void;
   onPlayMove?: () => void;
+  engine?: string;
 }
 
-export function SelfAnalysisPanel({result, turn, busy, error, onPlayMove, onRetry, refreshing, onReanalyze}: AnalysisProps) {
+export function SelfAnalysisPanel({result, turn, busy, error, onPlayMove, onRetry, refreshing, onReanalyze, engine}: AnalysisProps) {
   const colors = useAppearance();
   const red = colors.dark ? colors.danger : COLORS.red;
   const move = result?.move;
   const reply = result?.reply;
   return <View style={[styles.panel, {backgroundColor: colors.surface}]}>
+    {!!engine && <Text style={[styles.caption, {color:colors.secondaryText}]}>{engine + ' 评估'}</Text>}
     <View style={styles.row}>
       <Text style={[styles.value, {color: (result?.redScore ?? 0) > 0 ? red : colors.text}]}>
         {result ? scoreText(result) : busy ? '分析中…' : '暂无评分'}

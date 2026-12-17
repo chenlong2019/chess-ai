@@ -3,6 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { moveKey } from './engine/repetition';
+import { analysisEngineSetting, type AnalysisEngine } from './analysisEngine';
 import { analyzeReviewLine, analyzeReviewPosition, defaultTrendTimeMs, validTrendTimeMs,
   type ReviewAnalysisMode, type ReviewAnalysisResult } from './reviewAnalysis';
 import { encode } from './setup';
@@ -42,7 +43,9 @@ function lineKey(review: Review) {
     review.history.map(({move:{from,to}}) => moveKey(from.col, from.row, to.col, to.row))]);
 }
 
-export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: number, mode: ReviewAnalysisMode) {
+export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: number,
+  mode: ReviewAnalysisMode, analysisEngine: AnalysisEngine = 'auto') {
+  const engine = analysisEngineSetting({analysisEngine}).analysisEngine;
   const [active, setActive] = useState(false);
   useFocusEffect(useCallback(() => {
     const sync = (state: string | null) => setActive(state !== 'background' && state !== 'inactive');
@@ -54,8 +57,9 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
   const trendTime = useTrendTime();
   const timeMs = page === 'trend' ? trendTime.ms ?? defaultTrendTimeMs : defaultTrendTimeMs;
   const line = useMemo(() => review && lineKey(review), [review]);
-  // Trend points use one engine search per position. Self-analysis shares its time between two moves.
-  const key = (page === 'analysis' ? 'line/' + mode : 'score/' + timeMs) + '/' + line;
+  // Scores from different engines are not comparable, so each engine keeps
+  // its own cache. Same for the trend budget and the self-analysis mode.
+  const key = (page === 'analysis' ? 'line/' + mode : 'score/' + timeMs) + '/' + engine + '/' + line;
   const count = review ? review.history.length + 1 : 0;
   const empty = useMemo<LineAnalysis>(() => ({points: new Array(count), errors:{}}), [count]);
   const [cache, setCache] = useState(() => new Map<string, LineAnalysis>());
@@ -64,7 +68,7 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
 
   // Browsing a chart must not restart a full scan or turn a single search into a scan.
   const selfPly = page === 'analysis' ? ply : null;
-  const scope = useMemo(() => ({line, mode, selfPly, page}), [line, mode, selfPly, page]);
+  const scope = useMemo(() => ({line, mode, selfPly, page, engine}), [line, mode, selfPly, page, engine]);
   type Run = {scope: typeof scope} & ({kind:'auto' | 'single'; ply:number} | {kind:'all' | 'paused'});
   const [plan, setPlan] = useState<Run>();
   const run = plan?.scope === scope ? plan : undefined;
@@ -93,8 +97,8 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
     const task = page === 'analysis'
       ? analyzeReviewLine(review,target,mode,controller.signal,point => {
           if (!controller.signal.aborted) setProgress({scope,run,point});
-        })
-      : analyzeReviewPosition(review,target,timeMs,controller.signal);
+        }, engine)
+      : analyzeReviewPosition(review,target,timeMs,controller.signal,engine);
     task.then(point => {
       if (controller.signal.aborted) return;
       setCache(previous => {
@@ -115,7 +119,7 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
       });
     });
     return () => { controller.abort(); running.current = null; };
-  }, [review, target, mode, timeMs, key, empty, searching, run, page, scope]);
+  }, [review, target, mode, timeMs, key, empty, searching, run, page, scope, engine]);
 
   function clearError(index: number) {
     if (!errors[index]) return;

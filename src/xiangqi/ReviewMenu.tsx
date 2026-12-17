@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from './AppIcon';
+import { analysisEngineLabels, availableAnalysisEngines, type AnalysisEngine } from './analysisEngine';
 import { ReplayButton } from './ReplayNavigation';
 import { modalOrientations } from './windowLayout';
 import { useAppearance } from './appearance';
@@ -21,6 +22,8 @@ interface Props {
   onOpenTime: () => void;
   mode: ReviewAnalysisMode;
   onModeChange: (mode: ReviewAnalysisMode) => void;
+  analysisEngine: AnalysisEngine;
+  onAnalysisEngineChange: (engine: AnalysisEngine) => void;
   showHints: boolean;
   onShowHintsChange: (enabled: boolean) => void;
   onOpen: () => void;
@@ -178,7 +181,7 @@ function RecordActions({children, onClose}: Pick<Props,'children'> & {onClose: (
 }
 
 export function ReviewMenu({page, onSelectPage, lines, lineIndex, onSelectLine, mode, onModeChange,
-  trendTimeMs, onOpenTime, showHints, onShowHintsChange, onOpen, showPages=true, children}: Props) {
+  analysisEngine, onAnalysisEngineChange, trendTimeMs, onOpenTime, showHints, onShowHintsChange, onOpen, showPages=true, children}: Props) {
   const colors = useAppearance();
   const insets = useSafeAreaInsets();
   const [section, setSection] = useState<'main' | 'lines' | 'actions' | null>(null);
@@ -240,6 +243,10 @@ export function ReviewMenu({page, onSelectPage, lines, lineIndex, onSelectLine, 
                 {showPages && <ReviewPagePicker page={page} onSelectPage={key => {close(); onSelectPage(key);}}/>}
                 {!!lines?.length && <MenuRow label="选择线路" value={activeLine ? branchName(activeLine, lineIndex) : '主线'}
                   onPress={() => setSection('lines')}/>}
+                <Text style={[styles.caption, {color:colors.secondaryText}]}>分析引擎 · 局势图 / 自我分析 / 候选着法 / 评分，独立于对弈 AI</Text>
+                <Options label="分析引擎" value={analysisEngine} onPick={onAnalysisEngineChange}
+                  options={availableAnalysisEngines().map(choice =>
+                    [choice, choice === 'auto' ? '自动' : analysisEngineLabels[choice]] as const)}/>
                 {page === 'trend' && <MenuRow label="每步用时" value={trendTimeMs/1000+' 秒'} onPress={() => close(onOpenTime)}/>}
                 {page === 'analysis' && <>
                   <Text style={[styles.caption, {color:colors.secondaryText}]}>分析用时</Text>

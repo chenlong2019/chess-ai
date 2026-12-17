@@ -1,11 +1,11 @@
-import { requestReviewSearch } from './analysisClient';
+import { searchAnalysisMove, type AnalysisEngine } from './analysisEngine';
 import type { Input } from './analysisJobs';
 import { MATE_SCORE, moveToString } from './engine/chess-ai.js';
 import { isCheck } from './engine/ChessPieceRule.js';
 import { drawReason, reversibleHistory } from './engine/draw.js';
 import { repetitionBans } from './engine/repetition.js';
 import { maxMoveTimeMs } from './moveTime';
-import { completedCppMove, cppMateThreshold } from './ponder';
+import { completedCppMove, cppMateThreshold, legalSearchMove } from './ponder';
 import { encode } from './setup';
 import type { GridPoint } from './types';
 import { advancePosition, findMove, type restoreGameRecord } from './useGame';
@@ -76,7 +76,7 @@ function afterPrediction(position: ReviewPosition, move: Prediction): ReviewPosi
 }
 
 async function analyzePosition(position: ReviewPosition, deadline: number, budget: number,
-  signal: AbortSignal, fixedSearchMs?: number): Promise<ReviewAnalysisResult> {
+  signal: AbortSignal, engine: AnalysisEngine, fixedSearchMs?: number): Promise<ReviewAnalysisResult> {
   if (signal.aborted) throw cancelled();
   const {history,board}=position;
   const ply=history.length;
@@ -108,9 +108,9 @@ async function analyzePosition(position: ReviewPosition, deadline: number, budge
   signal.addEventListener('abort', cancel, {once:true});
   const timer = setTimeout(() => stop(timedOut()), remaining);
   try {
-    const result = await Promise.race([requestReviewSearch(input, controller.signal), stopped]);
+    const result = await Promise.race([searchAnalysisMove(engine, input, controller.signal), stopped]);
     if (signal.aborted) throw cancelled();
-    const move = completedCppMove(input, result);
+    const move = result.timing.path === 'cpp' ? completedCppMove(input, result) : legalSearchMove(input, result?.best);
     if (!move || !result.best) throw Error('C++ 未返回已完成搜索的合法着法');
     const {score,depth} = result.best;
     const provenMate = Math.abs(score) >= cppMateThreshold;
@@ -124,30 +124,32 @@ async function analyzePosition(position: ReviewPosition, deadline: number, budge
   }
 }
 
-export async function analyzeReviewPosition(review: Review, ply: number, mode: ReviewAnalysisMode | number, signal: AbortSignal) {
+export async function analyzeReviewPosition(review: Review, ply: number, mode: ReviewAnalysisMode | number,
+  signal: AbortSignal, engine: AnalysisEngine = 'auto') {
   if (typeof mode === 'number') {
     if (!validTrendTimeMs(mode)) throw Error('每步用时应为 0.05 至 60 秒');
     // Allow for native bridge or HTTP latency without subtracting it from a short engine search.
-    return analyzePosition(positionAt(review,ply), performance.now()+mode+500, mode, signal, mode);
+    return analyzePosition(positionAt(review,ply), performance.now()+mode+500, mode, signal, engine, mode);
   }
   const budget=budgets[mode];
-  return analyzePosition(positionAt(review,ply), performance.now()+budget, budget, signal);
+  return analyzePosition(positionAt(review,ply), performance.now()+budget, budget, signal, engine);
 }
 
 // The chosen move and its conditional reply share one analysis budget. Unused
 // time after a forced or early first move can all be used for the reply.
 export async function analyzeReviewLine(review: Review, ply: number, mode: ReviewAnalysisMode,
-  signal: AbortSignal, onFirst: (point: ReviewAnalysisResult) => void): Promise<ReviewAnalysisResult> {
+  signal: AbortSignal, onFirst: (point: ReviewAnalysisResult) => void,
+  engine: AnalysisEngine = 'auto'): Promise<ReviewAnalysisResult> {
   const start=performance.now(), budget=budgets[mode], deadline=start+budget;
   const position=positionAt(review,ply);
   const firstBudget=Math.floor(budget*2/3);
-  const first=await analyzePosition(position,start+firstBudget,firstBudget,signal);
+  const first=await analyzePosition(position,start+firstBudget,firstBudget,signal,engine);
   if (signal.aborted) throw cancelled();
   if (!first.move) return first;
   onFirst(first);
   const child=afterPrediction(position,first.move);
   try {
-    const answer=await analyzePosition(child,deadline,Math.max(0,deadline-performance.now()),signal);
+    const answer=await analyzePosition(child,deadline,Math.max(0,deadline-performance.now()),signal,engine);
     if (signal.aborted) throw cancelled();
     if (answer.move) return {...first,reply:{move:answer.move}};
     return {...first,reply:{terminal:answer.terminal!}};

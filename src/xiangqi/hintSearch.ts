@@ -15,7 +15,7 @@ export async function deepenHint(input: Input, signal: AbortSignal, publish: Pub
   const cppLimit = 64;
   for (let depth = 1; depth <= cppLimit; depth++) {
     if (signal.aborted) return;
-    const result = engine === 'js' ? null : await searchToDepth(input, depth, signal);
+    const result = engine === 'js' || engine === 'pikafish' ? null : await searchToDepth(input, depth, signal);
     if (signal.aborted) return;
     if (!result) {
       if (engine === 'cpp') throw Error('C++ 深度提示暂不可用');

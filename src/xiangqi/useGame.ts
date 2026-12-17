@@ -13,6 +13,7 @@ import { cloudBookPhase } from './cloudBook';
 import type { EndgameLookup } from './endgame/library';
 import { supportsTablebase } from './endgame/tablebase';
 import { effectiveMoveTimeMs, defaultMoveTimeMs, quickMoveMs, selfplayDelayMs, waitForTurnTime } from './moveTime';
+import { analysisEngineName, analysisEngineSetting, hasIndependentScore, requestAnalysisScore, runEngineCandidateAnalysis, type AnalysisEngine } from './analysisEngine';
 import { engineLabels, engineSettings, gameEngine, searchGameMove, swapEngines, usesOpeningBooks, type EngineSettings } from './gameEngine';
 import { deepenHint } from './hintSearch';
 import { formatHint, rankCandidates, type HintResult, type RankedMove } from './candidateMoves';
@@ -26,6 +27,8 @@ import { useGameAudio, type MoveSound } from './useGameAudio';
 import { maxRecordChars, parseRecordText, updatedAnnotations, type Annotations, type GameRecord, type GameResult } from './recordFormat';
 
 export interface Settings extends EngineSettings {
+  /** Study/analysis engine, independent of the playing AI engines. */
+  analysisEngine: AnalysisEngine;
   level?: number;
   defaultLevel?: number;
   showTargets?: boolean;
@@ -299,7 +302,7 @@ function gameAtPly(line: Game, ply: number | null) {
 }
 
 const defaultSettings: Settings = {
-  ...engineSettings(), red: 'human', black: 'ai', moveTimeMs: defaultMoveTimeMs, cppThreads: 'auto',
+  ...engineSettings(), analysisEngine: 'auto' as const, red: 'human', black: 'ai', moveTimeMs: defaultMoveTimeMs, cppThreads: 'auto',
   hints: false, candidatePanel: false, showScore: false, predictionArrow: false,
   music: false, soundEffects: true, cloudOpening: false, cloudEndgame: false,
 };
@@ -316,7 +319,8 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
       const session = raw ? JSON.parse(raw) : null;
       const preferences = prefs ? JSON.parse(prefs) : {};
       const base = { ...defaultSettings, candidatePanel:panel==='on', predictionArrow:arrow==='on',
-        music:music==='on', soundEffects:sounds!=='off', ...preferences, ...engineSettings(preferences) };
+        music:music==='on', soundEffects:sounds!=='off', ...preferences, ...engineSettings(preferences),
+        ...analysisEngineSetting(preferences) };
       const restored = session ? restoreGameSession(session,base) : initialGame(base,'red');
       if (active) setGame(restored);
     }
@@ -377,17 +381,54 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
   const [analysis, setAnalysis] = useState<{
     position: typeof searchPosition; moves: RankedMove[];
   } | null>(null);
+  // The candidate panel and the score line each use their own independent
+  // analysis search. Neither follows the playing AI's redEngine/blackEngine
+  // choice, and the score never reads the result of a playing search.
+  const analysisChoice = game.settings.analysisEngine;
+  const independentScore = hasIndependentScore(analysisChoice);
+  const analysisNeeded = quickCandidates || (game.settings.showScore && !independentScore);
   useEffect(() => {
-    if (paused || !firstMove || !quickCandidates) return;
+    if (paused || !firstMove || !analysisNeeded) return;
     let active = true;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       // Native candidate ranking shares the UI thread with delivery of the AI move.
       const timeMs = computer && !selfplay ? Math.min(80, Math.floor(moveBudget / 5)) : 800;
-      const moves = await requestAnalysis('hints', { board, banned, red: turn === 'red', timeMs });
-      if (active) setAnalysis({ position:searchPosition, moves });
+      try {
+        // The scheduler publishes after the quick scan and after every
+        // finished root move; aborting this effect stops the loop before the
+        // next single-PV request is sent.
+        await runEngineCandidateAnalysis(analysisChoice, {board, banned, red: turn === 'red', timeMs,
+          ...(analysisChoice === 'pikafish' ? {history: game.history.map(step => step.hash),
+            reversible: reversibleHistory(board, turn, game.history)} : {})},
+        moves => { if (active) setAnalysis({ position:searchPosition, moves }); }, controller.signal);
+      } catch { /* Keep the previous ranking when a speculative search fails. */ }
     }, computer && !selfplay ? 0 : 245);
-    return () => { active = false; clearTimeout(timer); };
-  }, [board, banned, paused, firstMove, turn, quickCandidates, searchPosition, computer, selfplay, moveBudget]);
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
+  }, [board, banned, paused, firstMove, turn, analysisNeeded, analysisChoice, searchPosition, computer, selfplay,
+    moveBudget, game.history]);
+
+  // A dedicated single-PV search for the on-board score: only the current
+  // position is evaluated, at its own budget (default 1000 ms -> ~20 layers).
+  // This is the reference value that can later judge another engine's moves.
+  const [score, setScore] = useState<{
+    position: typeof searchPosition; score: number; depth: number;
+  } | null>(null);
+  useEffect(() => {
+    if (paused || !firstMove || !game.settings.showScore || !independentScore) return;
+    let active = true;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const result = await requestAnalysisScore(analysisChoice, {board, banned, red: turn === 'red',
+          history: game.history.map(step => step.hash),
+          reversible: reversibleHistory(board, turn, game.history)}, controller.signal);
+        if (active && result) setScore({position: searchPosition, ...result});
+      } catch { /* Keep the previous score when a speculative search fails. */ }
+    }, computer && !selfplay ? 0 : 245);
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
+  }, [board, banned, paused, firstMove, turn, game.settings.showScore, independentScore, analysisChoice,
+    searchPosition, computer, selfplay, game.history]);
 
   const [hint, setHint] = useState<(HintResult & { position: typeof searchPosition }) | null>(null);
   const hintRetry = manualHint ? hintRequest.retry : 0;
@@ -404,14 +445,14 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
         throw Error('提示着法未通过棋规校验');
       const name = moveToString({fx,fy,tx,ty,piece:board[fy][fx]});
       setHint({position:searchPosition, target, proven, move:{from,to,name,depth,score,solved}});
-    }, searchHintToDepth, searchPosition.engine).catch(() => {
+    }, searchHintToDepth, analysisChoice).catch(() => {
       if (!controller.signal.aborted) setHint(current => ({
         ...(current?.position === searchPosition ? current : {}), position:searchPosition,
-        error:searchPosition.engine === 'cpp' ? 'C++ 深度提示不可用，点「提示」重试' : '搜索中断，点「提示」重试',
+        error:analysisChoice === 'cpp' ? 'C++ 深度提示不可用，点「提示」重试' : '搜索中断，点「提示」重试',
       }));
     });
     return () => controller.abort();
-  }, [deepHints, paused, background, searchPosition, banned, bans, pieces, rules, hintRetry]);
+  }, [deepHints, paused, background, searchPosition, banned, bans, pieces, rules, hintRetry, analysisChoice]);
 
   const [progress, setProgress] = useState<{ position: typeof searchPosition; evaluation: SearchEvaluation } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -623,6 +664,9 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
   function flipBoard() {
     setGame(current => ({ ...current, settings: { ...current.settings, flipped: !current.settings.flipped } }));
   }
+  function setAnalysisEngine(analysisEngine: AnalysisEngine) {
+    setGame(current => ({ ...current, settings: { ...current.settings, analysisEngine } }));
+  }
   function apply(settings: Settings, side: PieceColor, fresh: boolean) {
     for (const key of ['music', 'soundEffects'] as const) {
       if (settings[key] !== line.settings[key])
@@ -718,11 +762,21 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
     engine, startEndgame, engineError: computer && !paused && failure?.position === searchPosition ? failure.message : null,
     rematch: selfplay && cursor === null && !firstMove && line.settings.redEngine !== line.settings.blackEngine
       ? () => { setCursor(null); setGame(rematchWithSwappedEngines(line)); } : null,
-    retry: () => { setFailure(null); setAttempt(n => n+1); },
+    retry: () => { setFailure(null); setAttempt(n => n+1); }, setAnalysisEngine,
     length: line.history.length, notation, annotations:line.annotations, setAnnotation, lastName: notation[game.history.length - 1]?.name,
     status: invalidMove?.board===board && firstMove ? (inCheck?'请先应将':'不符合走棋规则') :
       bans.size ? status + ' · ' + [...new Set(bans.values())].join('/') + '须变着' : status, apply, undo, flipBoard,
     liveEvaluation: computer && !paused && progress?.position === searchPosition ? progress.evaluation : null,
+    // Keep the last score on screen until the new position's search finishes:
+    // the text is replaced in place instead of showing a loading placeholder.
+    // A different game id must not inherit the previous game's score.
+    analysisScore: game.settings.showScore && (independentScore
+      ? score && score.position.id === searchPosition.id && Number.isFinite(score.score)
+        ? {score: score.score, depth: score.depth, engine: analysisEngineName(analysisChoice)}
+        : null
+      : analysis?.position === searchPosition && analysis.moves.length
+        ? {score: analysis.moves[0].score, depth: analysis.moves[0].depth, engine: '本地快评'}
+        : null),
     lastAI: game.history.slice().reverse().find(step => step.computer)?.aiReport,
     samples: game.samples, candidates, finished: !firstMove,
     prediction: !paused && !computer && firstMove && (manualHint || game.settings.predictionArrow) ? prediction ?? null : null,

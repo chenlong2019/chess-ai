@@ -3,15 +3,91 @@ import { compute } from './analysisJobs';
 import type { Input, Jobs, OnIteration } from './analysisJobs';
 import { searchTimedJsMove } from './timedJsMove';
 
+import { pikafishCandidateMs, pikafishCandidateResult, pikafishHintRows, pikafishHintsMs, pikafishHintsMultiPv, pikafishMoveResult, pikafishQuickRows, pikafishQuickScanMs, pikafishRequestBody, pikafishScoreMs, type HintRow, type PikafishReply } from './pikafishReply';
+import type { CandidateScore } from './candidateScheduler';
+
 export const usesCpp = true;
-export const usesPikafish = false;
-export async function requestPikafish(_input: Input, _signal: AbortSignal): Promise<Jobs['move']> {
-  throw Error('Pikafish 引擎仅在 iOS 设备上可用');
-}
+/** Web uses the local `npm run pikafish:serve` service instead of a native module. */
+export const usesPikafish = true;
+
 // Web book access is handled by the configured C++ service.
 export const iosCloudBook: ReturnType<typeof import('./cloudBook').createCloudBookLookup> | null = null;
+
 const serviceEndpoint = () => process.env.EXPO_PUBLIC_CHESS_CPP_URL ??
   `http://${window.location.hostname}:${process.env.EXPO_PUBLIC_CHESS_CPP_PORT ?? '8787'}`;
+const pikafishEndpoint = () => process.env.EXPO_PUBLIC_PIKAFISH_URL ??
+  `http://${window.location.hostname}:${process.env.EXPO_PUBLIC_PIKAFISH_PORT ?? '8788'}`;
+const cancelled = () => Object.assign(Error('Search cancelled'), {name:'AbortError'});
+
+async function pikafishService(body: ReturnType<typeof pikafishRequestBody>, signal: AbortSignal): Promise<PikafishReply> {
+  if (signal.aborted) throw cancelled();
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  signal.addEventListener('abort', cancel, {once:true});
+  let timedOut = false;
+  const timeout = setTimeout(() => { timedOut = true; cancel(); }, (body.timeMs ?? 5000) + 5000);
+  try {
+    const response = await fetch(pikafishEndpoint() + '/api/search', {method:'POST',
+      headers:{'Content-Type':'application/json'}, signal: controller.signal, body: JSON.stringify(body)});
+    const data = await response.json();
+    if (signal.aborted || response.status === 499 || data.error === 'cancelled' || data.cancelled === true) throw cancelled();
+    if (!response.ok || data.error) throw Error(data.error || `Pikafish 服务 HTTP ${response.status}`);
+    return data as PikafishReply;
+  } catch (error) {
+    if (signal.aborted || controller.signal.aborted) {
+      if (timedOut) throw Error('Pikafish 服务搜索超时');
+      throw cancelled();
+    }
+    if (error instanceof TypeError) throw Error('无法连接 Pikafish 服务，请先运行 npm run pikafish:serve');
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+export async function requestPikafish(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
+  const budget = input.timeMs ?? 5000;
+  const reply = await pikafishService(pikafishRequestBody(input, {timeMs: budget}), signal);
+  return pikafishMoveResult(reply, input, budget);
+}
+
+export async function requestPikafishHints(input: Input, signal: AbortSignal): Promise<{move: string; score: number; depth: number}[]> {
+  const reply = await pikafishService(pikafishRequestBody(input, {
+    hints: true, multiPv: pikafishHintsMultiPv(), timeMs: pikafishHintsMs(),
+  }), signal);
+  return pikafishHintRows(reply);
+}
+
+/** Web can route incremental candidate searches to the analysis pool. */
+export const supportsCandidateScheduler = true;
+
+/** Short MultiPV snapshot that seeds the candidate list. */
+export async function requestPikafishQuickScan(input: Input, signal: AbortSignal): Promise<HintRow[]> {
+  const reply = await pikafishService(pikafishRequestBody(input, {
+    hints: true, multiPv: pikafishHintsMultiPv(), timeMs: pikafishQuickScanMs(), pool: 'analysis', quick: true,
+  }), signal);
+  return pikafishQuickRows(reply);
+}
+
+/** Single-PV deepening of one root move; score is flipped in pikafishReply. */
+export async function requestPikafishCandidate(input: Input, move: string, signal: AbortSignal): Promise<CandidateScore> {
+  const reply = await pikafishService(pikafishRequestBody(input, {
+    moves: [move], timeMs: pikafishCandidateMs(), pool: 'analysis',
+  }), signal);
+  return pikafishCandidateResult(reply);
+}
+
+/** Web has a dedicated engine pool for the deeper single-PV score search. */
+export const supportsPikafishScore = true;
+
+export async function requestPikafishScore(input: Input, signal: AbortSignal): Promise<{score: number; depth: number}> {
+  const budget = pikafishScoreMs();
+  const reply = await pikafishService(pikafishRequestBody(input, {pool: 'score', timeMs: budget}), signal);
+  const result = pikafishMoveResult(reply, input, budget);
+  if (!result.best) throw Error('Pikafish 未返回评分');
+  return {score: result.best.score, depth: result.best.depth};
+}
 
 export async function requestReviewSearch(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
   try {

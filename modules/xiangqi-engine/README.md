@@ -295,15 +295,56 @@ NNUE 网络**不随包**（约 47.98 MiB）。通过 iTunes/Finder 文件共享�
 
 在「AI 引擎」里给红/黑任一方选 `Pikafish`。`XQPikafishBridge` 复用 `begin/cancel/search` 契约的并行版本（`pikafishBegin/pikafishCancel/searchPikafish`），与自研桥共用串行队列。输入十六进制 10×9 棋盘转成 UCCI FEN，输出 `bestmove e2c0` 转成 4 位 `fxfytxty`。
 
+### 分析引擎（独立于对弈 AI）
+
+打谱与辅助面板使用**单独的** `analysisEngine` 设置（`'auto' | 'cpp' | 'js' | 'pikafish'`，默认 `auto`），与 `redEngine`/`blackEngine` 互不干扰，持久化沿用 `xiangqi.preferences`。设置入口在「对局设置 / 偏好设置」的**分析引擎**和打谱设置弹窗里；设备无 Pikafish 时该选项自动隐藏。影响范围：
+
+| 功能 | 实现 |
+|---|---|
+| 局势图 / 自我分析 | `reviewAnalysis.ts` → `searchAnalysisMove(choice, …)`；`useReviewAnalysis` 的缓存 key 加引擎标识，切换引擎不会串味 |
+| 候选着法面板 | `useGame.ts` → `runEngineCandidateAnalysis(choice, …)` → 共用 `candidateScheduler.ts`；Pikafish 走「0.3s 快扫 + 逐条深搜 + 插入排序」 |
+| 显示评分 | `useGame.ts` → `requestAnalysisScore(choice, …)`：一路**独立单 PV 深搜**，只看当前局面，不读取对弈搜索结果；可作为后续评判自研 C++ 着法的参考分 |
+| 走法提示（深搜） | `deepenHint` 用 `analysisEngine` 而非 `searchPosition.engine`；Pikafish 不支持定深，回退 JS 深搜提示 |
+
+`cpp`/`js`/`auto` 的候选着法与评分沿用本地 `rankMoves` 快评（C++ 引擎无多候选接口）；选 `Pikafish` 时 `MultiPV` 默认 12（可用 `EXPO_PUBLIC_PIKAFISH_MULTIPV` 调整），按 `InfoFull::multiPV` 收集每个 PV 的首着、`score`、`depth`，返回 `candidates`，TS 侧做棋规与 `banned` 过滤后转成 `RankedMove[]`。候选/评分的搜索预算独立于对弈 AI，由 `EXPO_PUBLIC_PIKAFISH_HINTS_MS` 控制（默认 1500ms，iOS/Web 共用）。**评分统一到最高完成层**：桥接与服务记录本次搜索所有 `info depth N` 中的最大值 `maxDepth`，只返回 `depth === maxDepth` 的候选行，主评分取 `multiPV 1` 在该层的分数，回复 `depth` 也报这一层；不同迭代的分数不混排。`pikafishReply.ts` 的 `pikafishHintRows()` 再做一次客户端兜底过滤，兼容旧版服务/桥接。候选条数会随最高层是否完整输出而浮动（通常 12 行，偶尔更少），但候选面板内所有评分始终同层。局势图与自我分析面板会显示实际引擎名。
+
+**增量候选调度（iOS / Web 同一套逻辑）**：`src/xiangqi/candidateScheduler.ts` 把「一次 MultiPV 搜索」换成逐条深搜：先用 `EXPO_PUBLIC_PIKAFISH_SCAN_MS`（默认 300ms）做一次 `quick:true` 的 MultiPV 快扫，拿到全部候选与浅层初值并立即刷新面板；随后按当前顺序取一条未搜的着法，发 `position fen … moves <4位着法>` 的单 PV 搜索（预算 `EXPO_PUBLIC_PIKAFISH_CANDIDATE_MS`，默认 300ms），完成后把该行插入「已深搜区」的正确位置并再次刷新，直到全部候选搜完。快扫保留每个 PV 自己的最深迭代（不做最高层过滤），深搜分数在 `pikafishCandidateResult()` 里取负翻转回行棋方视角，因为 root 已是对手局面；已深搜区内部按分数降序插入排序，待搜区保持快扫顺序，两者不混排。**不设总预算**，循环只由「全部搜完」或世代失效终止。调度器全程**单飞**（任意时刻只有 1 个在途请求），在快扫前、每次发请求前、结果返回后三处校验 `AbortSignal`；`useGame` 的 effect cleanup 一 abort，服务的 `stop` + `waitForIdle()` 排空 `bestmove`，旧调度立即退出、不发下一条。旧原生包缺少 `pikafishCandidateMoves` 常量时 `supportsCandidateScheduler=false`，自动回退到一次性 MultiPV 排名。AI 快速自弈（每步约 1s）时新局面会不断打断尚未搜完的候选轮，面板显示前几条深搜结果 + 浅层初值，属预期行为。
+
+**评分与候选着法各自独立搜索**：`pikafish` 选项下 `supportsPikafishScore` 为真时，`useGame.ts` 不再用候选首选行当评分，而是另发一路 `pool: 'score'` 的单 PV 请求（预算 `EXPO_PUBLIC_PIKAFISH_SCORE_MS`，默认 1000ms），评分与候选的深度因此不必相同；非 `pikafish` 或不支持独立评分的旧原生包仍回退到候选首选行（标签「本地快评」）。评分请求只带当前局面与 `reversible`（rule60），不引用 `liveEvaluation`、`lastAI` 或任何对弈搜索结果，且对弈 AI 的选择不会影响它，因此后续可用这个分数评判自研 C++ 引擎的着法。iOS 与 Web 走同一个 `hasIndependentScore()` / `requestAnalysisScore()` 路由：Web 用第三个引擎进程池，iOS 用 Swift 里第二个 `XQPikafishBridge` 实例 + 专属串行队列 `xiangqi.score`（`pikafishScoreBegin/pikafishScoreCancel/searchPikafishScore`）。旧版原生模块没有这三个函数时 `supportsPikafishScore=false`，自动回退，不报错。
+
 ### 与自研引擎的口径差异
 
 - 规则时限：Pikafish 120 半回合判和、本项目 60，桥接把 `quietPlies` 乘 2 传入 FEN 的 rule60（上限 119）。
-- 评分：返回 Pikafish 内部单位，**与本项目 score 不可比**，仅作相对显示；`timing.path` 仍记为 `cpp` 以复用现有 UI 逻辑。
-- 不支持 `banned`、`reversible`、`history` 禁令与 `hintDepth` 定深提示；`blindTest` 会报错。对手回合思考（ponder）也不对 Pikafish 启用。
-- 资源限制：`Threads=1`、`Hash=8 MiB`，NNUE 常驻约 61 MiB。
+- 评分：`Score::InternalUnits` 实际是 `to_cp()` 后的 UCI 厘兵值，符号约定与项目一致（正分利于行棋方），但评估体系不同、数值不可直接比较。杀棋由 `Score::Mate` 转成 `±100000` 并带 `matePlies`，客户端 `normalizePikafishScore()` 映射到项目 `MATE_SCORE` 口径，供 `forcedWinDistance` / `cppMateThreshold` 判定；`timing.path` 仍记为 `cpp` 以复用现有 UI 逻辑。
+- 不支持 `banned`、`reversible`、`history` 禁令与 `hintDepth` 定深提示；`blindTest` 会报错。候选着法的 `banned` 在 TS 侧过滤。对手回合思考（ponder）也不对 Pikafish 启用。
+- 资源限制：iOS 原生桥接 `Threads=1`、`Hash=8 MiB`，每个 `SF::Engine` 实例 NNUE 常驻约 61 MiB（评分实例独立，因此最多两份）；网页服务改用三个进程池 + 多线程 + 大 Hash，见下节。
+
+### 网页端 Pikafish 服务
+
+网页端没有原生模块，但同样可以把分析引擎（以及对弈引擎）切到 Pikafish。本机起一个 UCCI 常驻服务，浏览器只发送局面、不上传权重：
+
+```bash
+npm run pikafish:serve          # 默认 0.0.0.0:8788
+npm run web                    # 另开一个终端
+```
+
+- `scripts/serve-pikafish.mjs` 复用与 `XQPikafishBridge` 相同的输入口径：十六进制 10×9 棋盘转 UCCI FEN（`kPieceChar="0RNBAKCPrnbakcp"`、`rule60=min(119, quietPlies*2)`），`bestmove e2c0` 转项目 4 位 `fxfytxty`，`score mate M` 反推 `plies` 后转成 `±100000 + matePlies`。
+- `scripts/serve-pikafish.mjs` 保留**三个** `pikafish.exe` 子进程：`play`（对弈搜索，`MultiPV=1`）、`analysis`（候选着法/局势图/自我分析，`MultiPV` 由请求给出）与 `score`（显示评分，单 PV 深搜）。请求可用 `pool` 显式指定；未指定时按 `hints → analysis`、`否则 → play` 兼容旧客户端。UCCI 是**进程内单会话**协议：绝不能在搜索未结束时发下一个 `position`/`go`，否则下一个 `bestmove` 会归属错误的请求，对弈 AI 会拿到上一条 PV 的陈旧浅层着法（表现为「乱下」）。因此每个池用 `job` 表示从 `go` 到 `bestmove` 的完整会话，抢断旧请求时先发 `stop` 再经 `waitForIdle()` 等 `bestmove` 真正到达，才发送新命令；同级新请求（新局面）可取消旧请求。三个池互不抢断，分析不再被对弈搜索跳过或饿死；取消仍统一返回 `200 {cancelled:true}`，客户端按 `AbortError` 静默处理。
+- 线程与置换表按机器核数配置（默认 `play`: `Threads=2`/`Hash=128 MiB`，`analysis`: `Threads=4`/`Hash=256 MiB`，`score`: `Threads=2`/`Hash=128 MiB`），可用 `PIKAFISH_PLAY_THREADS`、`PIKAFISH_PLAY_HASH`、`PIKAFISH_ANALYSIS_THREADS`、`PIKAFISH_ANALYSIS_HASH`、`PIKAFISH_SCORE_THREADS`、`PIKAFISH_SCORE_HASH` 覆盖。单线程 + 8 MiB Hash 会让 32 核机器只跑到约 137k nps，4 线程约 515k nps；候选着法预算（`EXPO_PUBLIC_PIKAFISH_SCAN_MS` 默认 300ms、`EXPO_PUBLIC_PIKAFISH_CANDIDATE_MS` 默认 300ms）与 MultiPV（`EXPO_PUBLIC_PIKAFISH_MULTIPV` 默认 12）、评分预算（`EXPO_PUBLIC_PIKAFISH_SCORE_MS` 默认 1000ms）都与对弈 AI 的每步用时无关；旧的 `EXPO_PUBLIC_PIKAFISH_HINTS_MS`（默认 1500ms）只在回退路径使用。
+- 三池并发实测（同一开局局面）：`pool=score` 1000ms 到 22–23 层；同时对弈 1000ms 到 20 层、候选 1500ms 到 15–16 层，三者全部返回 200、无取消。评分与候选的深度口径不同是设计使然：一路单 PV 深搜给评分，12 条同层 PV 给候选面板。
+- 实测（i9-13900HX，32 核，同一开局局面）：`MultiPV=12` 在 `Threads=1/800ms` 只能到 12–14 层，改成 `Threads=4/Hash=256MiB` 后 800ms→15 层、1500ms→16 层、2000ms→17 层；`MultiPV=1` 的对弈搜索 1000ms 可到 19–20 层，局势图每步 300ms 可到 18–21 层。**深度瓶颈主要是 MultiPV 与时间预算，多线程只带来 1–2 层**；要更深就调高 `EXPO_PUBLIC_PIKAFISH_HINTS_MS` 或调低 `EXPO_PUBLIC_PIKAFISH_MULTIPV`（例如 6），代价是候选刷新更慢或候选行数更少。
+- 可执行文件按 `PIKAFISH_EXE` → 项目 `tools/pikafish.exe` → 同级 `../Pikafish/src/pikafish.exe` 顺序查找；权重按 `PIKAFISH_NNUE`（默认 exe 同目录 `pikafish.nnue`）查找。端口用 `PIKAFISH_PORT`，页面侧可用 `EXPO_PUBLIC_PIKAFISH_URL` / `EXPO_PUBLIC_PIKAFISH_PORT` 覆盖。
+- 接口：`GET /health` 返回版本、权重、CPU 核数与三个池的 `ready/busy/threads/hash`；`POST /api/search` 接受 `{board, black, timeMs, hints, quick, multiPv, pool, moves, threads, banned, history, reversible, quietPlies}`，返回与原生桥接一致的 `move/score/depth/nodes/threads/elapsedMs/matePlies?/candidates?`。`moves` 是最多 128 个 4 位着法，转成 UCCI 后拼成 `position fen … moves …`；`quick:true` 时 `candidates` 不做最高层过滤，供增量调度器做快扫。CORS 沿用 C++ 服务的同主机名校验。
+- 客户端共享逻辑放在 `src/xiangqi/pikafishReply.ts`（请求体、mate 分数归一化、回复校验），iOS 与 Web 两条传输路径都调用它，保证口径不漂移。
 
 ### 构建与验证状态
 
 Xcode 编译参数在 `XiangqiEngine.podspec`：`PIKAFISH_NO_SHM=1`（沙盒内不走 POSIX 共享内存，走本地内存回退）、`USE_NEON=8`、`IS_64BIT=1`；**不定义 `USE_NEON_DOTPROD`**，以保留 iOS 16.4 部署目标下 A11 设备的兼容性。C++17、`-O3`、编译与链接均 `-flto`。
 
-本机为 Windows 且无 Xcode，`arm64-apple-ios` 静态库与真机 nps 尚未实测，需在 EAS Build / Mac 上完成。已在本机验证：`npx tsc --noEmit` 与 `npx expo lint` 通过；改动过的 Pikafish 源码与桥接所用 C++ API 经 `g++ -std=c++17 -fsyntax-only` 检查通过；FEN 往返转换与 `bestmove` 映射经 `pikafish.exe` 实测（案例局面 `000c00000/…/000450000` 往返一致，Pikafish `bestmove f7d6` → 项目 `5233`，在 `chess-cpp legal` 的合法着法表内）。
+本机为 Windows 且无 Xcode，`arm64-apple-ios` 静态库与真机 nps 尚未实测，需在 EAS Build / Mac 上完成。已在本机验证：`npx tsc --noEmit` 与 `npx expo lint` 通过；改动过的 Pikafish 源码与桥接所用 C++ API 经 `g++ -std=c++17 -fsyntax-only` 检查通过；FEN 往返转换与 `bestmove` 映射经 `pikafish.exe` 实测（案例局面 `000c00000/…/000450000` 往返一致，Pikafish `bestmove f7d6` → 项目 `5233`，在 `chess-cpp legal` 的合法着法表内）。MultiPV 候选收集逻辑经等价 C++17 harness 编译运行验证（保留每个 `multiPV` 的最深迭代、按索引排序、mate 转换），并实测 `pikafish.exe setoption name MultiPV value 12` 在案例局面输出 `multipv 1..12` 的 `score cp` 与 PV 首着，格式与桥接假设一致。`.mm` 本身为 ObjC++，需 Xcode 编译，本机无法验证。
+
+网页端已用 `npm run pikafish:serve` + `npm run web` 实机验证（Playwright 打开 `http://localhost:8081`）：把「分析引擎」切到 `Pikafish` 并打开候选着法面板/显示评分后，页面显示「Pikafish 评估 评分 +17 深度 14 层」与 12 行 MultiPV NNUE 评分，服务返回 `candidates` 12 行且 `depth` 全部为 14（与回复 `depth`、评分行一致）；直接调用服务也曾出现最高层只完成 5 条 PV 的情形，此时返回 5 行且全部同层。打谱的「局势图」显示「主线 · 分析完成 · Pikafish 评估」，「自我分析」显示「Pikafish 评估 红优 13 分」；把对弈 AI 改成 JS 引擎后，评分与候选仍来自 Pikafish 服务，确认独立于 `redEngine`/`blackEngine`。服务日志无异常，`uci ready` 后 NNUE 常驻。
+
+独立评分落地后再次实测（同一 Web 页面）：分析引擎切 `Pikafish`、同时开候选面板与显示评分 → 页面显示「Pikafish 评估 评分 +20 深度 23 层」，候选面板 9–12 行且全部 16 层；服务收到 `pool=score timeMs=1000 hints=false` 与 `pool=analysis timeMs=1500 hints=true multiPv=12` 两路独立请求，分别返回 `depth=23/ms=1000` 与 `depth=16/rows=9/ms=1502`。把红黑对弈引擎都改成 `JS 引擎` 后评分仍是「Pikafish 评估 +22 深度 22 层」且仍请求 `pool=score`；关掉候选面板后只剩 `pool=score` 一路请求，不再触发 MultiPV 搜索。`npx tsc --noEmit`、`npx expo lint`、`node --check scripts/serve-pikafish.mjs` 通过。iOS 侧的 Swift/TS 改动需 Xcode 重新构建原生包，本机无法编译验证；旧包缺少新函数时自动回退，不会崩。
+
+增量候选调度落地后实测（同一 Web 页面）：开候选面板后服务日志出现 1 次 `[analysis] #3 start ... moves=- movetime=300 multiPv=12`（返回 12 行、depth 11–12）紧接 12 次 `moves=<ucci> movetime=300 multiPv=1`（各自 depth 17–20、约 300ms），单轮约 3.9s；页面采样到 11 个不同的面板快照：快扫初值 12 行 12–13 层，随后每条完成后分数与深度原地变化并按分数插入重排（如「兵7进1」由 +24 降到 +13/19 层后下移，「炮8平5」升到 +19/18 层后上移），评分行独立显示 21 层，零 console error。AI 用 Pikafish 自弈（每步约 1s）16 秒内共 11 个新局面，每个 FEN 均为 1 次快扫 + 最多 3 条深搜，新快扫出现后旧 FEN 不再发出深搜请求，确认过时搜索被及时停掉；`8788 net::ERR_ABORTED` 是预期的 fetch 取消，`8787 ERR_CONNECTION_REFUSED` 是未启动 C++ 服务导致黑方「自动」回退，与本链路无关。`XQPikafishBridge.mm` 的 `ucciMove()` / `set_position(fen, moves)` / `quick` 过滤需 Xcode 编译，本机无法验证。

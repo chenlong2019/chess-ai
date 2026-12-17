@@ -6,17 +6,14 @@ import type { Input, Jobs, OnIteration, SearchTiming } from './analysisJobs';
 import { createCloudBookLookup } from './cloudBook';
 import { searchTimedJsMove } from './timedJsMove';
 
-interface NativeReply {
+import { normalizePikafishScore, pikafishCandidateMs, pikafishCandidateResult, pikafishHintRows, pikafishHintsMs, pikafishHintsMultiPv, pikafishMoveResult, pikafishQuickRows, pikafishQuickScanMs, pikafishRequestBody, pikafishScoreMs, type HintRow, type PikafishReply } from './pikafishReply';
+import type { CandidateScore } from './candidateScheduler';
+export type { HintRow } from './pikafishReply';
+
+interface NativeReply extends PikafishReply {
   endgameHint?: number;
   blindTest?: boolean;
   book?: string;
-  error?: string;
-  move: string;
-  score: number;
-  depth: number;
-  elapsedMs: number;
-  nodes?: number;
-  threads: number;
   graph?: SearchTiming['graph'];
   hintDepth?: number;
   proven?: boolean;
@@ -24,12 +21,16 @@ interface NativeReply {
 interface NativeEngine {
   hintMaxDepth?: number;
   usesPikafish?: boolean;
+  pikafishCandidateMoves?: boolean;
   begin(): number;
   cancel(id: number): void;
   search(id: number, request: object): Promise<NativeReply>;
   pikafishBegin(): number;
   pikafishCancel(id: number): void;
   searchPikafish(id: number, request: object): Promise<NativeReply>;
+  pikafishScoreBegin?(): number;
+  pikafishScoreCancel?(id: number): void;
+  searchPikafishScore?(id: number, request: object): Promise<NativeReply>;
 }
 
 interface NativeTransport {
@@ -52,6 +53,11 @@ const pikafishTransport = (native: NativeEngine): NativeTransport => ({
   cancel: id => native.pikafishCancel(id),
   search: (id, request) => native.searchPikafish(id, request),
 });
+const scoreTransport = (native: NativeEngine): NativeTransport => ({
+  begin: () => native.pikafishScoreBegin!(),
+  cancel: id => native.pikafishScoreCancel!(id),
+  search: (id, request) => native.searchPikafishScore!(id, request),
+});
 export const iosCloudBook = Platform.OS === 'ios' ? createCloudBookLookup('http', expoFetch) : null;
 
 export async function requestCpp(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
@@ -59,12 +65,102 @@ export async function requestCpp(input: Input, signal: AbortSignal): Promise<Job
   return nativeSearch(cppTransport(engine), input, signal);
 }
 
+export const requestReviewSearch = requestCpp;
+
+/** Pikafish never uses the C++ book/tablebase/ponder paths. */
 export async function requestPikafish(input: Input, signal: AbortSignal): Promise<Jobs['move']> {
   if (!engine || !usesPikafish) throw Error('当前设备未安装 Pikafish 引擎');
-  return nativeSearch(pikafishTransport(engine), input, signal);
+  if (signal.aborted) throw Error('Search cancelled');
+  const transport = pikafishTransport(engine);
+  const request = transport.begin();
+  const cancel = () => transport.cancel(request);
+  signal.addEventListener('abort', cancel, {once:true});
+  try {
+    const budget = input.timeMs ?? 5000;
+    const data = await transport.search(request, pikafishRequestBody(input, {timeMs: budget}));
+    if (signal.aborted || data.error === 'cancelled') throw Object.assign(Error('Search cancelled'), {name:'AbortError'});
+    return pikafishMoveResult(data, input, budget);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
 }
 
-export const requestReviewSearch = requestCpp;
+/** Incremental scheduler transport: quick MultiPV scan + one root move at a time. */
+export const supportsCandidateScheduler = usesPikafish && !!engine && engine.pikafishCandidateMoves === true;
+
+async function pikafishRequest(request: object, signal: AbortSignal): Promise<PikafishReply> {
+  if (!engine || !usesPikafish) throw Error('当前设备未安装 Pikafish 引擎');
+  if (signal.aborted) throw Error('Search cancelled');
+  const transport = pikafishTransport(engine);
+  const id = transport.begin();
+  const cancel = () => transport.cancel(id);
+  signal.addEventListener('abort', cancel, {once:true});
+  try {
+    const data = await transport.search(id, request);
+    if (signal.aborted || data.error === 'cancelled') throw Object.assign(Error('Search cancelled'), {name:'AbortError'});
+    return data;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+/** Short MultiPV snapshot that seeds the candidate list (all lines kept). */
+export async function requestPikafishQuickScan(input: Input, signal: AbortSignal): Promise<HintRow[]> {
+  return pikafishQuickRows(await pikafishRequest(pikafishRequestBody(input, {
+    hints: true, multiPv: pikafishHintsMultiPv(), timeMs: pikafishQuickScanMs(), quick: true,
+  }), signal));
+}
+
+/** Single-PV deepening of one root move, using the same scheduler as the web. */
+export async function requestPikafishCandidate(input: Input, move: string, signal: AbortSignal): Promise<CandidateScore> {
+  return pikafishCandidateResult(await pikafishRequest(pikafishRequestBody(input, {
+    moves: [move], timeMs: pikafishCandidateMs(),
+  }), signal));
+}
+
+/** True when the native module exposes the dedicated score engine instance. */
+export const supportsPikafishScore = usesPikafish && !!engine &&
+  typeof engine.pikafishScoreBegin === 'function' && typeof engine.pikafishScoreCancel === 'function' &&
+  typeof engine.searchPikafishScore === 'function';
+
+/** Same single-PV, position-only score search as the web service's score pool. */
+export async function requestPikafishScore(input: Input, signal: AbortSignal): Promise<{score: number; depth: number}> {
+  if (!engine || !supportsPikafishScore) throw Error('当前设备未安装独立的 Pikafish 评分引擎');
+  if (signal.aborted) throw Error('Search cancelled');
+  const transport = scoreTransport(engine);
+  const request = transport.begin();
+  const cancel = () => transport.cancel(request);
+  signal.addEventListener('abort', cancel, {once:true});
+  try {
+    const budget = pikafishScoreMs();
+    const data = await transport.search(request, pikafishRequestBody(input, {pool: 'score', timeMs: budget}));
+    if (signal.aborted || data.error === 'cancelled') throw Object.assign(Error('Search cancelled'), {name:'AbortError'});
+    const result = pikafishMoveResult(data, input, budget);
+    if (!result.best) throw Error('Pikafish 未返回评分');
+    return {score: result.best.score, depth: result.best.depth};
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+/** MultiPV candidate ranking from Pikafish, used by the candidate panel. */
+export async function requestPikafishHints(input: Input, signal: AbortSignal): Promise<HintRow[]> {
+  if (!engine || !usesPikafish) throw Error('当前设备未安装 Pikafish 引擎');
+  if (signal.aborted) throw Error('Search cancelled');
+  const transport = pikafishTransport(engine);
+  const request = transport.begin();
+  const cancel = () => transport.cancel(request);
+  signal.addEventListener('abort', cancel, {once:true});
+  try {
+    const data = await transport.search(request, pikafishRequestBody(input, {
+      hints: true, multiPv: pikafishHintsMultiPv(), timeMs: pikafishHintsMs(),
+    }));
+    if (signal.aborted || data.error === 'cancelled') throw Object.assign(Error('Search cancelled'), {name:'AbortError'});
+    return pikafishHintRows(data);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
 
 export async function requestPonder(input: Input, signal: AbortSignal): Promise<Jobs['move'] | null> {
   if (!engine) return null;
@@ -109,10 +205,11 @@ async function nativeSearch(native: NativeTransport, input: Input, signal: Abort
       throw Error('当前 C++ 引擎不支持无库测试，请更新引擎');
     if (hintDepth !== undefined && (data.hintDepth !== hintDepth || data.depth < 0 || data.depth > hintDepth ||
         (data.depth !== hintDepth && data.proven !== true && !data.graph))) throw Error('Incomplete hint search');
-    if (!/^[0-8][0-9][0-8][0-9]$/.test(data.move) || !Number.isFinite(data.score) ||
+    const score = normalizePikafishScore(data.score, data.matePlies);
+    if (!/^[0-8][0-9][0-8][0-9]$/.test(data.move) || !Number.isFinite(score) ||
         !Number.isInteger(data.depth)) throw Error('Invalid native search result');
     const [fx,fy,tx,ty] = Array.from(data.move, Number);
-    return {best:{fx,fy,tx,ty,score:data.score,depth:data.depth}, timing:{
+    return {best:{fx,fy,tx,ty,score,depth:data.depth}, timing:{
       path:'cpp',budget,searchMs:data.elapsedMs,workers:data.threads,graph:data.graph,nodes:data.nodes,
       ...(data.endgameHint !== undefined && data.endgameHint === input.endgameHint ? {endgameHint:data.endgameHint} : {}),
       ...(hintDepth === undefined ? {} : {proven:data.proven === true || !!data.graph}),
