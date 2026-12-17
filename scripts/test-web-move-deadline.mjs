@@ -1,27 +1,61 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import { INITIAL_RED_BOTTOM_BOARD, MATE_SCORE } from '../src/xiangqi/engine/chess-ai.js';
+import { moveKey } from '../src/xiangqi/engine/repetition.js';
 
 // Metro resolves extensionless modules; the tests run directly in Node.
 const loader = registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === './analysisJobs' || specifier === './timedJsMove' || specifier === './ponder') specifier += '.ts';
+    if (['./analysisJobs', './timedJsMove', './ponder', './pikafishReply'].includes(specifier)) specifier += '.ts';
     if (specifier === './engine/chess-ai') specifier += '.js';
     return next(specifier, context);
   },
 });
-const { requestCpp, requestPonder, requestAnalysis } = await import('../src/xiangqi/analysisClient.web.ts');
+const { requestCpp, requestPonder, requestAnalysis, requestPikafish, requestPikafishScore,
+  requestPikafishQuickScan, requestPikafishCandidate } = await import('../src/xiangqi/analysisClient.web.ts');
 const { searchGameMove } = await import('../src/xiangqi/gameEngine.ts');
 const { compute } = await import('../src/xiangqi/analysisJobs.ts');
 loader.deregister();
 
 process.env.EXPO_PUBLIC_CHESS_CPP_URL = 'http://engine.test';
+process.env.EXPO_PUBLIC_PIKAFISH_URL = 'http://pikafish.test';
 const input = {board:[], red:true, timeMs:900};
 const move = '0605';
 const searchReply = {engine:'chess-cpp', move, depth:7, score:9, elapsedMs:690, threads:1};
 
 const js = (position, signal) => requestAnalysis('move', position, undefined, signal);
 const automatic = (position, signal) => searchGameMove('auto', position, signal, requestCpp, js);
+
+test('Pikafish bans only expand root searches and preserve the independent score and candidate pools', async t => {
+  const {signal} = new AbortController();
+  const root = {board:INITIAL_RED_BOTTOM_BOARD,red:true,timeMs:300};
+  const restricted = {...root,banned:[moveKey(0,6,0,5),moveKey(2,6,2,5)]};
+  const calls = [];
+  t.mock.method(globalThis,'fetch',async (_url,init) => {
+    const body = JSON.parse(init.body);
+    calls.push(body);
+    // The native bridge only fills in individual line scores for MultiPV.
+    return Response.json({move:'4645',score:0,depth:12,elapsedMs:300,threads:1,
+      candidates:body.hints ? [{move:'4645',score:100000,matePlies:5,depth:12},
+        {move:'0605',score:100000,matePlies:1,depth:12},{move:'2625',score:38,depth:11}] : undefined});
+  });
+  await requestPikafish(root,signal);
+  const score = await requestPikafishScore(restricted,signal);
+  assert.deepEqual(score,{score:MATE_SCORE-5,depth:12});
+  await requestPikafishQuickScan(root,signal);
+  await requestPikafishQuickScan(restricted,signal);
+  await requestPikafishCandidate(restricted,'4645',signal);
+  const [single,scoring,scan,restrictedScan,child] = calls;
+  assert.equal(single.hints,undefined);
+  assert.equal(scoring.pool,'score');
+  assert.equal(scoring.multiPv,3);
+  assert.equal(restrictedScan.pool,'analysis');
+  assert.equal(restrictedScan.multiPv,scan.multiPv);
+  assert.equal(child.pool,'analysis');
+  assert.deepEqual(child.moves,['4645']);
+  assert.equal(child.hints,undefined);
+});
 
 test('web blind tests reject older or assisted services and only label confirmed ordering hints',async t=>{
   let extra={};

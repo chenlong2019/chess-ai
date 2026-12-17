@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { MATE_SCORE, positionHash } from '../src/xiangqi/engine/chess-ai.js';
+import { INITIAL_RED_BOTTOM_BOARD, MATE_SCORE, positionHash } from '../src/xiangqi/engine/chess-ai.js';
 import { reversibleHistory } from '../src/xiangqi/engine/draw.js';
-import { repetitionBans } from '../src/xiangqi/engine/repetition.js';
+import { moveKey, repetitionBans } from '../src/xiangqi/engine/repetition.js';
 import { defaultAILevel, editMoveTime, effectiveMoveTimeMs, levelMoveTimesMs, moveTimePresets,
   newGameMoveTime, quickMoveMs, sampleSummary, selectedMoveTime, waitForTurnTime } from '../src/xiangqi/moveTime.ts';
 
@@ -13,12 +13,12 @@ import { defaultAILevel, editMoveTime, effectiveMoveTimeMs, levelMoveTimesMs, mo
 const nativeImports = {
   'react-native': 'export const AppState={}, Platform={}',
   '@react-native-async-storage/async-storage': 'export default {}',
-  './analysisClient': `export const iosCloudBook=null,requestAnalysis=null,requestCpp=null,requestPonder=null,searchHintToDepth=null,usesCpp=false;
+  './analysisClient': `export * from '${new URL('../src/xiangqi/analysisClient.web.ts', import.meta.url).href}';
     export let requestReviewSearch; export const setSearch = fn => { requestReviewSearch = fn; };`,
   './useGameAudio': 'export const useGameAudio=null',
 };
 const hooks = registerHooks({ resolve(specifier, context, next) {
-  if (/(?:useGame|reviewAnalysis)\.ts$/.test(context.parentURL) && Object.hasOwn(nativeImports,specifier)) {
+  if (/(?:useGame|analysisEngine|reviewAnalysis)\.ts$/.test(context.parentURL) && Object.hasOwn(nativeImports,specifier)) {
     return next('data:text/javascript,' + encodeURIComponent(nativeImports[specifier]),context);
   }
   if (specifier.startsWith('.') && context.parentURL) {
@@ -35,7 +35,9 @@ const { restoreGameRecord, restoreGameSession, rematchWithSwappedEngines, advanc
 const { recordLine } = await import('../src/xiangqi/recordFormat.ts');
 const { setSearch } = await import('data:text/javascript,' + encodeURIComponent(nativeImports['./analysisClient']));
 const { analyzeReviewLine, analyzeReviewPosition, defaultTrendTimeMs } = await import('../src/xiangqi/reviewAnalysis.ts');
+const { reviewTrendMove } = await import('../src/xiangqi/trendMove.ts');
 hooks.deregister();
+process.env.EXPO_PUBLIC_PIKAFISH_URL = 'http://pikafish.test';
 
 const point = (col, row) => ({col, row});
 const piece = (kind, color, col, row) => ({kind,color,id:kind+col+row,at:point(col,row)});
@@ -266,6 +268,97 @@ test('trend requests the exact per-position budget and validates custom times be
   assert.deepEqual(requested,[300,50,525,1000,60000]);
 });
 
+test('trend grades the actual move against the previous position from either mover’s perspective', () => {
+  const best = {from:point(1,9),to:point(2,7),name:'马8进7'};
+  const cases = [[-30,'官招'],[0,'官招'],[1,'优'],[20,'优'],[21,'良'],[50,'良'],[51,'中'],[100,'中'],[101,'差'],[200,'差'],[201,'错']];
+  for (const turn of ['red','black']) {
+    const played = turn==='red' ? {from:point(7,9),to:point(6,7)} : {from:point(7,0),to:point(6,2)};
+    const actual = {...played,name:turn==='red' ? '马2进3' : '马8进7'};
+    const recommended = turn==='red' ? best : {from:point(1,0),to:point(2,2),name:'马2进3'};
+    const history = [{turn,move:played,before:INITIAL_RED_BOTTOM_BOARD}];
+    for (const [loss,grade] of cases) {
+      const points = [{ply:0,redScore:30,move:recommended}, {ply:1,redScore:30 + (turn==='black' ? loss : -loss),move:played}];
+      assert.deepEqual(reviewTrendMove(history,points,1),{best:loss<=0 ? actual : recommended,grade},turn+' loss '+loss);
+      assert.equal(points[0].move,recommended,'preserve the engine recommendation');
+    }
+  }
+  const points = [{ply:0,redScore:0,move:best}, {ply:1,redScore:-500}];
+  assert.equal(reviewTrendMove([{turn:'red',move:{...best,from:point(3,9)}}],points,1).grade,'错');
+  assert.equal(reviewTrendMove([{turn:'red',move:structuredClone(best)}],points,1).grade,'官招');
+});
+
+test('trend does not invent missing scores, follows forced replies, and treats mates as outcomes', () => {
+  const best = {from:point(1,9),to:point(2,7),name:'马8进7'};
+  const reply = {from:point(3,0),to:point(4,0),name:'将4平5'};
+  const history = [{turn:'red',before:INITIAL_RED_BOTTOM_BOARD,move:{from:point(7,9),to:point(6,7)}},{turn:'black',move:reply}];
+  const before = {ply:0,redScore:80,move:best};
+  const forced = {ply:1,redScore:null,move:reply,forced:true};
+  assert.equal(reviewTrendMove(history,[before],0),undefined);
+  assert.equal(reviewTrendMove(history,[undefined,forced],1),undefined);
+  assert.equal(reviewTrendMove(history,[{ply:0,terminal:'和棋',redScore:0}],1),undefined);
+  assert.deepEqual(reviewTrendMove(history,[before],1),{best});
+  assert.deepEqual(reviewTrendMove(history,[{...before,engine:'cpp'},{ply:1,redScore:-500,engine:'js'}],1),{best});
+  assert.deepEqual(reviewTrendMove(history,[{...before,engine:'cpp'},{ply:1,redScore:80,engine:'js'}],1),{best});
+  assert.deepEqual(reviewTrendMove(history,[before,forced],1),{best});
+  assert.deepEqual(reviewTrendMove(history,[before,forced],2),{best:reply,grade:'官招'});
+  assert.deepEqual(reviewTrendMove(history,[before,forced,{ply:2,redScore:0,terminal:'和棋'}],1),{best,grade:'中'});
+  assert.deepEqual(reviewTrendMove(history,[before,forced,{ply:2,redScore:80}],1),
+    {best:{...history[0].move,name:'马2进3'},grade:'官招'});
+  const grade = (a,b) => reviewTrendMove(history,[{...before,redScore:a},{ply:1,redScore:b}],1).grade;
+  assert.equal(grade(MATE_SCORE-2,MATE_SCORE-2),'官招');
+  assert.equal(grade(MATE_SCORE-2,MATE_SCORE-300),'优');
+  assert.equal(grade(MATE_SCORE-2,0),'错');
+  assert.equal(grade(0,-MATE_SCORE+3),'错');
+  assert.equal(grade(0,MATE_SCORE),'官招');
+  assert.equal(grade(-MATE_SCORE+4,0),'官招');
+});
+
+test('Pikafish trend uses the legal line’s own score and depth after the long check at ply 96', async t => {
+  const game = JSON.parse(readFileSync(new URL('../play/fairy-match-01/cpp-1000ms-red-fairy-d9.json', import.meta.url), 'utf8'));
+  const {restored} = restoreGameRecord(game, {}, 'replay');
+  const {signal} = new AbortController();
+  const banned = {move:'7170',score:100000,matePlies:3,depth:19};
+  const legal = {move:'7172',score:-168,depth:18};
+  const requests = [];
+  let candidates = [banned,legal];
+  t.mock.method(globalThis,'fetch',async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return Response.json({...banned,threads:2,elapsedMs:300,candidates});
+  });
+  const run = () => analyzeReviewPosition(restored,96,300,signal,'pikafish');
+  const result = await run();
+  assert.equal(requests.length,1);
+  const [request] = requests;
+  assert.deepEqual(request.banned,[moveKey(7,1,7,0)]);
+  assert.equal(request.timeMs,300);
+  assert.equal(request.hints,true);
+  assert.equal(request.multiPv,2);
+  assert.equal(request.quick,true);
+  assert.equal(request.pool,'play');
+  assert.deepEqual(result.move.from,point(7,1));
+  assert.deepEqual(result.move.to,point(7,2));
+  assert.equal(result.depth,legal.depth);
+  assert.equal(result.engine,'pikafish');
+  assert.equal(result.redScore,legal.score);
+  assert.equal(result.proven,false);
+  const points = [];
+  points[96] = result;
+  assert.deepEqual(reviewTrendMove(restored.history,points,97).best,result.move,'never draw the banned long check');
+
+  // The imported game continues past the app's 60-ply draw. Do not borrow another ply's arrow there.
+  for (let ply=140; ply<150; ply++) {
+    points[ply] = await analyzeReviewPosition(restored,ply,300,signal,'pikafish');
+    assert.match(points[ply].terminal,/连续60手未吃子/);
+    assert.equal(reviewTrendMove(restored.history,points,ply+1),undefined);
+  }
+  assert.equal(requests.length,1);
+
+  candidates = [banned,{...legal,depth:0}];
+  await assert.rejects(run(),/Pikafish.*合法着法/);
+  // A malformed single-PV result must identify Pikafish, even on the shared cpp path.
+  await assert.rejects(analyzeReviewPosition(restored,0,300,signal,'pikafish'),/Pikafish 未返回已完成搜索的合法着法/);
+});
+
 test('trend cancellation and timeout both stop the underlying search even if it never responds', async t => {
   t.mock.timers.enable({apis:['setTimeout']});
   t.mock.method(performance,'now',()=>0);
@@ -310,10 +403,10 @@ test('unavailable, incomplete or illegal engine results never become a review sc
   const root = {pieces:[...kings,piece('rook','red',6,5)],turn:'red',settings:{},history:[]};
   const {signal} = new AbortController();
   setSearch(async () => { throw Error('离线'); });
-  await assert.rejects(analyzeReviewPosition(root,0,'normal',signal), /离线/);
+  await assert.rejects(analyzeReviewPosition(root,0,'normal',signal,'cpp'), /离线/);
   for (const result of [searched(6,5,6,4,42,0), searched(6,5,5,4), {...searched(6,5,6,4),timing:{path:'sync'}}]) {
     setSearch(async () => result);
-    await assert.rejects(analyzeReviewPosition(root,0,'normal',signal), /已完成搜索的合法着法/);
+    await assert.rejects(analyzeReviewPosition(root,0,'normal',signal,'cpp'), /C\+\+ 未返回已完成搜索的合法着法/);
   }
   const graph = searched(6,5,6,4,0,0);
   graph.timing.graph = {positions:12, distance:null, cached:true};

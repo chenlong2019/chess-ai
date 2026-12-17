@@ -76,11 +76,12 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
   const first = active && progress?.scope === scope && progress.run === run ? progress.point : undefined;
   const running = useRef<AbortController | null>(null);
   const enabled = active && page !== 'record' && ply >= 0 && ply < count && (page !== 'trend' || trendTime.ms !== null);
-  // Prioritize the position at entry once, then fill the gaps even as the user browses.
+  // Prioritize both sides of the entry move for its grade, then fill the gaps as the user browses.
   if (enabled && page === 'trend' && !run) setPlan({scope, kind:'auto', ply});
   let target = -1;
   if (enabled && run?.kind !== 'paused') {
     if (run?.kind === 'single' || (run?.kind === 'auto' && !points[run.ply])) target = run.ply;
+    else if (run?.kind === 'auto' && run.ply > 0 && !points[run.ply - 1]) target = run.ply - 1;
     else if (page === 'trend') target = points.findIndex(point => !point);
     else if (!result) target = ply;
   }

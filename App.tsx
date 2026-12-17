@@ -38,6 +38,7 @@ import { DeleteReviewBranch, ReviewMenu, ReviewPagePicker, VariationPicker } fro
 import { ReplayNote, notePreviewHeight } from './src/xiangqi/ReplayNote';
 import { useReviewAnalysis, type ReviewPage } from './src/xiangqi/useReviewAnalysis';
 import type { ReviewAnalysisMode } from './src/xiangqi/reviewAnalysis';
+import { reviewTrendMove } from './src/xiangqi/trendMove';
 import { SelfAnalysisPanel, TrendPanel, TrendTimePicker } from './src/xiangqi/render/ReviewAnalysisPanels';
 import { useGameAudio, type MoveSound } from './src/xiangqi/useGameAudio';
 import { downloadSelfplayRecord, selfplayRecordId } from './src/xiangqi/selfplayRecords';
@@ -1206,6 +1207,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   const position = review?.history[cursor] ?? review;
   const notice=useMemo(()=>review ? reviewCheckNotice(review,cursor) : null,[review,cursor]);
   const lastStep=review?.history[cursor-1];
+  const trendMove=page==='trend' && review ? reviewTrendMove(review.history,analysis.points,cursor) : undefined;
   const replaySound=useMemo<{kind:MoveSound} | undefined>(()=>{
     if(!lastStep) return undefined;
     const {row,col}=lastStep.move.to;
@@ -1348,6 +1350,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
       height={height} fontScale={fontScale} expanded={noteExpanded} onToggle={()=>{stop();setDialog(null);setNoteExpanded(!noteExpanded);}}/>,
   } : undefined;
   const moveName=notation[cursor-1]?.name;
+  const shortHeader=(split ? layout.railWidth : layout.width) < 300*fontScale;
   const title=page==='trend'?'局势图':page==='analysis'?'自我分析':liveStudy?'打谱':record?.title??'棋谱';
   const header=<View style={[styles.reviewHeader,roomy && styles.tabletHeader,split && styles.railHeader]}>
     <Pressable accessibilityRole="button" accessibilityLabel={home?'返回首页':liveStudy?'返回对局':fromReplay?'返回打谱':'返回棋谱列表'}
@@ -1355,6 +1358,9 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
       <AppIcon name="back" color={palette.accent} size={20}/>
     </Pressable>
     <Text numberOfLines={1} accessibilityRole="header" style={styles.reviewTitle}>{title}</Text>
+    {trendMove?.grade && <Text numberOfLines={1} adjustsFontSizeToFit style={styles.status}>
+      {shortHeader ? trendMove.grade : moveName+' · '+trendMove.grade}
+    </Text>}
     {review && <Text numberOfLines={1} style={styles.status}>{page==='record' && moveName?moveName+' · ':''}{cursor} / {review.history.length} 手</Text>}
   </View>;
   const renderTrend=review && page==='trend' ? (height:number)=>
@@ -1430,6 +1436,8 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
       <View style={styles.boardShadow}><Board maxWidth={boardWidth} darkAppearance={palette.darkBoard} flipped={game.settings.flipped}
         variationArrows={page==='record' && !selected ? boardArrows : undefined}
         onSelectVariation={page==='record' && upcomingFork?index=>selectLine(index,upcomingFork.ply):undefined}
+        trendMove={trendMove}
+        numberPredictions={showPrediction}
         prediction={showPrediction ? best : undefined}
         predictedReply={showPrediction && reply && 'move' in reply ? reply.move : undefined}
         onPressPoint={page==='trend' ? undefined : studyPress} showTargets={game.settings.showTargets!==false}

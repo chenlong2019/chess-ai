@@ -18,12 +18,35 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   const button = name => page.getByRole('button',{name,exact:true});
   const text = name => page.getByText(name,{exact:true});
+  const badge = page.locator('[aria-label^="本招评级 "]');
+  const arrow = page.locator('[aria-label^="本招最佳着法 "]');
+  const engineMoves = ['7747','1022','7967','0304','0605'];
+  const verifyMove = async (ply,name,grade,flipped=false) => {
+    await page.getByLabel('本招最佳着法 '+name,{exact:true}).waitFor();
+    await page.getByLabel('本招评级 '+grade,{exact:true}).waitFor();
+    const board = await arrow.boundingBox(), mark = await badge.boundingBox();
+    const {width,height,x,y} = board, cell = height-width;
+    const colAt = col => x + width/2 + (flipped ? 4-col : col-4)*cell;
+    const rowAt = row => y + height/2 + (flipped ? 4.5-row : row-4.5)*cell;
+    const [, , , col, row] = record.moves[ply-1];
+    assert.ok(Math.abs(mark.x + mark.width/2 - colAt(col) - 0.35*cell) < 2);
+    assert.ok(Math.abs(mark.y + mark.height/2 - rowAt(row) + 0.35*cell) < 2);
+    const [start,tip] = await arrow.locator('path').evaluateAll(paths => paths.map(path => {
+      const p = path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
+      return {x:p.x,y:p.y};
+    }));
+    const [fx,fy,tx,ty] = grade==='官招' ? record.moves[ply-1].slice(1) : Array.from(engineMoves[ply-1],Number);
+    assert.ok(Math.abs(start.x-colAt(fx)) < 2 && Math.abs(start.y-rowAt(fy)) < 2);
+    assert.ok(Math.abs(tip.x-colAt(tx)) < 2 && Math.abs(tip.y-rowAt(ty)) < 2);
+  };
   const switchPage = async name => {
     await button('设置').tap();
+    // These fixtures exercise the C++ response format and explicit retry on failure.
+    await page.getByRole('radio',{name:'C++',exact:true}).tap();
     await page.getByRole('radio',{name,exact:true}).tap();
   };
   const done = async () => {
-    await text('主线 · 分析完成').waitFor();
+    await text('主线 · 分析完成 · C++ 评估').waitFor();
     await button('停止分析').waitFor({state:'detached'});
   };
   // Let the app initialize its stores in this isolated browser context.
@@ -58,7 +81,7 @@ try {
     await firstResult.promise;
     await new Promise(resolve => setTimeout(resolve,delay));
     if (failAt === ply) return route.fulfill({status:503, headers, json:{error:'测试中断'}});
-    await route.fulfill({headers,json:{engine:'chess-cpp',move:['7747','7062','7967','0304','0605'][ply],
+    await route.fulfill({headers,json:{engine:'chess-cpp',move:engineMoves[ply],
       depth:8,score:turn==='red'?value:-value,nodes:250,threads:2,elapsedMs:25}});
   });
   const saved = new URL('/records/trend',url);
@@ -68,12 +91,15 @@ try {
   // Browse while the first result is still outstanding. Each position should run only once.
   await button('上一步').tap();
   await text('2 / 3 手').waitFor();
+  assert.equal(await badge.count(),0);
+  assert.equal(await arrow.count(),0);
+  firstResult.resolve();
   await button('下一步').tap();
   await text('3 / 3 手').waitFor();
-  firstResult.resolve();
   await done();
   await text('0.3 秒/步').waitFor();
-  assert.deepEqual(requests.map(r=>r.ply),[3,0,1,2],'browsing must not restart the initial analysis');
+  await verifyMove(3,'马2进3','官招');
+  assert.deepEqual(requests.map(r=>r.ply),[3,2,0,1],'prioritize the entry move without restarting the scan while browsing');
   for (const {ply,timeMs,board,history} of take()) {
     assert.equal(timeMs,300);
     assert.equal(history.length,ply);
@@ -84,10 +110,19 @@ try {
   await button('跳转').tap();
   for (const name of ['上变','下变']) assert.equal(await button(name).count(),0);
   await button('开局').tap();
+  await text('0 / 3 手').waitFor();
+  assert.equal(await badge.count(),0);
+  assert.equal(await arrow.count(),0);
   await button('下一步').tap();
   await text('1 / 3 手').waitFor();
+  await verifyMove(1,'炮2平5','官招');
   await button('下一步').tap();
   await text('2 / 3 手').waitFor();
+  await verifyMove(2,'马2进3','优');
+  await button('设置').tap();
+  await button('棋谱操作').tap();
+  await button('翻转棋盘').tap();
+  await verifyMove(2,'马2进3','优',true);
   assert.equal(await text('选择变着').count(),0);
   await button('设置').tap();
   assert.equal(await text('选择线路').count(),0);
@@ -98,9 +133,18 @@ try {
   assert.deepEqual(plies(),[]);
   console.log('PASS 从已存变着进入局势图，棋盘、跳转、列表与请求全部使用主线');
 
+  // Black played the other horse. Equal or lower red scores still earn the star.
+  for (const value of [11,10]) {
+    score=value-2;
+    await button('单步分析').tap();
+    await text('红优 '+value+' 分').waitFor();
+    await verifyMove(2,'马8进7','官招',true);
+    assert.deepEqual(plies(),[2]);
+  }
   score=30;
   await button('单步分析').tap();
   await text('红优 32 分').waitFor();
+  await verifyMove(2,'马2进3','良',true);
   await button('上一步').tap();
   await text('红优 11 分').waitFor();
   assert.deepEqual(plies(),[2]);
@@ -117,22 +161,24 @@ try {
   await button('停止分析').tap();
   await page.waitForTimeout(480);
   assert.deepEqual(plies(),[0,0]);
-  await text('已分析 0/4 个局面').waitFor();
+  await text('已分析 0/4 个局面 · C++ 评估').waitFor();
+  assert.equal(await badge.count(),0);
+  assert.equal(await arrow.count(),0);
   await button('每步用时').tap();
   await button('1 秒').tap();
   await text('1 秒/步').waitFor();
   assert.equal(await button('停止分析').count(),0,'changing the budget after stopping must leave analysis paused');
   await start('单步分析');
-  await text('已分析 1/4 个局面').waitFor();
+  await text('已分析 1/4 个局面 · C++ 评估').waitFor();
   assert.deepEqual(take().map(r=>[r.ply,r.timeMs]),[[2,1000]]);
   await button('每步用时').tap();
   await button('0.3 秒').tap();
-  await text('已分析 0/4 个局面').waitFor();
+  await text('已分析 0/4 个局面 · C++ 评估').waitFor();
   assert.equal(await button('停止分析').count(),0,'a single step must never turn into an automatic scan');
   await start('整局重新分析');
   delay=40;
   await start('单步分析');
-  await text('已分析 1/4 个局面').waitFor();
+  await text('已分析 1/4 个局面 · C++ 评估').waitFor();
   await button('上一步').tap();
   await page.waitForTimeout(500);
   await text('暂无评分').waitFor();
@@ -169,12 +215,13 @@ try {
   await page.goto(saved.href+'?view=trend',{waitUntil:'domcontentloaded'});
   await done();
   await text('0.5 秒/步').waitFor();
-  assert.deepEqual(take().map(r=>[r.ply,r.timeMs]),[[3,500],[0,500],[1,500],[2,500]]);
+  assert.deepEqual(take().map(r=>[r.ply,r.timeMs]),[[3,500],[2,500],[0,500],[1,500]]);
   console.log('PASS 每步用时预设、自定义、非法输入、分时缓存、重新打开与直接进入局势图');
 
   for (const [width,height] of [[320,568],[568,320],[780,520],[1024,768],[812,1056]]) {
     await page.setViewportSize({width,height});
     await page.waitForTimeout(200);
+    await verifyMove(3,'马2进3','官招',true);
     for (const label of ['单步分析','整局重新分析','每步用时']) {
       const visible = await button(label).evaluate(element => {
         const {x,y,width,height} = element.getBoundingClientRect();
@@ -187,8 +234,51 @@ try {
     assert.ok(menu.y + menu.height <= footer.y);
     await button('跳转').tap();
   }
-  assert.deepEqual(errors,[]);
   console.log('PASS 手机、平板横竖屏分析操作和底栏触控范围');
+
+  // The cannon moves to an empty corner-side square, then a horse takes it.
+  // Both arrows approach the same point from almost the same direction.
+  const first = page.getByTestId('prediction-order-1'), second = page.getByTestId('prediction-order-2');
+  assert.equal(await first.count(),0);
+  engineMoves[3]='7279'; engineMoves[4]='6779';
+  await page.getByRole('radio',{name:'自我分析',exact:true}).tap();
+  await arrow.waitFor({state:'detached'});
+  assert.equal(await badge.count(),0);
+  await page.getByLabel('第 1 手，预测着法：炮8进7',{exact:true}).waitFor();
+  await page.getByLabel('第 2 手，预测应着：马3退2',{exact:true}).waitFor();
+  assert.equal(await first.innerText(),'1');
+  assert.equal(await second.innerText(),'2');
+  const verifyNumbers = async flipped => {
+    const board = await first.locator('..').boundingBox(), cell = board.height-board.width;
+    const cx = board.x + board.width/2 + (flipped ? -3 : 3)*cell;
+    const cy = board.y + board.height/2 + (flipped ? -4.5 : 4.5)*cell;
+    const boxes = await Promise.all([first.boundingBox(),second.boundingBox()]);
+    for (const {x,y,width,height} of boxes) {
+      assert.ok(Math.hypot(x+width/2-cx,y+height/2-cy)<cell*0.8,'number stays near its arrowhead');
+      assert.ok(width>=15 && Math.abs(width-height)<1,'upright circular number');
+    }
+    const [a,b]=boxes;
+    assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>=a.width,'numbers must not overlap on a recapture');
+  };
+  await verifyNumbers(true);
+  await page.setViewportSize({width:320,height:568});
+  await page.waitForTimeout(200);
+  await verifyNumbers(true);
+  await button('设置').tap();
+  const hints=page.getByLabel('提示箭头',{exact:true});
+  await hints.tap();
+  await first.waitFor({state:'detached'});
+  assert.equal(await second.count(),0);
+  await hints.tap();
+  await button('棋谱操作').tap();
+  await button('翻转棋盘').tap();
+  await button('设置').waitFor();
+  await verifyNumbers(false);
+  await switchPage('棋谱');
+  await first.waitFor({state:'detached'});
+  assert.equal(await second.count(),0);
+  assert.deepEqual(errors,[]);
+  console.log('PASS 自我分析首着和应着编号、同格回吃、翻转、提示开关和页面切换');
 } finally {
   await browser.close();
 }

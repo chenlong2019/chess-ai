@@ -1,18 +1,18 @@
-import { searchAnalysisMove, type AnalysisEngine } from './analysisEngine';
+import { analysisEngineLabels, searchAnalysisMove, type AnalysisEngine } from './analysisEngine';
 import type { Input } from './analysisJobs';
-import { MATE_SCORE, moveToString } from './engine/chess-ai.js';
+import { MATE_SCORE } from './engine/chess-ai.js';
 import { isCheck } from './engine/ChessPieceRule.js';
 import { drawReason, reversibleHistory } from './engine/draw.js';
 import { repetitionBans } from './engine/repetition.js';
 import { maxMoveTimeMs } from './moveTime';
 import { completedCppMove, cppMateThreshold, legalSearchMove } from './ponder';
 import { encode } from './setup';
-import type { GridPoint } from './types';
+import { namedMove } from './studyInput';
 import { advancePosition, findMove, type restoreGameRecord } from './useGame';
 
 type Review = ReturnType<typeof restoreGameRecord>['restored'];
 type ReviewPosition = Pick<Review,'pieces'|'turn'|'history'> & {board:number[][]};
-type Prediction = { from: GridPoint; to: GridPoint; name: string };
+type Prediction = ReturnType<typeof namedMove>;
 const budgets = {normal:1000, deep:5000, precise:60000};
 export type ReviewAnalysisMode = keyof typeof budgets;
 export const defaultTrendTimeMs = 300;
@@ -23,6 +23,7 @@ export function validTrendTimeMs(ms: number) {
 export interface ReviewAnalysisResult {
   ply: number;
   redScore: number | null;
+  engine?: Exclude<AnalysisEngine, 'auto'>;
   terminal?: string;
   forced?: boolean;
   depth: number;
@@ -54,10 +55,6 @@ function inspect({pieces,turn}: Pick<Review,'pieces'|'turn'>, board: number[][],
       'no attacking material':'双方均无攻击子力'}[draw])};
   }
   return {first, bans, outcome};
-}
-
-function namedMove(board: number[][], {from,to}: {from:GridPoint; to:GridPoint}) {
-  return {from, to, name:moveToString({fx:from.col, fy:from.row, tx:to.col, ty:to.row, piece:board[from.row][from.col]})};
 }
 
 const cancelled = () => Object.assign(Error('分析已取消'), {name:'AbortError'});
@@ -110,12 +107,13 @@ async function analyzePosition(position: ReviewPosition, deadline: number, budge
   try {
     const result = await Promise.race([searchAnalysisMove(engine, input, controller.signal), stopped]);
     if (signal.aborted) throw cancelled();
-    const move = result.timing.path === 'cpp' ? completedCppMove(input, result) : legalSearchMove(input, result?.best);
-    if (!move || !result.best) throw Error('C++ 未返回已完成搜索的合法着法');
+    const source = engine === 'auto' ? (result.timing.path === 'cpp' ? 'cpp' : 'js') : engine;
+    const move = source === 'js' ? legalSearchMove(input, result.best) : completedCppMove(input, result);
+    if (!move || !result.best) throw Error(analysisEngineLabels[source] + ' 未返回已完成搜索的合法着法');
     const {score,depth} = result.best;
     const provenMate = Math.abs(score) >= cppMateThreshold;
     if (!provenMate && performance.now() >= deadline) throw timedOut();
-    return {ply, move:namedMove(board, move), redScore:red || score === 0 ? score : -score, depth,
+    return {ply, engine:source, move:namedMove(board, move), redScore:red || score === 0 ? score : -score, depth,
       proven:!!result.timing.graph || !!result.timing.proven || provenMate,
       nodes:result.timing.nodes, elapsedMs:result.timing.searchMs};
   } finally {

@@ -1,5 +1,5 @@
 import { canMove, isCheck } from './engine/ChessPieceRule.js';
-import { positionHash } from './engine/chess-ai.js';
+import { moveToString, positionHash } from './engine/chess-ai.js';
 import { moveKey, repetitionBans } from './engine/repetition.js';
 import type { RecordMove } from './recordFormat';
 import { encode } from './setup';
@@ -8,6 +8,10 @@ import type { restoreGameRecord } from './useGame';
 
 export function samePoint(a: GridPoint, b: GridPoint) {
   return a.col === b.col && a.row === b.row;
+}
+
+export function namedMove(board: number[][], {from,to}: {from:GridPoint; to:GridPoint}) {
+  return {from, to, name:moveToString({fx:from.col, fy:from.row, tx:to.col, ty:to.row, piece:board[from.row][from.col]})};
 }
 
 /** Preserve piece identities for long-chase adjudication in both live and study play. */
