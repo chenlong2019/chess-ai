@@ -15,6 +15,7 @@ import { Action, ExerciseBoard, Header, Label, Loading, back, goalText, matchTex
 import { afterMove, moveCode, opposite, problemKey, readBoard, type Problem } from './library';
 import { matchPrefix, movePoints, readStudy } from './lines';
 import { savePractice, toggleFlag, useNotebook } from './storage';
+import { usePracticeTables } from './usePracticeTables';
 import { estimateText } from './teacher';
 import teacherScores from './teacher-scores.json';
 import { filterProblems, grade, type Answer, type Filter, type ProgressMap } from './training';
@@ -71,16 +72,19 @@ function Practice({problem, next, onPlay, confirmReplace}: Props & {problem:Prob
   const note = !alternative && line.note(ply);
   const solved = proof && Object.keys(proof.moves).filter(code=>proof.moves[code]===proof.outcome);
   const firstAnswer = mode==='feedback' && ply===1 ? answer : undefined;
-  const safety = firstAnswer && practiceSafety(problem,firstAnswer);
-  const estimate = firstAnswer && estimateText(teacherScores,pack.sha256,firstAnswer,safety==='canHold');
+  const checkFirst = problem.pieces===5 && firstAnswer?.verdict==='unknown';
+  const tables = usePracticeTables(checkFirst ? study.setup : reading && ply<=line.drillEnd ? displayed : undefined,
+    checkFirst ? study.turn : turn);
+  const safety = tables.ready && firstAnswer && practiceSafety(problem,firstAnswer);
+  const estimate = tables.ready && firstAnswer && estimateText(teacherScores,pack.sha256,firstAnswer,safety==='canHold');
   // Show an independent line only during review. Preserve the actual study
   // prefix so a repeated diagram isn't silently treated as a fresh start.
   const table = useMemo(()=>{
-    if (!reading || ply>line.drillEnd) return;
+    if (!tables.ready || !reading || ply>line.drillEnd) return;
     const hit=localTablebase(readBoard(displayed),turn,line.history(ply),Array.from(line.bans(ply)?.keys() ?? []));
     if (hit?.outcome===undefined || hit.distance===undefined) return;
     return {move:notation(displayed,hit.code),text:tableResultText({outcome:hit.outcome,distance:hit.distance})};
-  },[reading,ply,line,displayed,turn]);
+  },[tables.ready,reading,ply,line,displayed,turn]);
 
   function show(position: number, branch: number, stage: Mode) {
     setAlternative(undefined); setMessage(''); setLine(branch); setPly(position); setMode(stage);
@@ -156,6 +160,8 @@ function Practice({problem, next, onPlay, confirmReplace}: Props & {problem:Prob
       {table && <Label tone="accent">精确残局表 · {turn==='red'?'红':'黑'}方{table.text}　建议 {table.move}</Label>}
       {!!note && <Label selectable>{note}</Label>}
     </>}
+    {tables.failed ? <Action label="残局表加载失败，点击重试" onPress={tables.retry}/> :
+      !tables.ready && <Label tone="secondaryText">正在查询精确残局表…</Label>}
     {!!message && <Label accessibilityRole="alert" tone="danger">{message}</Label>}
     {!!notebook.error && <Label accessibilityRole="alert" tone="danger">{notebook.error}</Label>}
     <View style={styles.wrap}>

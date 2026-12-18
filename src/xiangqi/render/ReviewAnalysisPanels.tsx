@@ -107,6 +107,7 @@ interface TrendProps extends RefreshProps {
   onReanalyzeAll: () => void;
   onStop: () => void;
   onOpenTime: () => void;
+  onOpenReport: () => void;
   height: number;
   points: TrendPoints;
   cursor: number;
@@ -118,7 +119,7 @@ interface TrendProps extends RefreshProps {
 }
 
 export function TrendPanel({height, points, cursor, length, onSelect, error, onRetry, refreshing, onReanalyze,
-  timeMs, analyzingPly, onReanalyzeAll, onStop, onOpenTime, engine}: TrendProps) {
+  timeMs, analyzingPly, onReanalyzeAll, onStop, onOpenTime, onOpenReport, engine}: TrendProps) {
   const colors = useAppearance();
   const red = colors.dark ? colors.danger : COLORS.red;
   const [width, setWidth] = useState(0);
@@ -146,6 +147,7 @@ export function TrendPanel({height, points, cursor, length, onSelect, error, onR
     : completed === points.length ? '主线 · 分析完成' : `已分析 ${completed}/${points.length} 个局面`;
   const engineTag = engine ? ' · ' + engine + ' 评估' : '';
   const compact = width > 0 && width < 300;
+  const shortLabels = width > 0 && width < 345;
   function action(label:string, onPress:() => void, disabled=false, text=label) {
     return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
       accessibilityState={{disabled}} onPress={onPress}
@@ -206,9 +208,10 @@ export function TrendPanel({height, points, cursor, length, onSelect, error, onR
         </View>}
     </Pressable>
     <View style={[styles.trendActions, {borderColor:colors.separator}]}>
-      {action('单步分析', onReanalyze, refreshing, refreshing ? '分析中…' : '单步分析')}
-      {action('整局重新分析', onReanalyzeAll)}
+      {action('单步分析', onReanalyze, refreshing, refreshing ? '分析中…' : compact ? '单步' : '单步分析')}
+      {action('整局重新分析', onReanalyzeAll, false, shortLabels ? '整局重算' : '整局重新分析')}
       {action('每步用时', onOpenTime, false, `${timeMs / 1000} 秒/步`)}
+      {action('分析报告', onOpenReport, false, compact ? '报告' : '分析报告')}
     </View>
   </View>;
 }

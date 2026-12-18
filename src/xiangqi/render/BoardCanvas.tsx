@@ -15,7 +15,6 @@ import {
 import {
   BLACK_PALACE_BOTTOM_ROW,
   BLACK_PALACE_TOP_ROW,
-  CANNON_POINTS,
   COLS,
   PALACE_LEFT_COL,
   PALACE_RIGHT_COL,
@@ -24,11 +23,11 @@ import {
   RIVER_BOTTOM_ROW,
   RIVER_TOP_ROW,
   ROWS,
-  SOLDIER_POINTS,
 } from '../constants';
 import type { BoardMetrics } from '../layout';
-import { COLORS, RATIO } from '../theme';
+import { COLORS } from '../theme';
 import type { BoardState } from '../types';
+import { buildMarksPath } from './boardMarks';
 import { NIGHT_BOARD } from './nightBoard';
 
 interface Props {
@@ -47,33 +46,6 @@ function CharcoalSurface({ width, height }: Pick<BoardMetrics, 'width' | 'height
   </Rect>;
 }
 
-/** 生成炮位 / 兵卒位的「L」形角标路径，一次绘制完成 */
-function buildMarksPath(metrics: BoardMetrics) {
-  const { x, y, cell } = metrics;
-  const gap = cell * RATIO.markGap;
-  const len = cell * RATIO.markLength;
-  const segments: string[] = [];
-
-  for (const point of [...CANNON_POINTS, ...SOLDIER_POINTS]) {
-    const cx = x(point.col);
-    const cy = y(point.row);
-    for (const sx of [-1, 1]) {
-      // 贴棋盘边缘的点省略外侧角标
-      if ((point.col === 0 && sx === -1) || (point.col === COLS - 1 && sx === 1)) {
-        continue;
-      }
-      for (const sy of [-1, 1]) {
-        const bx = cx + sx * gap;
-        const by = cy + sy * gap;
-        segments.push(
-          `M ${bx + sx * len} ${by} L ${bx} ${by} L ${bx} ${by + sy * len}`,
-        );
-      }
-    }
-  }
-  return Skia.Path.MakeFromSVGString(segments.join(' '));
-}
-
 /**
  * Canvas 绘制盘面、双线外框、网格、九宫、炮兵位置及行棋标记。
  * 不含任何规则逻辑，只消费 BoardState。
@@ -81,7 +53,7 @@ function buildMarksPath(metrics: BoardMetrics) {
 export const BoardCanvas = memo(function BoardCanvas({ metrics, state, darkAppearance }: Props) {
   const { x, y, width, height, cell, padding, pieceRadius, lineWidth, point } = metrics;
   const colors = darkAppearance ? NIGHT_BOARD : COLORS;
-  const marksPath = useMemo(() => buildMarksPath(metrics), [metrics]);
+  const marksPath = useMemo(() => Skia.Path.MakeFromSVGString(buildMarksPath(metrics)), [metrics]);
   const rows = useMemo(() => Array.from({ length: ROWS }, (_, i) => i), []);
   const cols = useMemo(() => Array.from({ length: COLS }, (_, i) => i), []);
   const selectedPoint = state.selected ? point(state.selected) : null;

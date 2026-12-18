@@ -50,3 +50,6 @@ yarn-error.*
 /modules/xiangqi-engine/build/
 /play/learning/
 /scripts/learning/__pycache__/
+
+# Rebuilt from offline XQT and study sources by Metro
+/public/endgames-data/

@@ -129,7 +129,11 @@ const Stone = memo(function Stone({ piece, metrics, from, darkAppearance, select
   const size = pieceRadius * 3;
   const { col, row } = piece.at;
   const lifted = selected && !darkAppearance;
-  const [lift] = useState(() => new Animated.Value(lifted ? 1 : 0));
+  // Fetch the raised sprite on the first selection. Keep the normal stone
+  // visible until the image is decoded, even on a slow connection.
+  const [raisedReady, setRaisedReady] = useState(Platform.OS !== 'web');
+  const showLift = lifted && raisedReady;
+  const [lift] = useState(() => new Animated.Value(showLift ? 1 : 0));
   const fromCol = from?.col, fromRow = from?.row;
   const previous = useRef(piece.at);
   // A stopped native animation can report its last offset after an undo.
@@ -157,12 +161,12 @@ const Stone = memo(function Stone({ piece, metrics, from, darkAppearance, select
 
   useLayoutEffect(() => {
     const animation = Animated.timing(lift, {
-      toValue: lifted ? 1 : 0, duration: 180,
+      toValue: showLift ? 1 : 0, duration: 180,
       easing: Easing.inOut(Easing.quad), useNativeDriver: Platform.OS !== 'web',
     });
     animation.start();
     return () => animation.stop();
-  }, [lift, lifted]);
+  }, [lift, showLift]);
 
   // The selected image includes the lift. Keep the same bounds and movement origin.
   const position = { position: 'absolute' as const, left: x(col) - size / 2, top: y(row) - size / 2,
@@ -174,7 +178,8 @@ const Stone = memo(function Stone({ piece, metrics, from, darkAppearance, select
     accessible accessibilityLabel={PIECE_LABEL[piece.color][piece.kind]}
     style={{ width: size, height: size, opacity: lift.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }}
     resizeMode="stretch" />;
-  const raised = <Animated.Image source={selectedImage} fadeDuration={0}
+  const raised = (lifted || raisedReady) && <Animated.Image source={selectedImage} fadeDuration={0}
+    onLoad={raisedReady ? undefined : () => setRaisedReady(true)}
     style={{ position: 'absolute', left: 0, top: 0, width: size, height: size,
       opacity: lift, transform: [{ translateY: lift.interpolate({ inputRange: [0, 1], outputRange: [shift, 0] }) }] }}
     resizeMode="stretch" />;

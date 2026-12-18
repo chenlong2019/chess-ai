@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { FlatList, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { AppIcon } from '../AppIcon';
 import { useAppearance } from '../appearance';
 import { pickLibraryFile } from '../recordFile';
@@ -16,9 +16,14 @@ const filters: Record<Filter, string> = {all:'全部', win:'求胜', draw:'守�
   unplayed:'未练习', favorite:'收藏', review:'待复习'};
 
 export function LibraryScreen() {
+  const notebook = useNotebook();
+  if (!notebook.ready) return <Loading error={notebook.error}/>;
+  return <Library notebook={notebook}/>;
+}
+
+function Library({notebook}: {notebook:ReturnType<typeof useNotebook>}) {
   const colors = useAppearance();
   const library = endgames();
-  const notebook = useNotebook();
   const {progress,notes,recent} = notebook;
   const [filter,setFilter] = useState<Filter>('all');
   const [category,setCategory] = useState('');
@@ -53,7 +58,6 @@ export function LibraryScreen() {
     } catch (e) { setMessage(e instanceof Error ? e.message : '评注导入失败，请稍后重试'); }
     finally { setBusy(false); }
   }
-  if (!notebook.ready) return <Loading error={notebook.error}/>;
   return <View style={[styles.screen,{backgroundColor:colors.bg}]}>
     <Header title="残局库" onBack={()=>router.canGoBack() ? router.back() : router.replace('/')}
       right={<Action label="原谱评注" plain onPress={()=>{setMessage('');setSheet('notes');}}/>}/>
@@ -122,7 +126,7 @@ export function LibraryScreen() {
             selected={name===category} onPress={()=>{setCategory(name);setSheet(null);}}/>)}</View>
         </> : <>
           <Label style={styles.heading}>原谱评注</Label>
-          <Label>内置局面、主线和变着均可离线使用。选择本机的《{library.name}》CBL 文件，可补充原题名和逐手评注。</Label>
+          <Label>{Platform.OS==='web'?'局面和谱线从服务器按需加载，收藏与练习进度保存在本机。':'内置局面、主线和变着均可离线使用。'}选择本机的《{library.name}》CBL 文件，可补充原题名和逐手评注。</Label>
           <Label tone="secondaryText">只匹配当前题库，文件留在本机，不会改动「我的棋谱」或练习进度。</Label>
           {!!message && <Label accessibilityLiveRegion="polite">{message}</Label>}
           <Action primary label={busy?'正在匹配…':notes?'重新选择 CBL':'选择 CBL 文件'} disabled={busy} onPress={attachNotes}/>

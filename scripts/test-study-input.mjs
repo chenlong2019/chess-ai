@@ -32,10 +32,13 @@ const { studyBoardInput } = await import('../src/xiangqi/studyInput.ts');
 const { encode } = await import('../src/xiangqi/setup.ts');
 const { restoreGameRecord, restoreGameSession, rematchWithSwappedEngines, advanceStudyReview, reviewCheckNotice, ponderChildInput, undoGameMove, endgameMatch, serializeRecord } =
   await import('../src/xiangqi/useGame.ts');
-const { recordLine } = await import('../src/xiangqi/recordFormat.ts');
+const { recordLine,parseRecordText } = await import('../src/xiangqi/recordFormat.ts');
+const { startArena,stepArena,arenaRecord,arenaSlots,defaultArena,standings,nextRole,configError } = await import('../src/xiangqi/arena.ts');
+const { arenaReport,arenaReportText } = await import('../src/xiangqi/arenaReport.ts');
 const { setSearch } = await import('data:text/javascript,' + encodeURIComponent(nativeImports['./analysisClient']));
 const { analyzeReviewLine, analyzeReviewPosition, defaultTrendTimeMs } = await import('../src/xiangqi/reviewAnalysis.ts');
 const { reviewTrendMove } = await import('../src/xiangqi/trendMove.ts');
+const { buildTrendReport, trendMainLine, trendReportText, redScoreLabel } = await import('../src/xiangqi/trendReport.ts');
 hooks.deregister();
 process.env.EXPO_PUBLIC_PIKAFISH_URL = 'http://pikafish.test';
 
@@ -313,6 +316,101 @@ test('trend does not invent missing scores, follows forced replies, and treats m
   assert.equal(grade(-MATE_SCORE+4,0),'官招');
 });
 
+test('report uses the same six grades as the board, keeps both choices and includes the last position', () => {
+  const moves = [['red',7,7,4,7],['black',7,0,6,2],['red',7,9,6,7],['black',1,0,2,2],['red',0,6,0,5],['black',0,3,0,4]];
+  const {restored} = restoreGameRecord({format:'xiangqi-record',version:1,turn:'red',moves}, {}, 'replay');
+  const line = trendMainLine(restored);
+  const red = {from:point(8,6),to:point(8,5),name:'兵1进1'};
+  const black = {from:point(8,3),to:point(8,4),name:'卒9进1'};
+  const points = [10,10,30,-20,80,-120,81].map((redScore,ply) => ({ply,redScore,engine:'cpp',depth:7,
+    move:ply%2 ? black : red, nodes:333, elapsedMs:80, workers:2}));
+  const build = () => buildTrendReport(line,'开局','auto',{points,timeMs:100,errors:{},analyzingPly:null});
+  const report = JSON.parse(JSON.stringify(build()));
+  assert.deepEqual(report.counts.all,{total:6,官招:1,优:1,良:1,中:1,差:1,错:1,未评级:0});
+  assert.equal(report.counts.red.良,1);
+  assert.equal(report.counts.black.错,1);
+  assert.equal(report.positions[0].fen,'rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1');
+  assert.match(report.positions[6].fen,/ w - - 6 4$/);
+  assert.equal(report.positions[6].first.iccs,'I3-I4');
+  assert.equal(report.moves[0].played.iccs,'H2-E2');
+  assert.deepEqual(report.moves[0].best,report.moves[0].played);
+  assert.equal(report.moves[0].engineFirst.iccs,'I3-I4');
+  assert.equal(report.moves[0].reason,'与首选同分');
+  assert.deepEqual(report.moves.map(m=>m.moverChange),[0,-20,-50,-100,-200,-201]);
+  assert.equal(report.progress.complete,true);
+  assert.equal(report.positions[1].workers,2);
+  assert.equal(report.positions[1].engine,'cpp');
+  for (const m of report.moves) {
+    const board = reviewTrendMove(restored.history,points,m.ply);
+    assert.equal(m.grade,board.grade);
+    assert.equal(m.best.name,board.best.name);
+  }
+  const markdown = trendReportText(report);
+  assert.match(markdown,/炮2平5 H2-E2.*官招.*兵1进1 I3-I4/);
+  assert.ok(markdown.includes(report.positions[6].fen));
+  points[2].redScore = -50;
+  const upgraded = build().moves[1];
+  assert.equal(upgraded.moverChange,60);
+  assert.equal(upgraded.grade,'官招');
+  assert.equal(upgraded.best.xyxy,'7062');
+  assert.equal(upgraded.engineFirst.xyxy,'8384');
+  assert.equal(upgraded.reason,'实战评分更高');
+});
+
+test('report distinguishes partial results, failures, forced replies, fallback and terminal positions', async () => {
+  const {record} = mateFixture('red');
+  const {restored} = restoreGameRecord(record,{},'replay');
+  const line = trendMainLine(restored);
+  const first = {ply:0,move:{from:point(8,2),to:point(8,1),name:'车1进1'},redScore:72,engine:'cpp',depth:4};
+  const forced = {ply:1,move:{...restored.history[1].move,name:'车8平5'},forced:true,redScore:null,depth:0};
+  const terminal = await analyzeReviewPosition(restored,2,300,new AbortController().signal,'pikafish');
+  const build = (points,errors={},analyzingPly=null) => buildTrendReport(line,'绝杀','auto',{points,timeMs:300,errors,analyzingPly});
+  const partial = build([first],{1:'中断'});
+  assert.equal(partial.counts.all.未评级,2);
+  assert.equal(partial.progress.complete,false);
+  assert.equal(partial.progress.completed,1);
+  assert.equal(partial.progress.failures,1);
+  assert.equal(partial.moves[0].best.iccs,'I7-I8');
+  assert.equal(partial.moves[1].best,null);
+  assert.equal(partial.positions[1].error,'中断');
+  assert.equal(partial.positions[2].status,'未分析');
+  assert.match(trendReportText(partial),/中断/);
+  const refresh = build([first,forced,terminal],{0:'超时'});
+  assert.equal(refresh.progress.complete,false);
+  assert.equal(refresh.positions[0].status,'重算失败');
+  assert.equal(refresh.positions[0].redScore,72);
+  assert.equal(build([first,forced,terminal],{},0).positions[0].status,'重算中');
+  const fallback = build([first,{...forced,forced:false,redScore:-900,engine:'js'}]);
+  assert.equal(fallback.moves[0].grade,'未评级');
+  assert.equal(fallback.moves[0].reason,'前后引擎不同');
+  const full = build([first,forced,terminal]);
+  assert.equal(full.positions[2].terminal,'黑胜 · 绝杀');
+  assert.equal(redScoreLabel(full.positions[2].redScore),'黑必胜');
+  assert.equal(full.moves[0].grade,'错');
+  assert.equal(full.moves[0].comparisonPly,2);
+  assert.equal(full.moves[0].redScoreAfter,null);
+  assert.equal(full.moves[0].comparisonRedScore,-MATE_SCORE);
+  assert.equal(full.moves[0].moverChange,null);
+  assert.equal(full.moves[1].grade,'官招');
+  assert.equal(full.moves[1].reason,'唯一合法着');
+  assert.match(trendReportText(full),/黑胜 · 绝杀/);
+  assert.equal(build([{...terminal,ply:0}]).moves[0].reason,'走前已终局');
+});
+
+test('report handles black starts, capture resets, empty records and header round numbers', () => {
+  const setup = {format:'xiangqi-record',version:1,initialTurn:'black',turn:'red',moves:[['black',7,2,7,9]],
+    pgnHeaders:{FEN:'rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR b - - 0 15'}};
+  const line = trendMainLine(restoreGameRecord(setup,{},'replay').restored);
+  assert.match(line.positions[0].fen,/ b - - 0 15$/);
+  assert.match(line.positions[1].fen,/ w - - 0 16$/);
+  const empty = trendMainLine(restoreGameRecord({...setup,turn:'black',moves:[]},{},'replay').restored);
+  const report = buildTrendReport(empty,'开局','js',{points:[],timeMs:50,analyzingPly:0,errors:{}});
+  assert.equal(report.counts.all.total,0);
+  assert.equal(report.positions.length,1);
+  assert.equal(report.positions[0].status,'分析中');
+  assert.ok(trendReportText(report).includes(empty.positions[0].fen));
+});
+
 test('Pikafish trend uses the legal line’s own score and depth after the long check at ply 96', async t => {
   const game = JSON.parse(readFileSync(new URL('../play/fairy-match-01/cpp-1000ms-red-fairy-d9.json', import.meta.url), 'utf8'));
   const {restored} = restoreGameRecord(game, {}, 'replay');
@@ -344,6 +442,20 @@ test('Pikafish trend uses the legal line’s own score and depth after the long 
   const points = [];
   points[96] = result;
   assert.deepEqual(reviewTrendMove(restored.history,points,97).best,result.move,'never draw the banned long check');
+
+  const line = trendMainLine(restored);
+  const scan = {points,errors:{},timeMs:300,analyzingPly:null};
+  const report = buildTrendReport(line,'长将','pikafish',scan);
+  const position = report.positions[96];
+  assert.equal(position.fen,'3a1k3/4a2R1/4b4/3N5/9/pp4B1p/5r3/9/4K4/9 w - - 16 49');
+  assert.equal(position.workers,2);
+  assert.equal(position.first.xyxy,'7172');
+  assert.equal(position.banned[0].xyxy,'7170');
+  assert.equal(position.banned[0].reason,'长将');
+  assert.equal(report.moves[96].best.iccs,'H8-H7');
+  const failed = buildTrendReport(line,'长将','pikafish',{...scan,points:[],errors:{96:'引擎中断'}});
+  assert.deepEqual(failed.positions[96].banned,position.banned);
+  assert.match(trendReportText(failed),/H8-H9 禁着（长将）/);
 
   // The imported game continues past the app's 60-ply draw. Do not borrow another ply's arrow there.
   for (let ply=140; ply<150; ply++) {
@@ -718,4 +830,125 @@ test('incremental review of a fork and its continuation matches replaying the wh
   }
   assert.deepEqual(review,original);
   assert.throws(() => advanceStudyReview(review,1,line),/手数/);
+});
+
+const testConfig = {A:{engine:'cpp',threads:3,timeMs:70},B:{engine:'cpp',threads:4,timeMs:80},
+  judge:{engine:'cpp',threads:1,timeMs:90},games:2,maxPlies:2,alternate:true};
+
+test('arena monitor keeps scheduled games separate from started boards and preserves seat order',()=>{
+  const config={...testConfig,games:100};
+  const {games}=startArena(config);
+  const slots=arenaSlots(config,games);
+  assert.equal(slots.length,100);
+  assert.equal(slots[0].game,games[0]);
+  assert.equal(slots[0].group,'current');
+  assert.ok(slots.slice(1).every(s=>s.group==='waiting' && !s.game));
+  assert.equal(slots[99].red,'B');
+  assert.equal(slots[99].black,'A');
+  assert.equal(games.length,1);
+  assert.ok(arenaSlots({...config,alternate:false}).every(s=>s.red==='A' && s.black==='B'));
+  for (const count of [NaN,0,1.5,101]) assert.deepEqual(arenaSlots({...config,games:count}),[]);
+});
+
+test('arena separates player and judge searches, swaps seats and exports replayable games', async()=>{
+  const calls=[];
+  setSearch(async input=>{
+    const {role,gameId,threads}=input.arena;
+    calls.push([role,gameId,threads,input.timeMs,input.ply]);
+    assert.equal(input.gameplaySearch,true);
+    assert.equal(input.book,false);
+    assert.equal(input.history.length,input.ply);
+    const result = input.ply===0 ? searched(7,7,4,7) : input.ply===1 ? searched(7,0,6,2) : searched(7,9,6,7);
+    result.timing.workers=threads;
+    return result;
+  });
+  let batch=startArena(testConfig);
+  const signal=new AbortController().signal;
+  for(let step=0;step<10;step++) {
+    batch=await stepArena(batch,signal);
+    if(step===4) assert.deepEqual(arenaSlots(testConfig,batch.games).map(s=>s.group),['finished','current']);
+  }
+  assert.ok(arenaSlots(testConfig,batch.games).every(s=>s.group==='finished'));
+  assert.equal(await stepArena(batch,signal),batch);
+  assert.deepEqual(calls.map(c=>c[0]),['judge','A','judge','B','judge','judge','B','judge','A','judge']);
+  assert.equal(new Set(calls.map(c=>c[1])).size,2);
+  calls.forEach(([role,,threads,ms,ply],i)=>{
+    assert.equal(threads,testConfig[role].threads);
+    assert.equal(ms,testConfig[role].timeMs);
+    assert.equal(ply,Math.floor((i%5)/2));
+  });
+  assert.deepEqual(standings(batch.games),{A:0,B:0,draws:2,completed:2});
+  for(const game of batch.games) {
+    for(const format of ['json','pgn']) {
+      const record=parseRecordText(arenaRecord(game,format));
+      assert.equal(record.result,'1/2-1/2');
+      assert.match(record.annotations[2],/手上限/);
+      assert.equal(record.pgnHeaders.Red[0],game.red);
+      assert.equal(record.pgnHeaders.Black[0],game.black);
+      assert.deepEqual(restoreGameRecord(record).restored.pieces,game.review.pieces);
+    }
+  }
+  const report=JSON.parse(JSON.stringify(arenaReport(batch,'已完成')));
+  assert.equal(report.grades.A.官招,2);
+  assert.equal(report.grades.B.官招,2);
+  assert.equal(report.games[1].searches[0].seat,'B');
+  assert.equal(report.games[1].searches[0].workers,4);
+  assert.equal(report.games[1].evaluation.positions[0].workers,1);
+  assert.equal(report.games[1].evaluation.positions.length,3);
+  assert.ok(report.games[1].evaluation.progress.complete);
+  assert.match(arenaReportText(report),/第 2 局 · 红 B 对黑 A/);
+});
+
+test('arena checks rule wins before the ply limit and maps wins to the correct seat',async()=>{
+  for(const human of ['red','black']) {
+    const {record}=mateFixture(human);
+    const batch=startArena(testConfig);
+    const {restored}=restoreGameRecord({...record,result:'*'});
+    batch.games[0].review=restored;
+    batch.games[0].points=[{},{}];
+    setSearch(()=>assert.fail('no search in terminal positions'));
+    const next=await stepArena(batch,new AbortController().signal);
+    assert.equal(next.games[0].review.recordResult,record.result);
+    assert.match(next.games[0].reason,/绝杀/);
+    const winner=human==='red'?'B':'A';
+    assert.equal(standings(next.games)[winner],1);
+    assert.equal(standings([{...next.games[0],red:'B',black:'A'}])[winner==='A'?'B':'A'],1);
+  }
+});
+
+test('arena retries only the missing step and leaves stopped games unfinished',async()=>{
+  const controller=new AbortController();
+  let batch=startArena({...testConfig,alternate:false});
+  setSearch(async ()=>searched(7,7,4,7));
+  batch=await stepArena(batch,controller.signal);
+  assert.equal(nextRole(batch.games[0]),'A');
+  setSearch(async()=>{throw Error('服务掉线');});
+  await assert.rejects(stepArena(batch,controller.signal),/掉线/);
+  assert.equal(batch.games[0].searches.length,0);
+  setSearch(async()=>searched(1,7,4,7));
+  batch=await stepArena(batch,controller.signal);
+  assert.equal(nextRole(batch.games[0]),'judge');
+  assert.equal(batch.games[0].points.length,1);
+  const report=arenaReport(batch,'已停止');
+  assert.equal(report.standings.completed,0);
+  assert.equal(report.games[0].result,'*');
+  assert.equal(report.grades.A.未评级,1);
+  setSearch(()=>new Promise(()=>{}));
+  const pending=stepArena(batch,controller.signal);
+  controller.abort();
+  await assert.rejects(pending,{name:'AbortError'});
+  setSearch(async()=>searched(7,0,6,2));
+  const next=await stepArena(batch,new AbortController().signal);
+  assert.equal(next.games[0].review.history.length,1);
+  assert.equal(next.games[0].points.length,2);
+  assert.equal(nextRole(next.games[0]),'B');
+});
+
+test('arena rejects invalid limits, threads and times',()=>{
+  assert.equal(configError(defaultArena),undefined);
+  for (const patch of [{games:0},{games:1.5},{games:NaN},{maxPlies:0},{maxPlies:1001},
+    {A:{...testConfig.A,threads:33}},{B:{...testConfig.B,engine:'js'}},{judge:{...testConfig.judge,timeMs:49}},
+    {judge:{...testConfig.judge,timeMs:60001}},{A:{...testConfig.A,engine:'auto'}}]) {
+    assert.throws(()=>startArena({...testConfig,...patch}));
+  }
 });

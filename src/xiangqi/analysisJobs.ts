@@ -34,6 +34,8 @@ export interface Input {
   reversible?: { origin: string; first: 'red'|'black'; moves: string[] };
   board: number[][]; red: boolean; ply?: number; history?: bigint[]; banned?: number[];
   book?: boolean; cloudBook?: 'opening' | 'endgame';
+  /** Separate processes for each seat and the judge in web engine tests. */
+  arena?: {role:'A' | 'B' | 'judge'; gameId:string; threads:number};
   /** Human matches and engine comparisons measure search time independently of request latency. */
   gameplaySearch?: boolean;
   moveDeadline?: number; deepSearch?: boolean; timeMs?: number; parallel?: boolean; rootHalf?: number; cppThreads?: 'auto' | 1 | 2 | 4;

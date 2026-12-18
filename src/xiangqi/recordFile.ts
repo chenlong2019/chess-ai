@@ -18,15 +18,16 @@ export async function readRecordFile() {
 }
 
 export async function writeRecordFile(body: string, title?: string) {
-  const pgn = exportPgn(body, title);
-  const file = new File(Paths.cache, 'xiangqi-record.pgn');
+  await writeTextFile(exportPgn(body, title), 'xiangqi-record.pgn', 'application/x-chess-pgn', '导出 PGN 棋谱');
+}
+
+export async function writeTextFile(text: string, filename: string, mimeType: string, dialogTitle: string) {
+  const file = new File(Paths.cache, filename);
   file.create({ overwrite: true });
-  await file.write(pgn);
+  await file.write(text);
   let shareError: unknown;
   let releaseTimeout: (() => void) | undefined;
-  const shared = shareAsync(file.uri, {
-    mimeType: 'application/x-chess-pgn', dialogTitle: '导出 PGN 棋谱',
-  }).catch(error => { shareError = error; });
+  const shared = shareAsync(file.uri, {mimeType, dialogTitle}).catch(error => { shareError = error; });
   const timeout = new Promise<void>(resolve => {
     const timer = setTimeout(resolve, 5000);
     releaseTimeout = () => { clearTimeout(timer); resolve(); };

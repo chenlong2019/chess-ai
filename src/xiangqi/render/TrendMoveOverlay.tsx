@@ -5,7 +5,7 @@ import type { MoveGrade, TrendMove } from '../trendMove';
 import type { GridPoint } from '../types';
 import { NIGHT_BOARD } from './nightBoard';
 
-const gradeColors: Record<MoveGrade, string> = {
+export const gradeColors: Record<MoveGrade, string> = {
   官招:'#6DA72A', 优:'#008E8C', 良:'#397CC6', 中:'#747C88', 差:'#D36B10', 错:'#D63737',
 };
 

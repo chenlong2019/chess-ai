@@ -20,7 +20,7 @@ const hooks = registerHooks({resolve(s, ctx, next) {
   if (ctx.parentURL?.endsWith('/endgame/storage.ts')) {
     if (s==='@react-native-async-storage/async-storage') return next(mock(mockStore),ctx);
     if (s==='react') return next(mock('export const useEffect=()=>{}, useSyncExternalStore=(_,read)=>read()'),ctx);
-    if (s==='./builtin') return next(mock(`export const pack={sha256:'${pack.sha256}'}`),ctx);
+    if (s==='./builtin') return next(mock(`export function prepareLibrary(){} export const pack={sha256:'${pack.sha256}'}`),ctx);
   }
   if (s.startsWith('.') && ctx.parentURL) for (const ext of ['.ts','.js']) {
     if (existsSync(new URL(s+ext,ctx.parentURL))) return next(s+ext,ctx);

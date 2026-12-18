@@ -7,7 +7,7 @@ import { moveKey } from '../src/xiangqi/engine/repetition.js';
 // Metro resolves extensionless modules; the tests run directly in Node.
 const loader = registerHooks({
   resolve(specifier, context, next) {
-    if (['./analysisJobs', './timedJsMove', './ponder', './pikafishReply'].includes(specifier)) specifier += '.ts';
+    if (['./core/cpp', './analysisJobs', './timedJsMove', './ponder', './pikafishReply'].includes(specifier)) specifier += '.ts';
     if (specifier === './engine/chess-ai') specifier += '.js';
     return next(specifier, context);
   },

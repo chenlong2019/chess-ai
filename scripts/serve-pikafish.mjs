@@ -19,6 +19,7 @@
  *   PIKAFISH_PLAY_THREADS=2 PIKAFISH_ANALYSIS_THREADS=4 npm run pikafish:serve
  */
 import { createInterface } from 'node:readline';
+import { SearchPriority, engineFingerprint } from './search-priority.mjs';
 import { createServer } from 'node:http';
 import { createWriteStream, existsSync } from 'node:fs';
 import { access, mkdir, stat } from 'node:fs/promises';
@@ -121,6 +122,10 @@ function createPool(name, {threads, hash}) {
   return {name, threads, hash, child: null, lines: null, ready: false, version: 'Pikafish',
     job: null, waiters: new Map(), idleWaiters: new Map()};
 }
+// Allocate at most three extra processes, only when a web test uses them.
+// Each seat keeps its own hash across moves, never sharing the judge's search.
+const arenaPools = new Map();
+const arenaThreads = Math.min(32, cpuCount);
 const pools = {
   play: createPool('play', poolConfig.play),
   analysis: createPool('analysis', poolConfig.analysis),
@@ -176,7 +181,7 @@ function startEngine(pool) {
     failEngine(pool, Error(`engine exited ${signal ?? code}${stderr ? ': ' + stderr.trim() : ''}`));
   });
   pool.lines = createInterface({input:child.stdout, crlfDelay:Infinity});
-  pool.lines.on('line', line => onLine(pool, line));
+  pool.lines.on('line', line => { if (pool.child === child) onLine(pool, line); });
   send(pool, 'uci');
   if (resolve(nnue) !== join(cwd, 'pikafish.nnue')) send(pool, `setoption name EvalFile value ${nnue}`);
   send(pool, `setoption name Threads value ${pool.threads}`);
@@ -282,7 +287,13 @@ function validate(body) {
   const moves = rawMoves.map(ucciMove);
   if (body.hintDepth !== undefined) throw Error('Pikafish 引擎不支持固定深度提示');
   if (body.blindTest) throw Error('Pikafish 引擎不支持无库测试');
-  return {fen, timeMs, hints, quick, multiPv, pool, moves};
+  const {arenaRole, gameId, threads} = body;
+  if (arenaRole !== undefined) {
+    if (!['A', 'B', 'judge'].includes(arenaRole) || typeof gameId !== 'string' || !/^[a-z0-9]{1,64}$/.test(gameId))
+      throw Error('无效的对弈测试参数');
+    if (!Number.isInteger(threads) || threads < 1 || threads > 32) throw Error('测试线程数应为 1–32');
+  }
+  return {fen, timeMs, hints, quick, multiPv, pool, moves, arenaRole, gameId, threads: Math.min(threads, arenaThreads)};
 }
 
 /**
@@ -291,23 +302,37 @@ function validate(body) {
  * belong to the wrong request (a playing AI then plays a stale, shallow move).
  * Always stop and drain the previous search before issuing new commands.
  */
-async function search(body, signal) {
-  const {fen, timeMs, hints, quick, multiPv, pool: poolName, moves} = validate(body);
-  const pool = pools[poolName];
+async function search(input, signal, background) {
+  const {fen, timeMs, hints, quick, multiPv, pool: poolName, moves, arenaRole, gameId, threads} = input;
+  if (arenaRole && !arenaPools.has(arenaRole)) {
+    arenaPools.set(arenaRole, createPool(`arena-${arenaRole}`, {threads, hash:128}));
+  }
+  const pool = arenaRole ? arenaPools.get(arenaRole) : pools[poolName];
   await ensureEngine(pool, signal);
   if (signal.aborted) throw Error('cancelled');
   if (pool.job) {
+    if (arenaRole && !pool.job.settled) throw Error('此测试席位正在搜索，请稍后重试');
     const previous = pool.job;
     try { send(pool, 'stop'); } catch { /* engine already gone */ }
     previous.settle(Error('cancelled'));
     await waitForIdle(pool, signal);
   }
   if (signal.aborted || pool.job) throw Error('cancelled');
+  if (arenaRole) {
+    if (pool.threads !== threads) {
+      send(pool, `setoption name Threads value ${threads}`);
+      pool.threads = threads;
+    }
+    if (pool.gameId !== gameId) {
+      send(pool, 'ucinewgame');
+      pool.gameId = gameId;
+    }
+  }
   const started = Date.now();
   const snapshot = {score: 0, depth: 0, maxDepth: 0, nodes: 0, matePlies: undefined, candidates: new Map()};
   const id = ++sequence;
   const cancelledError = () => Object.assign(Error('cancelled'), {jobId: id});
-  log(`[${pool.name}] #${id} start fen=${fen} moves=${moves.join(',') || '-'} movetime=${timeMs} multiPv=${multiPv}`);
+  if (!background) log(`[${pool.name}] #${id} start fen=${fen} moves=${moves.join(',') || '-'} movetime=${timeMs} threads=${pool.threads} multiPv=${multiPv}`);
   const job = {snapshot, hints, bestmove: null, ended: false, settled: false, settle: null, timer: null};
   await new Promise((done, reject) => {
     const settle = error => {
@@ -334,13 +359,13 @@ async function search(body, signal) {
   if (!move) throw Object.assign(Error('Pikafish 未返回有效着法'), {jobId: id});
   // multiPV 1 is emitted at every completed depth, so its last score belongs
   // to maxDepth. Report that layer as the score's depth.
-  const reply = {move, score: snapshot.score, depth: snapshot.maxDepth,
+  const reply = {move, score: snapshot.score, depth: snapshot.maxDepth, ...(arenaRole ? {arenaRole} : {}),
     nodes: snapshot.nodes, threads: pool.threads, elapsedMs: Date.now() - started,
     ...(snapshot.matePlies !== undefined ? {matePlies: snapshot.matePlies} : {})};
   if (hints) reply.candidates = Array.from(snapshot.candidates.entries())
     .filter(([, row]) => quick || row.depth === snapshot.maxDepth)
     .sort(([a], [b]) => a - b).map(([, row]) => row);
-  log(`[${pool.name}] #${id} done move=${move} score=${reply.score} depth=${reply.depth} candidates=${reply.candidates?.length ?? 0} ms=${reply.elapsedMs}`);
+  if (!background) log(`[${pool.name}] #${id} done move=${move} score=${reply.score} depth=${reply.depth} candidates=${reply.candidates?.length ?? 0} ms=${reply.elapsedMs}`);
   return reply;
 }
 
@@ -348,8 +373,15 @@ const nnueSize = (await stat(nnue)).size;
 log(`cpuCount=${cpuCount} play=${poolConfig.play.threads}t/${poolConfig.play.hash}MiB analysis=${poolConfig.analysis.threads}t/${poolConfig.analysis.hash}MiB score=${poolConfig.score.threads}t/${poolConfig.score.hash}MiB`);
 Object.values(pools).forEach(startEngine);
 
+const priority = new SearchPriority();
+const {engineBuild,current} = await engineFingerprint([exe,nnue]);
 const server = createServer(async (req, res) => {
+  let background = false;
   const reply = (status, data) => {
+    if (background && status === 200) {
+      if (!current()) {status=409; data={error:'BUILD_CHANGED'};}
+      else res.setHeader('X-XQ-Build', engineBuild);
+    }
     if (!res.destroyed) res.writeHead(status, {'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store'}).end(JSON.stringify(data));
   };
   try {
@@ -361,8 +393,9 @@ const server = createServer(async (req, res) => {
       res.setHeader('Vary', 'Origin');
     }
     if (req.url === '/health' && req.method === 'GET') return reply(200, {
+      backgroundPriority:current() ? 1 : 0, engineBuild,
       engine: 'pikafish', version: pools.play.version, nnue: basename(nnue), nnueBytes: nnueSize,
-      ready: Object.values(pools).every(pool => pool.ready), multiPv: 128, cpuCount,
+      ready: Object.values(pools).every(pool => pool.ready), multiPv: 128, cpuCount, arenaThreads,
       pools: Object.fromEntries(Object.values(pools).map(pool => [pool.name,
         {ready:pool.ready, busy:pool.job !== null, threads:pool.threads, hash:pool.hash, version:pool.version}])),
     });
@@ -384,19 +417,31 @@ const server = createServer(async (req, res) => {
     let body;
     try { body = JSON.parse(Buffer.concat(chunks).toString()); }
     catch { return reply(400, {error:'请求体不是合法 JSON'}); }
+    const input = validate(body);
     const controller = new AbortController();
+    const ticket = await priority.enter(req,controller);
+    if (!ticket) return reply(429,{error:'PREEMPTED'});
+    background = ticket.background;
+    if (background && (!current() || (req.headers['x-xq-build'] && req.headers['x-xq-build'] !== engineBuild))) {
+      ticket.release();
+      return reply(409,{error:'BUILD_CHANGED'});
+    }
     const closed = () => { if (!res.writableEnded) controller.abort(); };
     res.once('close', closed);
     try {
-      const result = await search(body, controller.signal);
+      if (res.destroyed) return;
+      const result = await search(input, controller.signal, background);
+      if (controller.signal.reason==='PREEMPTED') return reply(429,{error:'PREEMPTED'});
       if (!controller.signal.aborted) reply(200, result);
     } catch (error) {
+      if (controller.signal.reason==='PREEMPTED') return reply(429,{error:'PREEMPTED'});
       // Cancellation is expected (new position or client abort). A 4xx here
       // only produces console noise, so cancelled replies are silent 200s.
       if (error.skipped || error.message === 'cancelled') return reply(200, {cancelled:true});
       log(`${error.jobId ? '#' + error.jobId + ' ' : ''}stop ${error.message}`);
       if (!controller.signal.aborted) reply(503, {error: error.message});
     } finally {
+      ticket.release();
       res.off('close', closed);
     }
   } catch (error) { reply(400, {error: error.message}); }

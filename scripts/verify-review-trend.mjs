@@ -1,5 +1,6 @@
 // Usage: node scripts/verify-review-trend.mjs http://127.0.0.1:8081
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 
 const url = new URL('/records', process.argv[2] ?? 'http://127.0.0.1:8081');
@@ -20,6 +21,12 @@ try {
   const text = name => page.getByText(name,{exact:true});
   const badge = page.locator('[aria-label^="本招评级 "]');
   const arrow = page.locator('[aria-label^="本招最佳着法 "]');
+  const downloadReport = async () => {
+    const [download] = await Promise.all([page.waitForEvent('download'),button('导出 JSON').tap()]);
+    assert.equal(download.suggestedFilename(),'xiangqi-trend-report.json');
+    return JSON.parse(await readFile(await download.path(),'utf8'));
+  };
+  const reportRow = ply => page.getByRole('button',{name:new RegExp(`^第 ${ply} 手，.+实战 `)});
   const engineMoves = ['7747','1022','7967','0304','0605'];
   const verifyMove = async (ply,name,grade,flipped=false) => {
     await page.getByLabel('本招最佳着法 '+name,{exact:true}).waitFor();
@@ -127,11 +134,56 @@ try {
   await button('设置').tap();
   assert.equal(await text('选择线路').count(),0);
   await button('棋谱操作').tap();
+  const [pgn] = await Promise.all([page.waitForEvent('download'), button('导出当前线路 PGN').tap()]);
+  assert.equal(pgn.suggestedFilename(),'xiangqi-record.pgn');
+  assert.match(await readFile(await pgn.path(),'utf8'),/H2-E2 H9-G7/);
   await button('着法列表').tap();
   await button('第 2 手，黑方，马8进7').waitFor();
   await button('关闭').tap();
   assert.deepEqual(plies(),[]);
   console.log('PASS 从已存变着进入局势图，棋盘、跳转、列表与请求全部使用主线');
+
+  await button('分析报告').tap();
+  await button('官招 2 手').waitFor();
+  await button('评级说明').tap();
+  await page.getByText(/普通失分 1–20 为优/).waitFor();
+  await button('收起说明').tap();
+  await button('优 1 手').tap();
+  await reportRow(2).waitFor();
+  assert.equal(await reportRow(1).count(),0);
+  await button('红方 2').tap();
+  await text('没有符合条件的着法').waitFor();
+  await button('黑方 1').tap();
+  await button('官招 0 手').waitFor();
+  assert.match(await reportRow(2).getAttribute('aria-label'),/实战 马8进7，优，最佳 马2进3.*失 1 分/);
+  const full = await downloadReport();
+  assert.equal(full.title,'中炮对屏风马');
+  assert.equal(full.timeMs,300);
+  assert.equal(full.engine,'cpp');
+  assert.equal(full.counts.all.total,3,'filtering does not truncate the export');
+  assert.equal(full.counts.black.优,1);
+  assert.equal(full.counts.red.官招,2);
+  assert.equal(full.progress.complete,true);
+  assert.deepEqual(full.moves.map(m=>m.played.iccs),['H2-E2','H9-G7','H0-G2']);
+  assert.equal(full.positions[1].turnScore,-11);
+  assert.equal(full.positions[1].nodes,250);
+  assert.equal(full.positions[1].workers,2);
+  assert.equal(full.positions[1].elapsedMs,25);
+  assert.equal(full.positions.length,4);
+  await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+  await button('复制报告').tap();
+  await text('已复制主线报告（4/4 个局面）').waitFor();
+  const copied = await page.evaluate(()=>navigator.clipboard.readText());
+  assert.ok(copied.includes('马2进3 B9-C7'));
+  assert.ok(copied.includes(full.positions[0].fen));
+  await button('全部 3').tap();
+  await button('官招 2 手').tap();
+  await reportRow(1).tap();
+  await verifyMove(1,'炮2平5','官招',true);
+  await button('下一步').tap();
+  await verifyMove(2,'马2进3','优',true);
+  assert.deepEqual(plies(),[],'report, export and navigation must reuse the trend cache');
+  console.log('PASS 主线报告统计、筛选、复制、下载及回看棋盘');
 
   // Black played the other horse. Equal or lower red scores still earn the star.
   for (const value of [11,10]) {
@@ -139,6 +191,13 @@ try {
     await button('单步分析').tap();
     await text('红优 '+value+' 分').waitFor();
     await verifyMove(2,'马8进7','官招',true);
+    await button('分析报告').tap();
+    await text('原首选 马2进3').waitFor();
+    const {moves} = await downloadReport();
+    assert.equal(moves[1].best.name,'马8进7');
+    assert.equal(moves[1].engineFirst.name,'马2进3');
+    assert.equal(moves[1].reason,value===11 ? '与首选同分' : '实战评分更高');
+    await button('关闭').tap();
     assert.deepEqual(plies(),[2]);
   }
   score=30;
@@ -186,6 +245,17 @@ try {
   failAt=2;
   await button('整局重新分析').tap();
   await text('第 2 手 · 测试中断').waitFor();
+  await button('分析报告').tap();
+  await button('未评级 2').tap();
+  await reportRow(2).waitFor();
+  const partial = await downloadReport();
+  assert.equal(partial.progress.complete,false);
+  assert.equal(partial.progress.completed,2);
+  assert.equal(partial.progress.failures,1);
+  assert.equal(partial.positions[2].error,'测试中断');
+  assert.equal(partial.moves[1].grade,'未评级');
+  assert.equal(partial.moves[2].best,null);
+  await button('关闭').tap();
   failAt=null;
   await button('重试').tap();
   await done();
@@ -222,13 +292,27 @@ try {
     await page.setViewportSize({width,height});
     await page.waitForTimeout(200);
     await verifyMove(3,'马2进3','官招',true);
-    for (const label of ['单步分析','整局重新分析','每步用时']) {
+    for (const label of ['单步分析','整局重新分析','每步用时','分析报告']) {
       const visible = await button(label).evaluate(element => {
         const {x,y,width,height} = element.getBoundingClientRect();
         return [2,height/2,height-2].every(offset => element.contains(document.elementFromPoint(x+width/2,y+offset)));
       });
       assert.ok(visible,`${width}x${height} ${label} must be fully tappable without scrolling`);
     }
+    await button('分析报告').tap();
+    await button('官招 2 手').waitFor();
+    await button('导出 JSON').waitFor();
+    await page.waitForTimeout(400);
+    await page.screenshot({path:`output/playwright/trend-report-${width}x${height}.png`});
+    for (const label of ['官招 2 手','错 0 手','复制报告','导出 JSON','关闭']) {
+      const bounds = await button(label).boundingBox();
+      assert.ok(bounds.x>=0 && bounds.x+bounds.width<=width+1,`${label} stays within ${width}px`);
+      assert.ok(await button(label).evaluate(element => {
+        const {x,y,width,height} = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x+width/2,y+height-4));
+      }),`${label} is fully visible at ${width}x${height}`);
+    }
+    await button('关闭').tap();
     await button('跳转').tap();
     const menu = await button('开局').boundingBox(), footer = await button('跳转').boundingBox();
     assert.ok(menu.y + menu.height <= footer.y);

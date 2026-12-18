@@ -27,7 +27,7 @@ export function TestScreen() {
   const [budget,setBudget] = useState(200);
   const [active,setActive] = useState<Active>();
   const [report,setReport] = useState<TestRun>();
-  const pool = poolFor(endgames(),suite);
+  const pool = book.ready ? poolFor(endgames(),suite) : [];
   const cancel = useCallback(()=>setActive(undefined),[]);
   const finish = useCallback((run:TestRun)=>{
     void saveTest(run); setReport(run); setActive(undefined);

@@ -21,7 +21,10 @@ const paths = {
   music: 'M9 17V5l10-2v12m-10 2a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0zm10-2a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0z',
   target: 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0zm-5 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   chart: 'M3 4v16h18M6 15l5-6 4 3 6-7',
+  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   flip: 'm3 7 4-4 4 4M7 3v16m14-2-4 4-4-4m4 4V5',
+  alert: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v6m0 3h.01',
+  check: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6',
 };
 
 export function AppIcon({name, size = 22, color}: {name: keyof typeof paths; size?: number; color: string}) {

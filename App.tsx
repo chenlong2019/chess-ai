@@ -38,6 +38,7 @@ import { DeleteReviewBranch, ReviewMenu, ReviewPagePicker, VariationPicker } fro
 import { ReplayNote, notePreviewHeight } from './src/xiangqi/ReplayNote';
 import { useReviewAnalysis, type ReviewPage } from './src/xiangqi/useReviewAnalysis';
 import type { ReviewAnalysisMode } from './src/xiangqi/reviewAnalysis';
+import { TrendReport } from './src/xiangqi/render/TrendReport';
 import { reviewTrendMove } from './src/xiangqi/trendMove';
 import { SelfAnalysisPanel, TrendPanel, TrendTimePicker } from './src/xiangqi/render/ReviewAnalysisPanels';
 import { useGameAudio, type MoveSound } from './src/xiangqi/useGameAudio';
@@ -50,6 +51,8 @@ import { ColorModeContext, darkAppearance, lightAppearance, useAppearance, type 
 import { AppIcon } from './src/xiangqi/AppIcon';
 import { localEndgame } from './src/xiangqi/endgame/builtin';
 import { PracticeScreen } from './src/xiangqi/endgame/PracticeScreen';
+import { readAccount, signOutAccount } from './src/xiangqi/account';
+import { useAuthGate } from './src/xiangqi/useAuth';
 
 const TextColorContext=createContext(lightAppearance.text);
 function Text({style,...props}:TextProps) {
@@ -95,10 +98,12 @@ function useSession() {
 }
 export function GameLayout() {
   const path=usePathname();
+  const publicRoute=path==='/login' || path==='/register';
+  const auth=useAuthGate(path,!publicRoute);
   const [dialog,setDialog]=useState<Session['dialog']>(null);
   const [hold,setHold]=useState(false);
   const [editing,setEditing]=useState(false);
-  const game=useGame(!!dialog || hold || editing || path!=='/game', localEndgame);
+  const game=useGame(!!dialog || hold || editing || path!=='/game' || (!publicRoute && auth!=='authenticated'), localEndgame);
   const {cursor,setCursor}=game;
   const replayStart = useRef(false);
   function reviewFromStart() {
@@ -123,6 +128,7 @@ export function GameLayout() {
     }).catch(()=>{if(active)setArchiveError('历史棋谱保存失败，可手动保存');});
     return ()=>{active=false;};
   },[game.ready,game.finished,game.archived,game.id,game.body,cursor,path]); // eslint-disable-line react-hooks/exhaustive-deps
+  if(!publicRoute && auth!=='authenticated') return null;
   return <SessionContext.Provider value={{reviewFromStart,game,hold,setHold,dialog,setDialog,editing,setEditing}}>
     <ColorModeContext.Provider value={game.settings.colorMode ?? 'system'}>
       <AppShell archiveError={archiveError}/>
@@ -356,19 +362,16 @@ function Primary({label,onPress,disabled=false}:{label:string;onPress:()=>void;d
   return <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{disabled}} onPress={onPress}
     style={[styles.saveAction,disabled&&styles.disabled]}><Text style={styles.confirmText}>{label}</Text></Pressable>;
 }
-function Page({title,children,nav=false,expanded=false}:{title:string;children:ReactNode;nav?:boolean;expanded?:boolean}) {
+function Page({title,children,nav=false,expanded=false,home=false}:{title:string;children:ReactNode;nav?:boolean;expanded?:boolean;home?:boolean}) {
   const styles=useStyles();
   const palette=useAppearance();
-  return <View style={styles.screen}>
-    <ScrollView contentContainerStyle={[styles.pageContent,expanded && styles.expandedPage]}>
+  return <View testID={home ? 'home-page' : undefined} style={styles.screen}>
+    <ScrollView contentContainerStyle={[styles.pageContent,home&&styles.homePageContent,expanded&&styles.expandedPage]}>
       {!nav && <Pressable accessibilityRole="button" accessibilityLabel="返回" style={styles.backLink}
         onPress={()=>router.canGoBack()?router.back():router.replace('/')}>
         <AppIcon name="back" color={palette.accent} size={18}/><Text style={styles.buttonText}>返回</Text>
       </Pressable>}
-      <View style={styles.largeTitleRow}><Text accessibilityRole="header" style={styles.largeTitle}>{title}</Text>
-        {title==='中国象棋' && <Pressable accessibilityRole="button" accessibilityLabel="设置"
-          onPress={()=>router.push('/preferences')} style={styles.iconButton}><AppIcon name="sliders" color={palette.accent}/></Pressable>}
-      </View>{children}
+      {!!title && <View style={styles.largeTitleRow}><Text accessibilityRole="header" style={styles.largeTitle}>{title}</Text></View>}{children}
     </ScrollView>{nav && <Navigation/>}</View>;
 }
 function useRecords() {
@@ -487,7 +490,7 @@ export function HomeScreen() {
   const resumeLocal = active && currentMode === 'local';
   const aiLevel = resumeAI ? (game.settings.level ?? level) : level;
   const chosenSide = resumeAI && game.settings.red === 'ai' ? '执黑' : '执红';
-  return <Page title="中国象棋" nav expanded={columns}>
+  return <Page title="" nav expanded={columns} home>
     <View style={columns ? entryStyles.columns : entryStyles.stack}>
       <Pressable accessibilityRole="button" accessibilityLabel="人机对弈"
         accessibilityHint={resumeAI?'继续上一局人机对弈':'立即开始人机对弈'}
@@ -515,6 +518,8 @@ export function HomeScreen() {
           onPress={()=>router.push('/rooms/lan')} divider/>
         <EntryRow title="双人对弈" icon="users" detail={resumeLocal?'继续上一局 · 第 '+game.length+' 手':'两位玩家在同一设备轮流走棋'}
           onPress={()=>entry.choose({mode:'local'},true)} divider/>
+        <EntryRow title="AI 对弈测试" icon="cpu" detail="云端批量对弈、实时观战与评估报告" onPress={()=>router.push('/arena')} divider/>
+        <EntryRow title="账号" icon="person" detail="登录、注册与云端任务" onPress={()=>router.push('/login')} divider/>
         <EntryRow title="自定义人机对弈" icon="sliders" detail="选择 AI 难度与执棋方" onPress={()=>router.push('/configure')} divider={active && currentMode==='spectator'}/>
         {active && currentMode==='spectator' && <EntryRow title="继续上一局" icon="history" detail={'已走 '+game.length+' 手 · '+(game.turn==='red'?'红方':'黑方')+'行棋'} onPress={entry.resume}/>}
       </View>
@@ -588,6 +593,24 @@ function Chip({label,selected,press}:{label:string;selected:boolean;press:()=>vo
 export function ProfileScreen(){
   const styles=useStyles();
   const {rows,error}=useRecords();
+  const [account,setAccount]=useState<string|null>(null);
+  const [accountLoaded,setAccountLoaded]=useState(false);
+  const [accountNotice,setAccountNotice]=useState('');
+  const [accountBusy,setAccountBusy]=useState(false);
+  const webAccount=Platform.OS==='web';
+  useFocusEffect(useCallback(()=>{
+    let active=true;
+    setAccountNotice('');
+    readAccount().then(name=>{if(active){setAccount(name);setAccountLoaded(true);}});
+    return ()=>{active=false;};
+  },[]));
+  async function logoutAccount(){
+    if(accountBusy) return;
+    setAccountBusy(true);
+    const ok=await signOutAccount();
+    if(ok){setAccount(null);setAccountBusy(false);router.replace('/login?next=/profile&notice=logged-out' as never);return;}
+    setAccountBusy(false); setAccountNotice('退出登录失败，请稍后重试');
+  }
   const matches=rows.filter(r=>r.player!=='' && !r.id.startsWith('study-'));
   const counts=['胜利','失败','和棋'].map(v=>matches.filter(r=>r.result===v || (!r.result && r.title.startsWith(v))).length);
   let streak=0,longest=0;
@@ -597,9 +620,26 @@ export function ProfileScreen(){
   }
   const total=counts.reduce((a,b)=>a+b,0);
   const palette=useAppearance();
-  return <Page title="我的" nav>
+  return <Page title="" nav>
     <View style={styles.identity}><View style={styles.avatar}><AppIcon name="person" color={palette.accent} size={30}/></View>
-      <Text style={styles.heading}>本地棋手</Text></View>
+      <View style={{flex:1}}><Text style={styles.heading}>{account || '本地棋手'}</Text>
+        <Text style={styles.status}>{account ? '账号已登录' : webAccount && accountLoaded ? '未登录' : '本地模式'}</Text></View></View>
+    <Text style={styles.sectionTitle}>账号信息</Text>
+    <View style={styles.group}>
+      {account ? <>
+        <View style={styles.infoRow}><Text>用户名</Text><Text style={styles.status}>{account}</Text></View>
+        <View style={styles.infoRow}><Text>登录状态</Text><Text style={styles.status}>已登录</Text></View>
+        <View style={styles.infoRow}><Text>会话有效期</Text><Text style={styles.status}>暂不失效</Text></View>
+        <View style={styles.infoRow}><Text>云端功能</Text><Text style={styles.status}>任务、观战与报告</Text></View>
+      </> : <View style={styles.infoRow}><Text>登录状态</Text><Text style={styles.status}>
+        {webAccount ? accountLoaded ? '未登录' : '正在读取…' : '请在账号页面登录'}</Text></View>}
+    </View>
+    {!!accountNotice && <Text accessibilityLiveRegion="polite" style={styles.status}>{accountNotice}</Text>}
+    <View style={styles.actions}>
+      {account
+        ? <Button label="打开云端测试" onPress={()=>router.push('/arena')}/>
+        : <Button label={webAccount?'登录 / 注册':'打开账号页'} onPress={()=>router.push(webAccount?'/login?next=/profile':'/login')}/>}
+    </View>
     <Text style={styles.sectionTitle}>人机对弈战绩</Text>
     <View style={styles.group}><View style={styles.scoreRow}>
       {[[counts[0],'胜'],[counts[1],'负'],[counts[2],'和']].map(([value,name])=><View key={name} style={styles.score}>
@@ -608,7 +648,12 @@ export function ProfileScreen(){
     <View style={styles.infoRow}><Text>胜率</Text><Text style={styles.status}>{total?Math.round(counts[0]*100/total):0}%</Text></View>
     <View style={styles.infoRow}><Text>最长连胜</Text><Text style={styles.status}>{longest} 局</Text></View></View>
     {!!error && <Text>{error}</Text>}<Button label="偏好设置" onPress={()=>router.push('/preferences')}/>
-    <Text style={styles.recordDate}>中国象棋 · V1.0</Text></Page>;
+    <Text style={styles.recordDate}>中国象棋 · V1.0</Text>
+    {account && <Pressable accessibilityRole="button" accessibilityLabel="退出登录" disabled={accountBusy}
+      accessibilityState={{disabled:accountBusy}} onPress={()=>void logoutAccount()}
+      style={({pressed})=>[styles.logoutButton, accountBusy&&styles.disabled, pressed&&styles.pressed]}>
+      <Text style={styles.logoutText}>{accountBusy?'退出中…':'退出登录'}</Text>
+    </Pressable>}</Page>;
 }
 function engineMatchLabel({redEngine, blackEngine}: EngineSettings) {
   return `红 ${engineLabels[redEngine]} · 黑 ${engineLabels[blackEngine]}`;
@@ -695,7 +740,7 @@ function BookSettings({settings, change}: {settings: Settings; change: (patch: P
   const palette = useAppearance();
   return <>
     <View>
-      <Text style={styles.sectionTitle}>本地残局库</Text>
+      <Text style={styles.sectionTitle}>{Platform.OS==='web'?'在线残局库':'本地残局库'}</Text>
       <View style={styles.group}><View style={styles.settingRow}>
         <Text style={styles.settingLabel}>精确残局表与谱着</Text>
         <Switch accessibilityLabel="精确残局表与谱着" value={settings.localEndgame!==false}
@@ -916,13 +961,13 @@ export function LibraryScreen() {
   // Keep links to the earlier /records?id=… format usable.
   if(id) return <Redirect href={{pathname:'/records/[id]',params:{id,source:source==='home'?'home':'records'}}}/>;
   return <View style={styles.screen}>
-    <View style={styles.libraryTitle}><Text style={styles.largeTitle}>{selected ? '批量删除' : '棋谱'}</Text>
-      {!selfplay && (selected ? <Button label="取消" disabled={busy} onPress={()=>changeSelection(null)}/> :
+    {!selfplay && (selected || !!entries?.length) && <View style={[styles.libraryTitle,!selected&&{justifyContent:'flex-end'}]}>
+      {selected && <Text style={styles.largeTitle}>批量删除</Text>}
+      {selected ? <Button label="取消" disabled={busy} onPress={()=>changeSelection(null)}/> :
         <View style={styles.actions}>
-          {!!entries?.length && <Button label="批量删除" disabled={picking || !visible.length} onPress={()=>changeSelection(new Set())}/>}
-          <Button label={picking?'选择文件…':'导入棋谱'} disabled={picking} onPress={pickFile}/>
-        </View>)}
-    </View>
+          <Button label="批量删除" disabled={picking || !visible.length} onPress={()=>changeSelection(new Set())}/>
+        </View>}
+    </View>}
     <View style={styles.libraryTabs}>{([['我的棋谱',false],['自对弈',true]] as const).map(([label,remote])=><Pressable
       key={label} accessibilityRole="tab" accessibilityState={{selected:selfplay===remote}}
       style={[styles.libraryTab,selfplay===remote && styles.libraryTabActive]} onPress={()=>router.setParams({tab:remote?'selfplay':'local'})}>
@@ -938,15 +983,21 @@ export function LibraryScreen() {
                 style={({pressed})=>[styles.folderBack, pressed && styles.pressed]}>
                 <AppIcon name="back" size={16} color={colors.accent}/><Text style={styles.buttonText}>我的棋谱</Text>
               </Pressable>
-              {!selected && currentFolder && <Pressable accessibilityRole="button" onPress={()=>setDeleteTarget(currentFolder)}
-                style={({pressed})=>[styles.button,pressed && styles.pressed]}>
-                <Text style={[styles.buttonText,{color:colors.danger}]}>删除目录</Text>
-              </Pressable>}
+              {!selected && <View style={styles.actions}>
+                <Button label={picking?'选择文件…':'导入棋谱'} disabled={picking} onPress={pickFile}/>
+                {currentFolder && <Pressable accessibilityRole="button" onPress={()=>setDeleteTarget(currentFolder)}
+                  style={({pressed})=>[styles.button,pressed && styles.pressed]}>
+                  <Text style={[styles.buttonText,{color:colors.danger}]}>删除目录</Text>
+                </Pressable>}
+              </View>}
             </View>
             <Text accessibilityRole="header" style={styles.heading}>{currentFolder?.name ?? '棋谱目录'}</Text>
           </> : !selected && <>
             <View style={styles.noteHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>目录</Text>
-              <Button label="新建目录" onPress={()=>setDialog({file:null})}/></View>
+              <View style={styles.actions}>
+                <Button label={picking?'选择文件…':'导入棋谱'} disabled={picking} onPress={pickFile}/>
+                <Button label="新建目录" onPress={()=>setDialog({file:null})}/>
+              </View></View>
             {!!folders.length && <View style={styles.recordGroup}>{folders.map(item=><Pressable key={item.id}
               accessibilityRole="button" accessibilityLabel={'打开目录 '+item.name} onPress={()=>showFolder(item.id)}
               style={({pressed})=>[styles.folderRow,pressed && styles.pressed]}>
@@ -1137,7 +1188,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
   const [showAnalysisArrow,setShowAnalysisArrow]=useState(true);
   const [lineIndex,setLineIndex]=useState(-1);
   const [parsed,setParsed]=useState<GameRecord|null>(null);
-  const [dialog,setDialog]=useState<'jump'|'variation'|'trendTime'|'moves'|'editNote'|null>(null);
+  const [dialog,setDialog]=useState<'jump'|'variation'|'trendTime'|'trendReport'|'moves'|'editNote'|null>(null);
   const [noteExpanded,setNoteExpanded]=useState(false);
   const [studyOrigin,setStudyOrigin]=useState<ReviewPosition|null>(null);
   const [selected,setSelected]=useState<GridPoint|null>(null);
@@ -1367,6 +1418,7 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
     <TrendPanel height={height} points={analysis.points} cursor={cursor} length={review.history.length}
       onSelect={select} error={analysis.error} onRetry={analysis.retry}
       refreshing={analysis.refreshing} onReanalyze={reanalyze} onReanalyzeAll={()=>{pauseReview();analysis.reanalyzeAll();}}
+      onOpenReport={()=>{stop();setDialog('trendReport');}}
       timeMs={analysis.timeMs} onOpenTime={openTrendTime} analyzingPly={analysis.analyzingPly} onStop={analysis.stopAnalysis}
       engine={analysisEngineName(game.settings.analysisEngine)}/> : undefined;
   const details=<>
@@ -1446,6 +1498,8 @@ function RecordReview({id,source,batch,gameId,number,folder,liveStudy,onReturn,r
         {notice && <CheckNotice label={notice} key={lineIndex+':'+cursor+':'+notice}/>}
       </View>}
     </BoardWorkspace>
+    {review && page==='trend' && dialog==='trendReport' && <TrendReport review={review} title={record?.title ?? '象棋对局'}
+      engine={game.settings.analysisEngine} scan={analysis} onSelect={select} onClose={()=>setDialog(null)}/>}
     {dialog==='trendTime' && <TrendTimePicker timeMs={analysis.timeMs} onClose={()=>setDialog(null)}
       onApply={ms=>{analysis.setTimeMs(ms);setDialog(null);}}/>}
     {dialog==='variation' && upcomingFork && parsed && <VariationPicker fork={upcomingFork} record={parsed} onPick={selectLine}
@@ -1519,7 +1573,9 @@ export default function App() {
   const {columns}=useWindowLayout();
   const styles=useStyles();
   const {reviewFromStart,game,hold,setHold,dialog,setDialog,editing,setEditing}=useSession();
-  const {analysisScore}=game;
+  const {analysisScore,lastAI}=game;
+  const bookTiming = Platform.OS==='web' && !game.finished && game.settings.showScore && lastAI?.sample.ply===game.length &&
+    lastAI.sample.source==='book' ? lastAI.sample.timing : undefined;
   const path=usePathname();
   const display=useFullscreenBoard();
   const [menu,setMenu]=useState(false);
@@ -1586,6 +1642,10 @@ export default function App() {
             </View>
           </View>}
           {hold && <Button label="继续对局" onPress={()=>setHold(false)}/>}
+          {bookTiming?.path==='local' && <Text style={styles.status}>
+            {bookTiming.tablebase?'在线精确残局表':'在线残局库'} · 上一手{lastAI?.turn==='red'?'红':'黑'}方{lastAI?.name}
+            {bookTiming.tablebase && `　${tableResultText(bookTiming.tablebase)}`}
+          </Text>}
           {analysisScore &&
             <Text>{analysisScore.engine} {analysisScore.previous ? '上次评估' : '评估'}　评分 {formatScore(analysisScore.score, analysisScore.turn)}　深度 {analysisScore.depth} 层</Text>}
           {game.showCandidatePanel && <MoveAnalysis moves={game.candidates} turn={game.turn}
@@ -1706,11 +1766,12 @@ function createStyles(p:AppAppearance) {
     root:{flex:1,backgroundColor:p.bg},
     expandedPage:{maxWidth:1024,gap:20,paddingHorizontal:32,paddingTop:24},
     pageContent:{width:'100%',maxWidth:800,alignSelf:'center',paddingHorizontal:20,paddingTop:14,paddingBottom:36,gap:14},
+    homePageContent:{paddingTop:20},
     largeTitleRow:{minHeight:59,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
     largeTitle:{fontSize:33,lineHeight:42,fontWeight:'700',letterSpacing:-1.2,color:p.text},
     libraryTitle:{width:'100%',maxWidth:800,alignSelf:'center',paddingHorizontal:20,paddingTop:14,minHeight:79,flexWrap:'wrap',
       flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
-    libraryTabs:{width:'92%',maxWidth:768,alignSelf:'center',flexDirection:'row',padding:3,marginBottom:8,borderRadius:14,backgroundColor:p.secondarySurface},
+    libraryTabs:{width:'92%',maxWidth:768,alignSelf:'center',flexDirection:'row',padding:3,marginTop:14,marginBottom:8,borderRadius:14,backgroundColor:p.secondarySurface},
     libraryTab:{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:11}, libraryTabActive:{backgroundColor:p.surface},
     librarySections:{gap:8},
     selectionBar:{width:'100%',maxWidth:800,paddingHorizontal:8,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
@@ -1788,6 +1849,8 @@ function createStyles(p:AppAppearance) {
     active:{backgroundColor:p.accent},activeText:{fontWeight:'600',color:p.onAccent},
     group:{backgroundColor:p.surface,borderRadius:17,paddingHorizontal:16,overflow:'hidden'},
     infoRow:{minHeight:48,flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderTopWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
+    logoutButton:{minHeight:52,width:'100%',borderRadius:13,alignItems:'center',justifyContent:'center',backgroundColor:'#C9343E',marginTop:8},
+    logoutText:{color:'#FFFFFF',fontSize:17,fontWeight:'700'},
     settingRow:{minHeight:57,flexDirection:'row',alignItems:'center',gap:12,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:p.separator},
     settingLabel:{flex:1,fontSize:16}, identity:{flexDirection:'row',alignItems:'center',gap:14,backgroundColor:p.surface,borderRadius:18,padding:16},
     avatar:{width:52,height:52,borderRadius:26,alignItems:'center',justifyContent:'center',backgroundColor:p.tint},

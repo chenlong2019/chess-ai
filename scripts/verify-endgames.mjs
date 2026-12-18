@@ -57,6 +57,15 @@ async function restartGame(label) {
   await click('AI 实战'); await click(label); await click('开始新局');
   await button('返回残局练习').waitFor();
 }
+async function verifySample(pattern) {
+  await visible('第 1 手');
+  // A cached answer can arrive before the previous sheet has finished closing.
+  await button('AI 执红先走').waitFor({state:'hidden'});
+  await click('设置');
+  await visible(pattern);
+  await click('取消');
+  await page.getByText('对局设置',{exact:true}).waitFor({state:'hidden'});
+}
 const report=async()=>{await visible('测试报告',25000);return (await notebook()).lastTest;};
 try {
   await page.addInitScript(()=>{
@@ -83,7 +92,8 @@ try {
   assert.deepEqual(prefix.body.annotations,{}); assert.ok(!prefix.body.variations && !prefix.body.result);
   await click('返回残局练习'); await click('重练'); await click('AI 实战'); await click('AI 执红先走');
   await visible('开始新对局？'); await click('取消'); assert.equal((await game()).id,prefix.id);
-  await restartGame('AI 执红先走'); await visible(/本地精确残局表.*保胜.*至吃子或终局 15 手/);
+  await restartGame('AI 执红先走'); await visible('第 1 手');
+  await visible(/在线精确残局表.*保胜.*至吃子或终局 15 手/);
   const direct=(await game()).body.moves;
   assert.equal(direct.length,1);
   assert.equal(library.byKey.get('42').proof.moves[direct[0].slice(1).join('')],1); assert.equal(searches.length,0);
@@ -117,7 +127,7 @@ try {
   assert.equal(await estimates.count(),0);assert.equal(searches.length,requestsBefore);
   await click('返回题库'); await click('清除筛选');
   if (process.argv.includes('--cpp')) {
-    await openProblem(4); await restartGame('AI 执红先走'); await visible(/C\+\+ · 残局库排序/);
+    await openProblem(4); await restartGame('AI 执红先走'); await verifySample(/C\+\+ · 残局库排序/);
     assert.equal(searches.at(-1).endgameHint,2812);
     await click('返回残局练习'); await click('返回题库'); await click('清除筛选');
     await page.goto(new URL('/preferences',base).href);
@@ -126,7 +136,7 @@ try {
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('xiangqi.preferences')).localEndgame===false);
     await page.goto(new URL('/endgames/practice?p=42',base).href); await ready();
     const count=searches.length;
-    await restartGame('AI 执红先走'); await visible(/C\+\+ 上一步/);
+    await restartGame('AI 执红先走'); await verifySample(/1\. 红 .*C\+\+.*预算/);
     assert.equal(searches.length,count+1); assert.equal(searches.at(-1).endgameHint,undefined); assert.equal(searches.at(-1).tablebase,undefined);
     assert.equal((await game()).settings.localEndgame,false);
     await page.goto(new URL('/preferences',base).href);
@@ -135,7 +145,7 @@ try {
     await page.waitForFunction(()=>{const prefs=JSON.parse(localStorage.getItem('xiangqi.preferences'));
       return prefs.localEndgame===true && prefs.redEngine==='js';});
     await page.goto(new URL('/endgames/practice?p=42',base).href); await ready();
-    await restartGame('AI 执红先走'); await visible(/JS 上一步/);
+    await restartGame('AI 执红先走'); await verifySample(/1\. 红 .*JS.*预算/);
     assert.equal(searches.length,count+1);
     await page.goto(new URL('/endgames',base).href); await visible('全部 569 题');
     console.log('The saved off switch and explicit JS engine both bypass local study moves');

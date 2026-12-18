@@ -14,6 +14,7 @@ export interface PikafishReply {
   elapsedMs: number;
   nodes?: number;
   threads: number;
+  arenaRole?: string;
   matePlies?: number;
   candidates?: HintRow[];
 }
@@ -73,7 +74,8 @@ export function pikafishRequestBody(input: Input, opts: {hints?: boolean; multiP
     ...(opts.hints ? {hints: true, multiPv: opts.multiPv ?? 12} : {}),
     ...(opts.quick ? {quick: true} : {}),
     ...(opts.moves?.length ? {moves: opts.moves} : {}),
-    threads: 1,
+    threads: input.arena?.threads ?? 1,
+    ...(input.arena ? {arenaRole:input.arena.role, gameId:input.arena.gameId} : {}),
     banned,
     history: input.history?.slice(-128).map(h => h.toString(16)) ?? [],
     ...(input.reversible ? {reversible: input.reversible, quietPlies: input.reversible.moves.length} : {}),

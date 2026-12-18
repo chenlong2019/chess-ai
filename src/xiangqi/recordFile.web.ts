@@ -20,10 +20,18 @@ export async function readRecordFile() {
 }
 
 export async function writeRecordFile(body: string, title?: string) {
-  const url = URL.createObjectURL(new Blob([exportPgn(body, title)], { type: 'application/x-chess-pgn;charset=utf-8' }));
+  await writeTextFile(exportPgn(body, title), 'xiangqi-record.pgn', 'application/x-chess-pgn', '导出 PGN 棋谱');
+}
+
+export async function writeTextFile(text: string, filename: string, mimeType: string, _dialogTitle: string) {
+  downloadBlob(new Blob([text], { type: mimeType + ';charset=utf-8' }),filename);
+}
+
+export function downloadBlob(blob:Blob, filename:string) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'xiangqi-record.pgn';
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

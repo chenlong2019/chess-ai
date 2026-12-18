@@ -160,7 +160,7 @@ export function useReviewAnalysis(review: Review | null, page: ReviewPage, ply: 
       ? {scope, kind:'paused'} : {scope, kind:'auto', ply});
   }
 
-  return {points, result:(refreshing && first) || result || first, error, reanalyze, refreshing:refreshing && target === ply,
+  return {points, errors, result:(refreshing && first) || result || first, error, reanalyze, refreshing:refreshing && target === ply,
     retry:error ? () => clearError(target) : undefined, busy:page === 'analysis' && searching && !result,
     timeMs, setTimeMs, reanalyzeAll, stopAnalysis, analyzingPly:searching ? target : null};
 }

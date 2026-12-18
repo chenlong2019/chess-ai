@@ -7,7 +7,7 @@
  *
  * 用法：
  *   npm run verify:render
- *   node scripts/verify-render.mjs http://localhost:8081 http://192.168.140.28:8081
+ *   node scripts/verify-render.mjs http://localhost:8081/game http://192.168.140.28:8081/game
  *   VERIFY_OUT=./shots node scripts/verify-render.mjs
  *
  * 浏览器：复用本机 ms-playwright 缓存的 chromium-1248（playwright-core 1.64.1）。
@@ -18,7 +18,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const urls = process.argv.slice(2).filter((arg) => /^https?:\/\//.test(arg));
-if (urls.length === 0) urls.push('http://localhost:8081');
+if (urls.length === 0) urls.push('http://localhost:8081/game');
 
 const outDir = resolve(process.env.VERIFY_OUT ?? 'screenshots');
 mkdirSync(outDir, { recursive: true });
@@ -28,8 +28,7 @@ const PIECE_CHARS = /^[车車俥马馬傌炮砲象相士仕将將帅帥兵卒]$/
 
 const browser = await chromium.launch({
   headless: true,
-  // 保留软件 WebGL：CanvasKit 需要 WebGL surface，禁用 GPU 反而会导致白屏
-  args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-unsafe-swiftshader'],
+  args: ['--disable-dev-shm-usage'],
 });
 
 const reports = [];
@@ -80,8 +79,10 @@ for (const [index, url] of urls.entries()) {
       null,
       { timeout: 90_000 },
     );
-    // 再给 CanvasKit 一帧绘制时间
-    await page.waitForTimeout(1500);
+    await page.evaluate(async () => {
+      await Promise.all(Array.from(document.images, image=>image.decode()));
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    });
 
     const snapshot = await page.evaluate((pieceReSource) => {
       const re = new RegExp(pieceReSource, 'u');

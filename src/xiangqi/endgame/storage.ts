@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useSyncExternalStore } from 'react';
-import { pack } from './builtin';
+import { pack, prepareLibrary } from './builtin';
 import type { Notes } from './library';
 import { compareTests, recordAttempt, type Answer, type ProgressMap, type TestRun } from './training';
 
@@ -60,6 +60,14 @@ export function readNotebook(raw: string): Notebook {
 
 export function loadNotebook() {
   return loading ??= (async () => {
+    update({error:undefined});
+    try {
+      await prepareLibrary();
+    } catch {
+      loading = undefined;
+      update({error:'在线残局库加载失败，请检查网络后重试'});
+      return;
+    }
     try {
       const raw = await AsyncStorage.getItem(key);
       const book = raw ? readNotebook(raw) : {progress:{}};

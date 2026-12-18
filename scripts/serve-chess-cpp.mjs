@@ -7,6 +7,7 @@ import { access, mkdir, readFile, stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { createWriteStream, existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
+import { SearchPriority, engineFingerprint } from './search-priority.mjs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -181,7 +182,7 @@ function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], hi
       (threads !== 'auto' && (!Number.isInteger(threads) || threads < 1 || threads > 32))) throw Error('用时范围为 50–60000 ms，线程数为 auto 或 1–32');
   if (!Array.isArray(banned) || banned.length > 400 || !banned.every(m => Number.isInteger(m) && m >= 0 && m < 8100) ||
       !Array.isArray(history) || history.length > 128 || !history.every(h => typeof h === 'string' && /^[0-9a-f]{1,16}$/i.test(h))) throw Error('禁着或历史哈希无效');
-  const workers = Math.min(blindTest ? 1 : threads === 'auto' ? autoThreads : threads, pool - allocated);
+  const workers = blindTest ? 1 : threads === 'auto' ? autoThreads : threads;
   const args = ['search', board.map(row => row.map(p => p.toString(16)).join('')).join('/'), turn,
     String(hintDepth ?? 32), hintDepth === undefined ? String(timeMs) : '0', String(workers)];
   if (hintDepth !== undefined) args.push('--fixed-depth');
@@ -210,8 +211,15 @@ function argsFor({ board, turn, timeMs = 5000, threads = 'auto', banned = [], hi
   return args;
 }
 
+const priority = new SearchPriority();
+const {engineBuild,current} = await engineFingerprint([exe,weights,nnue],qualityArgs);
 const server = createServer(async (req, res) => {
+  let background = false;
   const reply = (status, data) => {
+    if (background && status === 200) {
+      if (!current()) {status=409; data={error:'BUILD_CHANGED'};}
+      else res.setHeader('X-XQ-Build', engineBuild);
+    }
     if (!res.destroyed) res.writeHead(status, {'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store'}).end(JSON.stringify(data));
   };
   try {
@@ -223,6 +231,7 @@ const server = createServer(async (req, res) => {
       res.setHeader('Vary','Origin');
     }
     if (req.url === '/health' && req.method === 'GET') return reply(200, {
+      backgroundPriority:current() ? 1 : 0, engineBuild,
       engine:'chess-cpp', evaluator:nnue?'nnue':weights?'texel':'classical',
       searchQuality, tablebase:hasTables || hasGuardTables, teacherHints:teacherHints.size,
       model: nnue ? basename(nnue) : weights ? basename(weights) : null,
@@ -244,15 +253,26 @@ const server = createServer(async (req, res) => {
       chunks.push(chunk);
     }
     const input=JSON.parse(Buffer.concat(chunks).toString());
-    const args=argsFor(input);
+    const args=argsFor(input); // Reject invalid requests before preempting a search.
     const fixedDepth=input.hintDepth!==undefined;
     if (fixedDepth && !hintMaxDepth) return reply(503, {error:'当前引擎版本不支持固定深度提示'});
-    if (active >= 2 || allocated >= pool) return reply(429, {error:'引擎正忙，请稍后重试'});
-    const workers = Number(args[5]), id = ++sequence;
-    log(`#${id} start turn=${args[2]} ${fixedDepth ? 'hintDepth='+input.hintDepth : 'budgetMs='+args[4]} allocatedThreads=${workers}`);
     const controller = new AbortController();
+    const ticket = await priority.enter(req,controller);
+    if (!ticket) return reply(429,{error:'PREEMPTED'});
+    background = ticket.background;
+    if (background && (!current() || (req.headers['x-xq-build'] && req.headers['x-xq-build'] !== engineBuild))) {
+      ticket.release();
+      return reply(409,{error:'BUILD_CHANGED'});
+    }
+    if (res.destroyed || active >= 2 || allocated >= pool) {
+      ticket.release();
+      return reply(429, {error:'引擎正忙，请稍后重试'});
+    }
+    // Allocate only after the preempted search has released its threads.
+    const workers = Math.min(Number(args[5]),pool-allocated), id = ++sequence;
+    args[5]=String(workers);
+    if (!background) log(`#${id} start turn=${args[2]} ${fixedDepth ? 'hintDepth='+input.hintDepth : 'budgetMs='+args[4]} allocatedThreads=${workers}`);
     const closed = () => { if (!res.writableEnded) controller.abort(); };
-    if (res.destroyed) return;
     res.once('close', closed);
     active++; allocated+=workers;
     try {
@@ -281,12 +301,12 @@ const server = createServer(async (req, res) => {
         bookElapsed=Math.ceil(performance.now()-started);
         if (match && Number(match[3])<=60) {
           const tablebase={outcome:Number(match[2]),distance:Number(match[3])||null};
-          log(`#${id} tablebase move=${match[1]} outcome=${tablebase.outcome} ms=${bookElapsed}`);
+          if (!background) log(`#${id} tablebase move=${match[1]} outcome=${tablebase.outcome} ms=${bookElapsed}`);
           return reply(200,{engine:'chess-cpp',move:match[1],tablebase,score:null,depth:0,nodes:0,threads:0,elapsedMs:bookElapsed});
         }
         if (proof && Number(proof[3])<=2048) {
           const tablebase={outcome:Number(proof[2]),distance:null,proofNodes:Number(proof[3])};
-          log(`#${id} tablebase verified move=${proof[1]} outcome=${tablebase.outcome} visited=${tablebase.proofNodes} ms=${bookElapsed}`);
+          if (!background) log(`#${id} tablebase verified move=${proof[1]} outcome=${tablebase.outcome} visited=${tablebase.proofNodes} ms=${bookElapsed}`);
           return reply(200,{engine:'chess-cpp',move:proof[1],tablebase,score:null,depth:0,nodes:tablebase.proofNodes,threads:1,elapsedMs:bookElapsed});
         }
         if (candidate && msg==='hint '+candidate) {
@@ -304,7 +324,7 @@ const server = createServer(async (req, res) => {
           reversible:suffix ?? {origin:args[1], first:input.turn, moves:[]}, budget, signal:controller.signal});
         if (controller.signal.aborted) return;
         if (hit) {
-          log(`#${id} ${hit.book} move=${hit.move} ms=${hit.elapsedMs}`);
+          if (!background) log(`#${id} ${hit.book} move=${hit.move} ms=${hit.elapsedMs}`);
           return reply(200, {engine:'chess-cpp', ...hit, score:null, depth:0, nodes:0, threads:0});
         }
         bookElapsed += Math.floor(performance.now() - started);
@@ -326,16 +346,17 @@ const server = createServer(async (req, res) => {
           const distance=Number(dt), outcome=Math.sign(Number(v));
           const graph={distance:outcome?distance:null,positions:Number(count),cached:hit==='1'};
           const elapsedMs=Date.now()-started;
-          log(`#${id} graph move=${move} distance=${graph.distance} cached=${graph.cached} positions=${count} ms=${elapsedMs}`);
+          if (!background) log(`#${id} graph move=${move} distance=${graph.distance} cached=${graph.cached} positions=${count} ms=${elapsedMs}`);
           return reply(200,{engine:'chess-cpp',move:move==='none'?null:move,score:outcome*(998999-Math.min(distance,95)),
             depth:0,nodes:0,elapsedMs,threads:1,graph});
         }
         graphElapsed=Date.now()-started;
         args[4]=String(Math.max(1,budget-graphElapsed));
-        log(`#${id} graph incomplete, searching with ${args[4]} ms remaining`);
+        if (!background) log(`#${id} graph incomplete, searching with ${args[4]} ms remaining`);
       }
       const line = await searchEngine(args, id, controller.signal);
-      log(`#${id} done ${line}`);
+      if (controller.signal.aborted) return;
+      if (!background) log(`#${id} done ${line}`);
       const m = searchResult.exec(line);
       if (!m) return reply(502, {error:'无法解析 C++ 输出'});
       if (fixedDepth && (m[7] === undefined || Number(m[3]) > input.hintDepth ||
@@ -347,11 +368,13 @@ const server = createServer(async (req, res) => {
         nodes:Number(m[4]), elapsedMs:(input.gameplaySearch ? graphElapsed : bookElapsed)+Number(m[5]), threads:Number(m[6] ?? workers),
         ...(fixedDepth ? {hintDepth:input.hintDepth, proven:m[7]==='1'} : {})});
     } catch (err) {
-      log(`#${id} stop ${err.message}`);
+      if (!background) log(`#${id} stop ${err.message}`);
       if (!controller.signal.aborted) reply(err.status ?? 503, {error:err.message});
     } finally {
       active--; allocated-=workers;
       res.off('close', closed);
+      ticket.release();
+      if (controller.signal.reason==='PREEMPTED' && !res.writableEnded) reply(429,{error:'PREEMPTED'});
     }
   } catch (err) { reply(400, {error:err.message}); }
 }).listen(port, host, () => log(`chess-cpp HTTP http://${host}:${server.address().port} logical=${logical} autoThreads=${autoThreads} pool=${pool} log=${logPath}`));
