@@ -178,7 +178,7 @@ function BoardScreen({children,bar,display}:{children:ReactNode;bar:ReactNode;di
     </View>
     <FlipBoardButton/>
   </View>;
-  const showAnalysis=game.settings.candidatePanel || game.showHints;
+  const showAnalysis=game.showCandidatePanel || game.showHints;
   // Keep the board still when a hint appears or the turn changes.
   const minPanelHeight=roomy ? (game.settings.candidatePanel ? 320 : 176) : 100;
   const playerInfo=game.settings.red===game.settings.black
@@ -1519,6 +1519,7 @@ export default function App() {
   const {columns}=useWindowLayout();
   const styles=useStyles();
   const {reviewFromStart,game,hold,setHold,dialog,setDialog,editing,setEditing}=useSession();
+  const {analysisScore}=game;
   const path=usePathname();
   const display=useFullscreenBoard();
   const [menu,setMenu]=useState(false);
@@ -1585,10 +1586,10 @@ export default function App() {
             </View>
           </View>}
           {hold && <Button label="继续对局" onPress={()=>setHold(false)}/>}
-          {game.settings.showScore && game.analysisScore &&
-            <Text>{game.analysisScore.engine} 评估　评分 {formatScore(game.analysisScore.score, game.turn)}　深度 {game.analysisScore.depth} 层</Text>}
-          {game.settings.candidatePanel && <MoveAnalysis moves={game.candidates} turn={game.turn}
-            finished={game.finished} computer={game.settings[game.turn] === 'ai'} />}
+          {analysisScore &&
+            <Text>{analysisScore.engine} {analysisScore.previous ? '上次评估' : '评估'}　评分 {formatScore(analysisScore.score, analysisScore.turn)}　深度 {analysisScore.depth} 层</Text>}
+          {game.showCandidatePanel && <MoveAnalysis moves={game.candidates} turn={game.turn}
+            computer={game.settings[game.turn] === 'ai'} />}
           {game.showHints && <View>
             <Text style={styles.label}>走法提示</Text>
             <Text>{game.hintText}</Text>

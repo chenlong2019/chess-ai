@@ -7,7 +7,6 @@ import { useAppearance } from '../appearance';
 interface Props {
   moves: readonly CandidateRow[];
   turn: PieceColor;
-  finished: boolean;
   computer: boolean;
 }
 
@@ -17,7 +16,7 @@ export function formatScore(score: number, turn: PieceColor) {
   return redScore > 0 ? '+' + redScore : String(redScore);
 }
 
-export function MoveAnalysis({ moves, turn, finished, computer }: Props) {
+export function MoveAnalysis({ moves, turn, computer }: Props) {
   const palette = useAppearance();
   const ink = {color:palette.text};
   const muted = {color:palette.secondaryText};
@@ -27,7 +26,7 @@ export function MoveAnalysis({ moves, turn, finished, computer }: Props) {
       {!!moves.length && <Text style={[styles.total,muted]}>{moves.length} 种</Text>}
     </View>
     <Text style={[styles.caption,muted]}>正分红优，负分黑优 · {turn === 'red' ? '高分在前' : '低分在前'}</Text>
-    {computer && !finished && <Text style={[styles.caption,muted]}>AI 独立搜索，实际落子可能与快评不同</Text>}
+    {computer && <Text style={[styles.caption,muted]}>AI 独立搜索，实际落子可能与快评不同</Text>}
     <View style={[styles.row,styles.columns,{borderColor:palette.separator}]}>
       <Text style={[styles.move,styles.caption,muted]}>着法</Text>
       <Text style={[styles.score,styles.caption,muted]}>评分</Text>
@@ -44,7 +43,7 @@ export function MoveAnalysis({ moves, turn, finished, computer }: Props) {
           <Text style={[styles.depth,muted]}>{depth}</Text>
         </View>;
       })}
-      {!moves.length && <Text accessibilityLiveRegion="polite" style={[styles.empty,muted]}>{finished ? '对局已结束' : '正在计算候选着法…'}</Text>}
+      {!moves.length && <Text accessibilityLiveRegion="polite" style={[styles.empty,muted]}>正在计算候选着法…</Text>}
     </ScrollView>
   </View>;
 }

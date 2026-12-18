@@ -377,7 +377,8 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
   const manualHint = hintRequest?.position === searchPosition;
   const showHints = (game.settings.hints || manualHint) && !computer && !!firstMove;
   const deepHints = showHints && humanVsAI;
-  const quickCandidates = game.settings.candidatePanel || (showHints && !deepHints);
+  const showCandidatePanel = game.settings.candidatePanel && !!firstMove;
+  const quickCandidates = showCandidatePanel || (showHints && !deepHints);
   const [analysis, setAnalysis] = useState<{
     position: typeof searchPosition; moves: RankedMove[];
   } | null>(null);
@@ -767,18 +768,18 @@ export function useGame(externallyPaused: boolean, localEndgame?: EndgameLookup)
     status: invalidMove?.board===board && firstMove ? (inCheck?'请先应将':'不符合走棋规则') :
       bans.size ? status + ' · ' + [...new Set(bans.values())].join('/') + '须变着' : status, apply, undo, flipBoard,
     liveEvaluation: computer && !paused && progress?.position === searchPosition ? progress.evaluation : null,
-    // Keep the last score on screen until the new position's search finishes:
-    // the text is replaced in place instead of showing a loading placeholder.
-    // A different game id must not inherit the previous game's score.
-    analysisScore: game.settings.showScore && (independentScore
+    // A pending search may show this game's last score, always from its original side to move.
+    // Terminal positions have a result and will never receive another score.
+    analysisScore: !firstMove || !game.settings.showScore ? null : independentScore
       ? score && score.position.id === searchPosition.id && Number.isFinite(score.score)
-        ? {score: score.score, depth: score.depth, engine: analysisEngineName(analysisChoice)}
+        ? {score: score.score, depth: score.depth, engine: analysisEngineName(analysisChoice),
+          turn: score.position.turn, previous: score.position !== searchPosition}
         : null
       : analysis?.position === searchPosition && analysis.moves.length
-        ? {score: analysis.moves[0].score, depth: analysis.moves[0].depth, engine: '本地快评'}
-        : null),
+        ? {score: analysis.moves[0].score, depth: analysis.moves[0].depth, engine: '本地快评', turn, previous: false}
+        : null,
     lastAI: game.history.slice().reverse().find(step => step.computer)?.aiReport,
-    samples: game.samples, candidates, finished: !firstMove,
+    samples: game.samples, candidates, showCandidatePanel, finished: !firstMove,
     prediction: !paused && !computer && firstMove && (manualHint || game.settings.predictionArrow) ? prediction ?? null : null,
     undoReturnsToAI: !!previous && game.settings[previous.turn] === 'ai',
     requestHint:()=>setHintRequest({position:searchPosition, retry:hintRetry + (currentHint?.error ? 1 : 0)}),
