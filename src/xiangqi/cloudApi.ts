@@ -16,7 +16,7 @@ export type AccountCapabilities = {
 
 export class CloudApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, readonly code?: string) {
     super(message);
     this.name = 'CloudApiError';
     this.status = status;
@@ -73,7 +73,8 @@ export async function cloudRequest<T>(path: string, options: RequestOptions = {}
           : response.status >= 500
             ? '云端服务暂时不可用'
             : '请求失败，请稍后重试';
-    throw new CloudApiError(response.status, message);
+    const code = (data as { code?: unknown } | null)?.code;
+    throw new CloudApiError(response.status, message, typeof code === 'string' ? code : undefined);
   }
   if (data === null) throw new CloudApiError(503, '云端返回了无法识别的响应');
   return data as T;

@@ -1,62 +1,38 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Keyboard, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { useAppAccess } from './AppAccess';
 import { useAppearance } from '../xiangqi/appearance';
 import { createUuid } from '../xiangqi/uuid';
-import { adminRequest, AdminError, messageOf, type Admin, type Operation } from './api';
+import { AdminError, messageOf, type Admin, type Operation } from './api';
 import { performOperation, operationTitle } from './operations';
 import { Action, Dialog, Field, FormLayout, Heading, Notice, s } from './NativeControls';
 
-export function Login({ notice, enter }: { notice: string; enter: (current: Admin) => void }) {
+// After a restart or timeout only the signed-in administrator can unlock the tab.
+export function Unlock({ username }: { username: string }) {
   const c = useAppearance();
-  const [username, setName] = useState('');
+  const { unlock } = useAppAccess()!;
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
-  async function login() {
-    if (request.current) return;
-    if (!username.trim() || !password) return setError('请输入管理员账号和密码');
+  async function submit() {
+    if (busy || !password) return;
     Keyboard.dismiss();
-    const controller = new AbortController();
-    request.current = controller;
     setError('');
     setBusy(true);
     try {
-      const profile = await adminRequest<Admin>('session', {
-        body: { username: username.trim(), password },
-        signal: controller.signal,
-      });
-      if (
-        !profile.authenticated ||
-        !profile.accessToken ||
-        !profile.scope ||
-        !Number.isFinite(Date.parse(profile.expiresAt))
-      )
-        throw new AdminError(503, '管理服务暂不可用，请稍后重试');
-      if (!controller.signal.aborted) enter(profile);
+      await unlock(password);
     } catch (reason) {
-      if (!controller.signal.aborted) setError(messageOf(reason));
+      setError(messageOf(reason));
     } finally {
-      request.current = null;
       setPassword('');
       setBusy(false);
     }
   }
   return (
     <FormLayout>
-      <Heading icon="lock">管理员登录</Heading>
-      <Text style={[s.copy, { color: c.secondaryText }]}>仅限管理员使用。离开后需重新登录。</Text>
-      <Field
-        label="账号"
-        secret={false}
-        autoComplete="username"
-        maxLength={100}
-        placeholder="输入管理员账号"
-        value={username}
-        onChangeText={setName}
-        editable={!busy}
-      />
+      <Heading icon="lock">验证管理员身份</Heading>
+      <Text style={[s.copy, { color: c.secondaryText }]}>请输入 {username} 的密码以继续管理。</Text>
       <Field
         label="密码"
         placeholder="输入密码"
@@ -65,10 +41,10 @@ export function Login({ notice, enter }: { notice: string; enter: (current: Admi
         autoComplete="current-password"
         editable={!busy}
         returnKeyType="go"
-        onSubmitEditing={() => void login()}
+        onSubmitEditing={() => void submit()}
       />
-      <Notice error={!!error}>{error || notice}</Notice>
-      <Action label="登录后台" busy={busy} press={() => void login()} tone="primary" id="admin-submit" />
+      <Notice error>{error}</Notice>
+      <Action label="验证身份" busy={busy} disabled={!password} press={() => void submit()} tone="primary" />
     </FormLayout>
   );
 }
@@ -92,6 +68,7 @@ export function OperationForm({
   loggingOut,
 }: Props) {
   const c = useAppearance();
+  const { forget } = useAppAccess()!;
   const [key] = useState(createUuid);
   const [currentPassword, current] = useState('');
   const [newPassword, next] = useState('');
@@ -115,8 +92,10 @@ export function OperationForm({
         newPassword,
         confirm,
       });
-      if (change) expired(message);
-      else success(message);
+      if (change) {
+        forget();
+        router.replace('/login?notice=password-updated');
+      } else success(message);
     } catch (reason) {
       if (reason instanceof AdminError && reason.status === 401) expired();
       else setError(messageOf(reason));

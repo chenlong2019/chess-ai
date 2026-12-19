@@ -7,7 +7,7 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { AppIcon } from '../AppIcon';
 import { useAppearance } from '../appearance';
 import { arenaNativeSavePayload, arenaSharePayload } from '../arenaShare';
-import { getCapabilities } from '../cloudApi';
+import { useAppAccess } from '../../admin/AppAccess';
 import { insertRecordIfAbsent } from '../recordLibrary';
 
 // The native page owns authentication; the cloud WebView must receive that session.
@@ -37,6 +37,7 @@ type AuthState = 'checking' | 'ready' | 'guest' | 'error';
 
 export default function ArenaScreen() {
   const colors = useAppearance();
+  const { refresh } = useAppAccess()!;
   const [failed, setFailed] = useState(false);
   const [revision, reload] = useState(0);
   const [authState, setAuthState] = useState<AuthState>('checking');
@@ -55,14 +56,9 @@ export default function ArenaScreen() {
     setAuthState('checking');
     setAuthMessage('');
     setWebAuthRequired(false);
-    void getCapabilities().then((capabilities) => {
+    void refresh().then((account) => {
       if (token !== authToken.current) return;
-      if (!capabilities.enabled) {
-        setAuthState('error');
-        setAuthMessage('云端服务暂未开放');
-        return;
-      }
-      if (!capabilities.authenticated) {
+      if (!account) {
         setAuthState('guest');
         router.replace('/login?next=/arena' as never);
         return;
@@ -81,8 +77,10 @@ export default function ArenaScreen() {
       authToken.current += 1;
       if (authTimer.current) clearTimeout(authTimer.current);
       authTimer.current = undefined;
+      // The cloud WebView can sign out of the shared game session.
+      void refresh().catch(() => {});
     };
-  }, []);
+  }, [refresh]);
 
   useFocusEffect(checkAuth);
 

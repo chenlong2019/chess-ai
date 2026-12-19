@@ -22,7 +22,12 @@ export const noSession = '管理会话已失效，请重新登录';
 export const timeLabel = (date: Date) =>
   date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
-export function useConsole(admin: Admin, expired: (message?: string) => void, scrollTop: () => void) {
+export function useConsole(
+  admin: Admin,
+  expired: (message?: string) => void,
+  scrollTop: () => void,
+  signOutApp?: () => Promise<void>,
+) {
   const [section, setSection] = useState<Section>('users');
   const [search, setSearch] = useState('');
   const [q, setQuery] = useState('');
@@ -114,6 +119,7 @@ export function useConsole(admin: Admin, expired: (message?: string) => void, sc
     if (busy) return;
     setBusy(true);
     try {
+      if (signOutApp) return await signOutApp();
       await adminRequest('session', { admin, method: 'DELETE' });
       expired('已退出管理后台');
     } catch (reason) {

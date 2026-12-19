@@ -15,10 +15,10 @@ import {
 } from 'react-native';
 import { AppIcon } from '../AppIcon';
 import { useAppearance } from '../appearance';
-import { toAccountProfile, type AccountProfile } from '../account.types';
+import type { AccountProfile } from '../account.types';
+import { useAppAccess } from '../../admin/AppAccess';
 import { pickAvatar } from '../avatarImage';
-import { CloudApiError, getCapabilities, registerAccount, signIn } from '../cloudApi';
-import { setRecordLibraryScope } from '../recordLibrary';
+import { CloudApiError, registerAccount } from '../cloudApi';
 
 type AuthNotice = { type: 'success' | 'error'; title: string; message: string };
 
@@ -29,6 +29,7 @@ function safeDestination(value?: string) {
 export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) {
   const { next, notice } = useLocalSearchParams<{ next?: string; notice?: string }>();
   const destination = safeDestination(next);
+  const { login, refresh } = useAppAccess()!;
   const colors = useAppearance();
   const isRegister = mode === 'register';
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
@@ -43,6 +44,7 @@ export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) 
   const [redirect, setRedirect] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<AuthNotice | null>(() =>
     notice === 'logged-out' ? { type: 'success', title: '已退出登录', message: '请使用账号重新登录' }
+      : notice === 'password-updated' ? { type: 'success', title: '管理员密码已更新', message: '请使用新密码重新登录' }
       : notice === 'registered' ? { type: 'success', title: '注册成功', message: '请使用新账号登录' } : null,
   );
   const passwordRef = useRef<TextInputInstance>(null);
@@ -50,12 +52,11 @@ export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) 
 
   useEffect(() => {
     let alive = true;
-    void getCapabilities()
-      .then((capabilities) => {
+    void refresh()
+      .then((profile) => {
         if (!alive) return;
-        setAuthenticated(capabilities.authenticated);
-        setRecordLibraryScope(capabilities.authenticated ? capabilities.scope ?? null : null);
-        setAccount(capabilities.account ? toAccountProfile(capabilities.account) : null);
+        setAuthenticated(!!profile);
+        setAccount(profile);
       })
       .catch(() => {
         if (alive) setAuthenticated(false);
@@ -63,7 +64,7 @@ export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) 
     return () => {
       alive = false;
     };
-  }, [mode]);
+  }, [mode, refresh]);
 
   useEffect(() => {
     if (!authNotice) return;
@@ -116,14 +117,16 @@ export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) 
     clearError();
     try {
       if (isRegister) await registerAccount(name, password, { nickname: nickname.trim(), avatar });
-      else {
-        await signIn(name, password);
-        const capabilities = await getCapabilities().catch(() => null);
-        setRecordLibraryScope(capabilities?.authenticated ? capabilities.scope ?? null : null);
+      else if (await login(name, password)) {
+        setPassword('');
+        router.replace('/admin');
+        return;
       }
+      setPassword('');
+      setConfirm('');
       const target = isRegister
         ? destination === '/' ? '/login?notice=registered' : `/login?notice=registered&next=${encodeURIComponent(destination)}`
-        : destination;
+        : destination === '/admin' ? '/profile' : destination;
       setBusy(false);
       setAuthNotice({
         type: 'success',

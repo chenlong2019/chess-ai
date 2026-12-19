@@ -23,6 +23,6 @@ npx tsc --noEmit
 npx expo start
 ```
 
-网页的 AI 对弈测试入口为 `/arena`，象棋管理后台入口为 `/admin`。新版 App 可从「我的 → 管理后台」进入原生页面。需要本地云端联调时，按[后端 README](https://203.195.197.183/git/xiangqi/chess-admin/src/branch/main/README.md)准备独立服务和引擎。
+网页的 AI 对弈测试入口为 `/arena`，象棋管理后台入口为 `/admin`。新版 App 用管理员账号登录后直接打开原生后台，底部「管理」位于「棋谱」和「我的」之间。普通用户和游客看不到此入口。需要本地云端联调时，按[后端 README](https://203.195.197.183/git/xiangqi/chess-admin/src/branch/main/README.md)准备独立服务和引擎。
 
 推送代码不会发布网页、迁移数据库或分发移动客户端。请将本机环境文件、管理员凭据和真实用户截图保留在工作区之外。

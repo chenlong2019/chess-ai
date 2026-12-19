@@ -240,11 +240,19 @@ function Event({ row: e }: { row: EventRow }) {
     </Card>
   );
 }
-export function Workspace({ admin, expired }: { admin: Admin; expired: (message?: string) => void }) {
+export function Workspace({
+  admin,
+  expired,
+  logout,
+}: {
+  admin: Admin;
+  expired: (message?: string) => void;
+  logout: () => Promise<void>;
+}) {
   const c = useAppearance();
   const scroll = useRef<ScrollViewInstance>(null);
   const top = () => scroll.current?.scrollTo({ y: 0, animated: false });
-  const m = useConsole(admin, expired, top);
+  const m = useConsole(admin, expired, top, logout);
   const { result, item, section, page, pages, loading } = m;
   const refresh = () => m.refresh((t) => t + 1);
   function go(n: number) {

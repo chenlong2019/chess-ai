@@ -1,65 +1,45 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
+import { Redirect, router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, AppState, Text, View } from 'react-native';
+import { Navigation } from '../xiangqi/MainNavigation';
 import { useAppearance } from '../xiangqi/appearance';
+import { useAppAccess } from './AppAccess';
 import { adminRequest, type Admin } from './api';
 import { Action, PrivateContent, s } from './NativeControls';
-import { Login } from './NativeForms';
+import { Unlock } from './NativeForms';
 import { Workspace } from './NativeWorkspace';
-import { noSession } from './useConsole';
 
-function Session() {
+function Session({ admin }: { admin: Admin }) {
   const c = useAppearance();
-  const [admin, setAdmin] = useState<Admin | null>(null);
-  const [notice, setNotice] = useState('');
-  const [gate, setGate] = useState<'open' | 'hidden' | 'checking' | 'retry'>('open');
+  const { expire, logout, refresh } = useAppAccess()!;
+  const [gate, setGate] = useState<'open' | 'hidden' | 'checking' | 'retry'>('checking');
   const [revision, retry] = useState(0);
-  const current = useRef<Admin | null>(null);
-  const expired = useCallback((message = noSession) => {
-    current.current = null;
-    setAdmin(null);
-    setNotice(message);
-    setGate('open');
-  }, []);
-  useEffect(
-    () => () => {
-      // On route blur, drop our only in-memory credential even when offline.
-      const old = current.current;
-      current.current = null;
-      if (old) void adminRequest('session', { admin: old, method: 'DELETE' }).catch(() => {});
-    },
-    [],
-  );
+  const expired = useCallback(() => expire(admin), [admin, expire]);
   useEffect(() => {
-    if (!admin) return;
-    const left = Date.parse(admin.expiresAt) - Date.now();
-    const timeout = setTimeout(() => expired(), left > 0 ? Math.min(left, 1800000) : 1800000);
-    return () => clearTimeout(timeout);
-  }, [admin, expired]);
-  useEffect(() => {
-    if (!admin) return;
     let request: AbortController | undefined;
     let hidden = AppState.currentState === 'background';
     async function check(restore = false) {
-      if (hidden || !admin || current.current !== admin || request) return;
+      if (hidden || request) return;
       const controller = new AbortController();
       request = controller;
-      if (restore) setGate('checking');
       try {
-        const result = await adminRequest<Admin | { authenticated: false }>('session', {
-          admin,
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted || current.current !== admin) return;
+        // A valid bearer on its own must not restore another player's workspace.
+        const [result, account] = await Promise.all([
+          adminRequest<Admin | { authenticated: false }>('session', { admin, signal: controller.signal }),
+          admin.mustChangePassword ? null : refresh(),
+        ]);
+        if (controller.signal.aborted) return;
         if (
           !result.authenticated ||
           result.scope !== admin.scope ||
-          result.mustChangePassword !== admin.mustChangePassword
+          result.username !== admin.username ||
+          result.mustChangePassword !== admin.mustChangePassword ||
+          (!admin.mustChangePassword && account?.username !== admin.username)
         )
           expired();
         else setGate('open');
       } catch {
-        if (restore && !controller.signal.aborted && current.current === admin) setGate('retry');
+        if (restore && !controller.signal.aborted) setGate('retry');
       } finally {
         if (request === controller) request = undefined;
       }
@@ -72,48 +52,53 @@ function Session() {
         setGate('hidden');
       } else if (state === 'active' && hidden) {
         hidden = false;
+        setGate('checking');
         void check(true);
       }
     });
-    if (hidden) setGate('hidden');
-    else if (revision) void check(true);
+    if (!hidden) void check(true);
     const timer = setInterval(() => void check(), 30000);
     return () => {
       request?.abort();
       subscription.remove();
       clearInterval(timer);
     };
-  }, [admin, expired, revision]);
-  if (!admin)
-    return (
-      <Login
-        notice={notice}
-        enter={(profile) => {
-          current.current = profile;
-          setAdmin(profile);
-          setNotice('');
-          retry(0);
-        }}
-      />
-    );
+  }, [admin, expired, refresh, revision]);
   if (gate !== 'open')
     return (
       <View style={[s.flex, s.center, { gap: 12 }]}>
         {gate === 'retry' ? (
           <>
             <Text style={{ color: c.text }}>无法验证管理会话，请检查网络</Text>
-            <Action label="重新验证" tone="tint" press={() => retry((n) => n + 1)} />
+            <Action
+              label="重新验证"
+              tone="tint"
+              press={() => {
+                setGate('checking');
+                retry((n) => n + 1);
+              }}
+            />
           </>
         ) : (
           <ActivityIndicator color={c.accent} />
         )}
       </View>
     );
-  return <Workspace admin={admin} expired={expired} />;
+  return (
+    <Workspace
+      admin={admin}
+      expired={expired}
+      logout={async () => {
+        await logout();
+        router.replace('/login?next=/profile&notice=logged-out');
+      }}
+    />
+  );
 }
 
 export default function AdminScreen() {
   const c = useAppearance();
+  const { access, restoring } = useAppAccess()!;
   const [focused, setFocused] = useState(false);
   useFocusEffect(
     useCallback(() => {
@@ -121,27 +106,19 @@ export default function AdminScreen() {
       return () => setFocused(false);
     }, []),
   );
+  if (!focused) return null;
+  if (restoring && !access) return <ActivityIndicator style={s.flex} color={c.accent} />;
+  if (!access) return <Redirect href="/profile" />;
   return (
     <View style={[s.flex, { backgroundColor: c.bg }]}>
-      <View style={[s.row, styles.nav, { borderBottomColor: c.separator }]}>
-        <Action
-          icon="back"
-          label="返回"
-          press={() => (router.canGoBack() ? router.back() : router.replace('/profile'))}
-        />
-        <Text accessibilityRole="header" style={[s.title, { color: c.text }]}>
-          管理后台
-        </Text>
-        <View style={{ width: 70 }} />
-      </View>
-      {focused && (
-        <PrivateContent>
-          <Session />
-        </PrivateContent>
-      )}
+      <PrivateContent>
+        {access.admin ? (
+          <Session key={access.admin.scope} admin={access.admin} />
+        ) : (
+          <Unlock key={access.username} username={access.username} />
+        )}
+      </PrivateContent>
+      {!access.admin?.mustChangePassword && <Navigation />}
     </View>
   );
 }
-const styles = StyleSheet.create({
-  nav: { minHeight: 48, paddingHorizontal: 4, borderBottomWidth: StyleSheet.hairlineWidth },
-});

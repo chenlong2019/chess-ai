@@ -51,6 +51,8 @@ import { useKeepAwake } from 'expo-keep-awake';
 
 import { ColorModeContext, darkAppearance, lightAppearance, useAppearance, type AppAppearance, type ColorMode } from './src/xiangqi/appearance';
 import { AppIcon } from './src/xiangqi/AppIcon';
+import { Navigation } from './src/xiangqi/MainNavigation';
+import { useAppAccess } from './src/admin/AppAccess';
 import { localEndgame } from './src/xiangqi/endgame/builtin';
 import { PracticeScreen } from './src/xiangqi/endgame/PracticeScreen';
 import { readAccount, signOutAccount } from './src/xiangqi/account';
@@ -164,8 +166,8 @@ function useSession() {
 }
 export function GameLayout() {
   const path=usePathname();
-  // /admin authenticates with its own scoped, short-lived management session.
-  const publicRoute=path==='/login' || path==='/register' || path==='/admin';
+  // The web console has a separate login. Native access follows the signed-in account.
+  const publicRoute=path==='/login' || path==='/register' || (Platform.OS==='web' && path==='/admin');
   const auth=useAuthGate(path,!publicRoute);
   const [dialog,setDialog]=useState<Session['dialog']>(null);
   const [hold,setHold]=useState(false);
@@ -215,6 +217,7 @@ function AppShell({archiveError}:{archiveError:string}) {
       <Stack.Screen name="index" options={{gestureEnabled:false, animation:'none'}}/>
       <Stack.Screen name="records" options={{gestureEnabled:false, animation:'none'}}/>
       <Stack.Screen name="profile" options={{gestureEnabled:false, animation:'none'}}/>
+      <Stack.Screen name="admin" options={{gestureEnabled:false, animation:'none'}}/>
       <Stack.Screen name="rooms/index" options={{animation:'slide_from_right'}}/>
       <Stack.Screen name="rooms/[mode]" options={{animation:'slide_from_right'}}/>
     </Stack> : <Text>正在恢复对局…</Text>}
@@ -409,20 +412,6 @@ async function writeGameSnapshot(snapshot:SavedRecord) {
     await insertRecordIfAbsent({...existing,id:studyRecordId(snapshot.id,existing.body),title:'推演 · '+existing.title});
   }
   return saveRecord({...snapshot,body:body??snapshot.body},existing.body);
-}
-function Navigation() {
-  const styles=useStyles();
-  const path=usePathname();
-  const palette=useAppearance();
-  const tabs=[['/','首页','home'],['/records','棋谱','book'],['/profile','我的','person']] as const;
-  return <View style={[styles.bar,{justifyContent:'center'}]}>{tabs.map(([url,label,icon])=>{
-    const selected=path===url;
-    return <Pressable key={url} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{selected}}
-      style={({pressed})=>[styles.navItem,{maxWidth:260},pressed && styles.pressed]} onPress={()=>{if(!selected)router.dismissTo(url);}}>
-      <AppIcon name={icon} size={22} color={selected?palette.accent:palette.secondaryText}/>
-      <Text style={[styles.tabLabel,selected && styles.selectedTab]}>{label}</Text>
-    </Pressable>;
-  })}</View>;
 }
 function Primary({label,onPress,disabled=false}:{label:string;onPress:()=>void;disabled?:boolean}) {
   const styles=useStyles();
@@ -658,8 +647,11 @@ function Chip({label,selected,press}:{label:string;selected:boolean;press:()=>vo
 }
 export function ProfileScreen(){
   const styles=useStyles();
+  const session=useAppAccess();
+  const readProfile=session?.refresh ?? readAccount;
   const {rows,error}=useRecords();
   const [account,setAccount]=useState<AccountProfile|null>(null);
+  const isAdmin=!!account && session?.access?.username===account.username;
   const [accountLoaded,setAccountLoaded]=useState(false);
   const [accountNotice,setAccountNotice]=useState<{type:'success'|'error';message:string}|null>(null);
   const [accountEditor,setAccountEditor]=useState<'profile'|'password'|null>(null);
@@ -667,13 +659,13 @@ export function ProfileScreen(){
   useFocusEffect(useCallback(()=>{
     let active=true;
     setAccountNotice(null);
-    readAccount().then(profile=>{if(active){setAccount(profile);setAccountLoaded(true);}});
+    readProfile().catch(()=>null).then(profile=>{if(active){setAccount(profile);setAccountLoaded(true);}});
     return ()=>{active=false;};
-  },[]));
+  },[readProfile]));
   async function logoutAccount(){
     if(accountBusy) return;
     setAccountBusy(true);
-    const ok=await signOutAccount();
+    const ok=session ? await session.logout().then(()=>true,()=>false) : await signOutAccount();
     if(ok){setAccount(null);setAccountEditor(null);setAccountBusy(false);router.replace('/login?next=/profile&notice=logged-out' as never);return;}
     setAccountBusy(false); setAccountNotice({type:'error',message:'退出登录失败，请稍后重试'});
   }
@@ -698,7 +690,7 @@ export function ProfileScreen(){
         <View style={styles.infoRow}><Text>用户名</Text><Text style={styles.status}>{account.username}</Text></View>
         <View style={styles.infoRow}><Text>昵称</Text><Text style={styles.status}>{account.nickname}</Text></View>
         <View style={styles.infoRow}><Text>登录状态</Text><Text style={styles.status}>已登录</Text></View>
-        <View style={styles.infoRow}><Text>会话有效期</Text><Text style={styles.status}>暂不失效</Text></View>
+        <View style={styles.infoRow}><Text>{isAdmin?'游戏会话有效期':'会话有效期'}</Text><Text style={styles.status}>暂不失效</Text></View>
         <View style={styles.infoRow}><Text>云端功能</Text><Text style={styles.status}>任务、观战与报告</Text></View>
       </> : <View style={styles.infoRow}><Text>登录状态</Text><Text style={styles.status}>
         {accountLoaded ? '未登录' : '正在读取…'}</Text></View>}
@@ -721,7 +713,7 @@ export function ProfileScreen(){
           </View>
           <AppIcon name="chevron" size={16} color={palette.secondaryText}/>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="修改密码" accessibilityHint="更新登录密码"
+        {!isAdmin && <Pressable accessibilityRole="button" accessibilityLabel="修改密码" accessibilityHint="更新登录密码"
           testID="account-edit-password" onPress={()=>{setAccountNotice(null);setAccountEditor('password');}}
           style={({pressed})=>[styles.accountAction,styles.accountActionDivider,pressed&&styles.accountActionPressed]}>
           <View style={[styles.accountActionIcon,{backgroundColor:palette.tint}]}><AppIcon name="lock" size={20} color={palette.accent}/></View>
@@ -730,7 +722,7 @@ export function ProfileScreen(){
             <Text style={styles.accountActionDetail}>更新密码并退出其他设备</Text>
           </View>
           <AppIcon name="chevron" size={16} color={palette.secondaryText}/>
-        </Pressable>
+        </Pressable>}
       </View>
     </>}
     <View style={styles.actions}>
@@ -746,18 +738,6 @@ export function ProfileScreen(){
     <View style={styles.infoRow}><Text>胜率</Text><Text style={styles.status}>{total?Math.round(counts[0]*100/total):0}%</Text></View>
     <View style={styles.infoRow}><Text>最长连胜</Text><Text style={styles.status}>{longest} 局</Text></View></View>
     {!!error && <Text>{error}</Text>}<Button label="偏好设置" onPress={()=>router.push('/preferences')}/>
-    {Platform.OS!=='web' && <View style={styles.accountGroup}>
-      <Pressable accessibilityRole="button" accessibilityLabel="管理后台" accessibilityHint="使用独立的管理员账号登录"
-        testID="profile-admin" onPress={()=>router.push('/admin')}
-        style={({pressed})=>[styles.accountAction,pressed&&styles.accountActionPressed]}>
-        <View style={[styles.accountActionIcon,{backgroundColor:palette.tint}]}><AppIcon name="lock" size={20} color={palette.accent}/></View>
-        <View style={styles.accountActionCopy}>
-          <Text style={styles.accountActionTitle}>管理后台</Text>
-          <Text style={styles.accountActionDetail}>仅限管理员登录</Text>
-        </View>
-        <AppIcon name="chevron" size={16} color={palette.secondaryText}/>
-      </Pressable>
-    </View>}
     <Text style={styles.recordDate}>中国象棋 · V1.0</Text>
     {account && <Pressable accessibilityRole="button" accessibilityLabel="退出登录" disabled={accountBusy}
       accessibilityState={{disabled:accountBusy}} onPress={()=>void logoutAccount()}
@@ -2035,7 +2015,7 @@ function createStyles(p:AppAppearance) {
     sectionTitle:{fontSize:17,fontWeight:'600',color:p.text,marginTop:6},
     status:{flexShrink:1,fontSize:14,color:p.secondaryText},
     navItem:{flex:1,minHeight:54,gap:3,alignItems:'center',justifyContent:'center'},
-    tabLabel:{fontSize:12,color:p.secondaryText}, selectedTab:{fontWeight:'600',color:p.accent},
+    tabLabel:{fontSize:12,color:p.secondaryText},
     body:{flex:1,minHeight:0,alignItems:'center',gap:10},
     detailsContent:{paddingHorizontal:16,paddingTop:8,paddingBottom:20,gap:10},
     panelScroll:{flex:1,minHeight:0},

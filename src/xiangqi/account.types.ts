@@ -2,6 +2,7 @@ export type AccountInfo = {
   username: string;
   nickname?: string;
   avatar?: string | null;
+  isAdmin?: boolean;
 };
 
 export type AccountProfile = {
