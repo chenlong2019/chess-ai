@@ -4,12 +4,13 @@ import { decodeSetup, encode } from './setup';
 import type { ArenaStatus } from './arenaStorage.web';
 import { reviewTrendMove } from './trendMove';
 import type { ReportGrade } from './trendReport';
+import type { AccountInfo } from './account.types';
 
 export type Caps = {
   enabled: boolean;
   authenticated: boolean;
   scope?: string;
-  account?: { username: string };
+  account?: AccountInfo;
   acceptNew: boolean;
   maxThreads: { cpp: number; pikafish: number };
 };

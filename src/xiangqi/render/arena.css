@@ -257,6 +257,12 @@
 .ar-page .ar-toggle { display: none; }
 .ar-cloud-login form { display: grid; gap: 16px; }
 .ar-cloud-login :is(input,button) { min-height: 44px; font-size: 16px; }
+.ar-avatar-control { display: flex; align-items: center; gap: 12px; }
+.ar-avatar-preview { width: 56px; height: 56px; flex: none; display: grid; place-items: center; overflow: hidden; color: var(--accent); background: var(--tint); border-radius: 16px; }
+.ar-avatar-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ar-avatar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ar-avatar-actions button { font-size: 14px; }
+.ar-field-hint { font-size: 12px; line-height: 1.4; color: var(--muted); }
 .ar-cloud-login h1 { margin-bottom: -10px; }
 .ar-cloud-icon { background: var(--tint); color: var(--accent); width: 52px; height: 52px; border-radius: 15px; display: grid; place-items: center; }
 .ar-local-option { display: grid; gap: 8px; padding-top: 16px; border-top: 1px solid var(--edge); color: var(--muted); text-align: center; font-size: 13px; }

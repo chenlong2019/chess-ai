@@ -13,6 +13,15 @@ export interface SavedRecord extends RecordSummary {
   body: string;
 }
 
+export const AI_RECORD_TITLE = 'AI-AI';
+
+export function normalizedRecordTitle(record: Pick<RecordSummary, 'id' | 'title'>): string {
+  const legacyArena = record.id.startsWith('arena:') || record.title.startsWith('AI 对弈 · 第 ');
+  const legacySelfplay = record.id.startsWith('selfplay:') || record.title.startsWith('自对弈 · 第 ');
+  const legacyLocalAi = record.title.includes(' · 红 ') && record.title.includes(' · 黑 ');
+  return legacyArena || legacySelfplay || legacyLocalAi ? AI_RECORD_TITLE : record.title;
+}
+
 // Called inside the storage write transaction, after resolving the destination.
 // Folder deletion can leave multiple separately annotated copies in unfiled.
 export type SelectArchiveRows = (destination: string | null, currentIds: readonly string[],

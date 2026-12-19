@@ -7,6 +7,9 @@ import test from 'node:test';
 import { chromium } from 'playwright-core';
 
 const source = name => new URL('../src/xiangqi/' + name, import.meta.url);
+const emptyStorage = 'data:text/javascript,' + encodeURIComponent(
+  'export default {getItem:async()=>null,setItem:async()=>{},removeItem:async()=>{}};',
+);
 const oldRecord = { id: 'legacy', saved: 1, title: '旧棋谱', plies: 0, body: '旧注解' };
 
 async function checkFolders(call) {
@@ -154,6 +157,7 @@ export async function openDatabaseAsync() {
   };
   return api;
 }
+export async function deleteDatabaseAsync() {}
 
 test('SQLite preserves records across upgrades, imports, edits and folder deletion', async t => {
   sqlite = new DatabaseSync(':memory:');
@@ -162,6 +166,7 @@ test('SQLite preserves records across upgrades, imports, edits and folder deleti
   sqlite.prepare('INSERT INTO records VALUES (?, ?, ?, ?, ?)').run(...Object.values(oldRecord));
   const nativeModule = source('recordLibrary.ts').href;
   const hooks = registerHooks({ resolve(specifier, context, next) {
+    if (specifier === '@react-native-async-storage/async-storage') return { url: emptyStorage, shortCircuit: true };
     if (context.parentURL === nativeModule && specifier === 'expo-sqlite') return { url: import.meta.url, shortCircuit: true };
     if (context.parentURL === nativeModule && specifier === './recordLibrary.types') return { url: source('recordLibrary.types.ts').href, shortCircuit: true };
     return next(specifier, context);
@@ -197,6 +202,7 @@ test('CBL reimport follows current folders and keeps every edited unfiled copy',
   t.after(() => sqlite.close());
   const libraryURL = source('recordLibrary.ts').href + '?cbl-folders';
   const hooks = registerHooks({ resolve(specifier, context, next) {
+    if (specifier === '@react-native-async-storage/async-storage') return { url: emptyStorage, shortCircuit: true };
     if (specifier === './recordLibrary') return { url: libraryURL, shortCircuit: true };
     if (specifier === 'expo-sqlite') return { url: import.meta.url, shortCircuit: true };
     if (specifier.startsWith('.') && context.parentURL) {

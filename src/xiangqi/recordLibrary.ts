@@ -1,8 +1,42 @@
-import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
-import { folderFromName, recordChangedError, sortFolders, type RecordFolder, type RecordSummary, type SavedRecord, type SelectArchiveRows } from './recordLibrary.types';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { deleteDatabaseAsync, openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
+import { folderFromName, normalizedRecordTitle, recordChangedError, sortFolders, type RecordFolder, type RecordSummary, type SavedRecord, type SelectArchiveRows } from './recordLibrary.types';
 
-async function open() {
-  const db = await openDatabaseAsync('xiangqi-records.db');
+const legacyDbName = 'xiangqi-records.db';
+const scopeKey = 'xiangqi.record-scope';
+const legacyClaimKey = 'xiangqi.records.legacy-claimed';
+let activeScope: string | undefined;
+let connection: { scope: string; db: Promise<SQLiteDatabase> } | undefined;
+let legacyClaim: Promise<void> | undefined;
+
+export function setRecordLibraryScope(scope: string | null) {
+  const next = scope?.trim() || '';
+  if (next === activeScope) return;
+  activeScope = next;
+  if (connection) {
+    const previous = connection;
+    connection = undefined;
+    void previous.db.then(db => db.closeAsync()).catch(() => {});
+  }
+  void (next ? AsyncStorage.setItem(scopeKey, next) : AsyncStorage.removeItem(scopeKey)).catch(() => {});
+}
+
+async function currentScope() {
+  if (activeScope !== undefined) return activeScope;
+  try {
+    activeScope = (await AsyncStorage.getItem(scopeKey))?.trim() || '';
+  } catch {
+    activeScope = '';
+  }
+  return activeScope;
+}
+
+function databaseName(scope: string) {
+  return scope ? `xiangqi-records-${scope}.db` : legacyDbName;
+}
+
+async function open(name: string) {
+  const db = await openDatabaseAsync(name);
   await db.execAsync(`
     CREATE TABLE IF NOT EXISTS record_folders (id TEXT PRIMARY KEY, name TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, saved INTEGER, title TEXT, plies INTEGER, body TEXT, metadata TEXT, folderId TEXT);
@@ -14,9 +48,69 @@ async function open() {
   return db;
 }
 
-let connection: ReturnType<typeof open> | undefined;
-function database() {
-  return connection ??= open().catch(error => { connection = undefined; throw error; });
+async function claimLegacyRecords(scope: string, target: SQLiteDatabase) {
+  if (legacyClaim) {
+    await legacyClaim;
+    return;
+  }
+  legacyClaim = (async () => {
+    try {
+      if ((await AsyncStorage.getItem(legacyClaimKey)) === '1') return;
+    } catch { /* Storage may be unavailable; the legacy database is still safe to inspect. */ }
+    const legacy = await open(legacyDbName);
+    let records: Record<string, unknown>[] = [], folders: Record<string, unknown>[] = [];
+    try {
+      records = await legacy.getAllAsync<Record<string, unknown>>(
+        'SELECT id, saved, title, plies, body, metadata, folderId FROM records');
+      folders = await legacy.getAllAsync<Record<string, unknown>>('SELECT id, name FROM record_folders');
+    } finally {
+      await legacy.closeAsync();
+    }
+    if (records.length || folders.length) {
+      await target.withExclusiveTransactionAsync(async tx => {
+        for (const folder of folders) {
+          await tx.runAsync('INSERT OR REPLACE INTO record_folders (id, name) VALUES (?, ?)', folder.id as string, folder.name as string);
+        }
+        for (const record of records) {
+          await tx.runAsync(
+            'INSERT OR REPLACE INTO records (id, saved, title, plies, body, metadata, folderId) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            record.id as string, record.saved as number, record.title as string, record.plies as number,
+            record.body as string, (record.metadata as string | null) ?? null, (record.folderId as string | null) ?? null,
+          );
+        }
+      });
+    }
+    try { await deleteDatabaseAsync(legacyDbName); } catch { /* A blocked cleanup must not expose legacy data to other accounts. */ }
+    try { await AsyncStorage.setItem(legacyClaimKey, '1'); } catch { /* The legacy store is removed; next launch will verify again. */ }
+  })().finally(() => { legacyClaim = undefined; });
+  await legacyClaim;
+}
+
+async function database() {
+  const scope = await currentScope();
+  if (connection?.scope === scope) {
+    return connection.db.catch(error => {
+      if (connection?.scope === scope) connection = undefined;
+      throw error;
+    });
+  }
+  if (connection) {
+    const previous = connection;
+    connection = undefined;
+    void previous.db.then(db => db.closeAsync()).catch(() => {});
+  }
+  const db = open(databaseName(scope));
+  connection = { scope, db };
+  if (scope) {
+    try {
+      await claimLegacyRecords(scope, await db);
+    } catch (error) {
+      if (connection?.scope === scope) connection = undefined;
+      await db.catch(() => {});
+      throw error;
+    }
+  }
+  return db;
 }
 
 // A large import owns a separate SQLite write transaction. Queue other writes so
@@ -129,12 +223,17 @@ export async function listRecords(folderId?: string | null): Promise<RecordSumma
   const rows = folderId === undefined
     ? await db.getAllAsync<Stored<RecordSummary>>(select + order)
     : await db.getAllAsync<Stored<RecordSummary>>(select + ' WHERE folderId IS ?' + order, folderId);
-  return rows.map(row => unpack<RecordSummary>(row));
+  return rows.map(row => {
+    const entry = unpack<RecordSummary>(row);
+    return { ...entry, title: normalizedRecordTitle(entry) };
+  });
 }
 
 export async function loadRecord(id: string): Promise<SavedRecord | null> {
   const row = await (await database()).getFirstAsync<Stored<SavedRecord>>('SELECT * FROM records WHERE id = ?', id);
-  return row ? unpack<SavedRecord>(row) : null;
+  if (!row) return null;
+  const record = unpack<SavedRecord>(row);
+  return { ...record, title: normalizedRecordTitle(record) };
 }
 
 export async function deleteRecord(id: string) {

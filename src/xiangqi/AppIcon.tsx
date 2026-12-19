@@ -5,7 +5,12 @@ const paths = {
   home: 'M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z',
   book: 'M12 6c-2-2-6-2.5-9-1.5V20c3-1 7-.5 9 1 2-1.5 6-2 9-1V4.5C18 3.5 14 4 12 6zm0 0v15',
   folder: 'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  folderPlus: 'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v6m-3-3h6',
+  trash: 'M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5m4-5v5',
+  fileImport: 'M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7zM14 2v4a2 2 0 0 0 2 2h4M2 15h10m-3-3 3 3-3 3',
   person: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM4 21v-2a8 7 0 0 1 16 0v2z',
+  edit: 'M4 20h4l10.5-10.5-4-4L4 16v4zM13.5 6.5l4 4',
+  lock: 'M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zm3 0V7a3 3 0 0 1 6 0v3',
   users: 'M14 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zM3 20v-1c0-3.6 3.2-6 7.5-6s7.5 2.4 7.5 6v1M17 4.7a3.5 3.5 0 0 1 0 6.6M18 14c2.4.8 3.5 2.6 3.5 5',
   sliders: 'M3 6h7m5 0h6M3 12h11m5 0h2M3 18h3m5 0h10M10 3.5v5M14 9.5v5M7 15.5v5',
   cpu: 'M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2 4h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
@@ -25,6 +30,7 @@ const paths = {
   flip: 'm3 7 4-4 4 4M7 3v16m14-2-4 4-4-4m4 4V5',
   alert: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v6m0 3h.01',
   check: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5m0-8h.01',
 };
 
 export function AppIcon({name, size = 22, color}: {name: keyof typeof paths; size?: number; color: string}) {

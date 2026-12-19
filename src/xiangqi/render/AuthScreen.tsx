@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,7 +15,10 @@ import {
 } from 'react-native';
 import { AppIcon } from '../AppIcon';
 import { useAppearance } from '../appearance';
+import { toAccountProfile, type AccountProfile } from '../account.types';
+import { pickAvatar } from '../avatarImage';
 import { CloudApiError, getCapabilities, registerAccount, signIn } from '../cloudApi';
+import { setRecordLibraryScope } from '../recordLibrary';
 
 type AuthNotice = { type: 'success' | 'error'; title: string; message: string };
 
@@ -28,14 +32,18 @@ export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) 
   const colors = useAppearance();
   const isRegister = mode === 'register';
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
-  const [account, setAccount] = useState<string | null>(null);
+  const [account, setAccount] = useState<AccountProfile | null>(null);
   const [username, setUsername] = useState('');
+  const [nickname, setNickname] = useState('');
+  const [avatar, setAvatar] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [redirect, setRedirect] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<AuthNotice | null>(() =>
-    notice === 'logged-out' ? { type: 'success', title: '已退出登录', message: '请使用账号重新登录' } : null,
+    notice === 'logged-out' ? { type: 'success', title: '已退出登录', message: '请使用账号重新登录' }
+      : notice === 'registered' ? { type: 'success', title: '注册成功', message: '请使用新账号登录' } : null,
   );
   const passwordRef = useRef<TextInputInstance>(null);
   const confirmRef = useRef<TextInputInstance>(null);
@@ -46,7 +54,8 @@ export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) 
       .then((capabilities) => {
         if (!alive) return;
         setAuthenticated(capabilities.authenticated);
-        setAccount(capabilities.account?.username ?? null);
+        setRecordLibraryScope(capabilities.authenticated ? capabilities.scope ?? null : null);
+        setAccount(capabilities.account ? toAccountProfile(capabilities.account) : null);
       })
       .catch(() => {
         if (alive) setAuthenticated(false);
@@ -77,6 +86,8 @@ export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) 
     const query = destination !== '/' ? `?next=${encodeURIComponent(destination)}` : '';
     setPassword('');
     setConfirm('');
+    setNickname('');
+    setAvatar(null);
     setAuthNotice(null);
     router.replace((`/${nextMode}${query}`) as never);
   }
@@ -93,7 +104,7 @@ export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) 
   }
 
   async function submit() {
-    if (busy || redirect) return;
+    if (busy || redirect || avatarBusy) return;
     const failTitle = isRegister ? '注册失败' : '登录失败';
     const name = username.trim();
     const problem = validationMessage(name, password);
@@ -104,21 +115,42 @@ export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) 
     setBusy(true);
     clearError();
     try {
-      if (isRegister) await registerAccount(name, password);
-      else await signIn(name, password);
+      if (isRegister) await registerAccount(name, password, { nickname: nickname.trim(), avatar });
+      else {
+        await signIn(name, password);
+        const capabilities = await getCapabilities().catch(() => null);
+        setRecordLibraryScope(capabilities?.authenticated ? capabilities.scope ?? null : null);
+      }
+      const target = isRegister
+        ? destination === '/' ? '/login?notice=registered' : `/login?notice=registered&next=${encodeURIComponent(destination)}`
+        : destination;
       setBusy(false);
       setAuthNotice({
         type: 'success',
         title: isRegister ? '注册成功' : '登录成功',
-        message: isRegister ? '正在登录并进入…' : '正在进入…',
+        message: isRegister ? '正在跳转到登录页…' : '正在进入…',
       });
-      setRedirect(destination);
+      setRedirect(target);
     } catch (error) {
       setBusy(false);
       const message = error instanceof CloudApiError && error.status === 401
         ? '账号或密码错误，请检查后重试'
         : error instanceof Error ? error.message : '登录状态更新失败';
       setAuthNotice({ type: 'error', title: failTitle, message });
+    }
+  }
+
+  async function chooseAvatarFile() {
+    if (busy || avatarBusy) return;
+    setAvatarBusy(true);
+    clearError();
+    try {
+      const chosen = await pickAvatar();
+      if (chosen) setAvatar(chosen);
+    } catch (error) {
+      setAuthNotice({ type: 'error', title: '头像选择失败', message: error instanceof Error ? error.message : '请选择其他图片' });
+    } finally {
+      setAvatarBusy(false);
     }
   }
 
@@ -155,7 +187,7 @@ export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) 
           </View> : authenticated ? <>
             <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>已登录</Text>
             <Text style={[styles.description, { color: colors.secondaryText }]}>
-              {account ? `当前账号：${account}` : '当前账号已登录'}。可以继续使用云端对弈、观战和报告功能。
+              {account ? `当前账号：${account.nickname || account.username}` : '当前账号已登录'}。可以继续使用云端对弈、观战和报告功能。
             </Text>
             {authNotice && <View accessibilityLiveRegion="polite"
               style={[styles.notice, { backgroundColor: tone.background, borderColor: tone.border }]}>
@@ -217,6 +249,45 @@ export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) 
                   onSubmitEditing={() => passwordRef.current?.focus()}
                   style={[styles.input, { backgroundColor: colors.secondarySurface, borderColor: colors.separator, color: colors.text }]}/>
               </View>
+              {isRegister && <>
+                <View style={styles.field}>
+                  <View style={styles.fieldHeading}>
+                    <Text style={[styles.label, { color: colors.secondaryText }]}>昵称</Text>
+                    <Text style={[styles.hint, { color: colors.secondaryText }]}>可选，留空自动生成</Text>
+                  </View>
+                  <TextInput testID="auth-nickname" accessibilityLabel="昵称" editable={!busy}
+                    value={nickname} onChangeText={(value) => { setNickname(value); clearError(); }}
+                    autoCorrect={false} autoComplete="nickname" maxLength={24} returnKeyType="next"
+                    onSubmitEditing={() => passwordRef.current?.focus()}
+                    style={[styles.input, { backgroundColor: colors.secondarySurface, borderColor: colors.separator, color: colors.text }]}/>
+                </View>
+                <View style={styles.field}>
+                  <Text style={[styles.label, { color: colors.secondaryText }]}>头像</Text>
+                  <View style={styles.avatarRow}>
+                    <View style={[styles.avatarPreview, { backgroundColor: colors.tint }]}>
+                      {avatar ? <Image source={{ uri: avatar }} style={styles.avatarImage}/>
+                        : <AppIcon name="person" size={28} color={colors.accent}/>}
+                    </View>
+                    <View style={styles.avatarActions}>
+                      <Pressable accessibilityRole="button" testID="auth-avatar" disabled={busy || avatarBusy}
+                        accessibilityState={{ disabled: busy || avatarBusy, busy: avatarBusy }}
+                        onPress={() => void chooseAvatarFile()}
+                        style={({ pressed }) => [styles.avatarButton, { borderColor: colors.separator, backgroundColor: colors.secondarySurface },
+                          pressed && styles.pressed, (busy || avatarBusy) && styles.disabled]}>
+                        {avatarBusy ? <ActivityIndicator size="small" color={colors.accent}/> : null}
+                        <Text style={[styles.avatarButtonText, { color: colors.accent }]}>
+                          {avatarBusy ? '处理中…' : avatar ? '更换头像' : '选择头像'}
+                        </Text>
+                      </Pressable>
+                      {!!avatar && <Pressable accessibilityRole="button" disabled={busy || avatarBusy} onPress={() => setAvatar(null)}
+                        style={styles.avatarDefaultButton}>
+                        <Text style={[styles.avatarButtonText, { color: colors.secondaryText }]}>使用默认</Text>
+                      </Pressable>}
+                    </View>
+                  </View>
+                  <Text style={[styles.hint, { color: colors.secondaryText }]}>不上传时使用默认头像</Text>
+                </View>
+              </>}
               <View style={styles.field}>
                 <Text style={[styles.label, { color: colors.secondaryText }]}>密码</Text>
                 <TextInput ref={passwordRef} testID="auth-password" accessibilityLabel="密码" editable={!busy}
@@ -237,13 +308,14 @@ export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) 
                   maxLength={256} returnKeyType="done" onSubmitEditing={() => void submit()}
                   style={[styles.input, { backgroundColor: colors.secondarySurface, borderColor: colors.separator, color: colors.text }]}/>
               </View>}
-              <Pressable accessibilityRole="button" testID="auth-submit" disabled={busy}
-                accessibilityState={{ disabled: busy, busy }}
-                style={({ pressed }) => [styles.primary, { backgroundColor: colors.accent }, (pressed || busy) && styles.pressed]}
+              <Pressable accessibilityRole="button" testID="auth-submit" disabled={busy || avatarBusy}
+                accessibilityState={{ disabled: busy || avatarBusy, busy: busy || avatarBusy }}
+                style={({ pressed }) => [styles.primary, { backgroundColor: colors.accent },
+                  (pressed || busy || avatarBusy) && styles.pressed, avatarBusy && styles.disabled]}
                 onPress={() => void submit()}>
                 {busy && <ActivityIndicator size="small" color={colors.onAccent}/>}
                 <Text style={[styles.primaryText, { color: colors.onAccent }]}>
-                  {busy ? (isRegister ? '注册中…' : '登录中…') : (isRegister ? '注册并登录' : '登录')}
+                  {busy ? (isRegister ? '注册中…' : '登录中…') : (isRegister ? '注册' : '登录')}
                 </Text>
               </Pressable>
               <Pressable accessibilityRole="button" testID="auth-switch" style={styles.secondary} disabled={busy} onPress={switchMode}>
@@ -276,8 +348,19 @@ const styles = StyleSheet.create({
   tabTextActive: { fontWeight: '700' },
   form: { gap: 14 },
   field: { gap: 6 },
+  fieldHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   label: { fontSize: 13, fontWeight: '500' },
+  hint: { fontSize: 12, lineHeight: 17 },
   input: { minHeight: 48, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 0, fontSize: 16 },
+  avatarRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatarPreview: { width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  avatarImage: { width: '100%', height: '100%' },
+  avatarActions: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  avatarButton: { minHeight: 44, paddingHorizontal: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  avatarButtonText: { fontSize: 14, fontWeight: '600' },
+  avatarDefaultButton: { minHeight: 44, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
+  disabled: { opacity: 0.44 },
   primary: { minHeight: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 },
   primaryText: { fontSize: 16, fontWeight: '700' },
   secondary: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },

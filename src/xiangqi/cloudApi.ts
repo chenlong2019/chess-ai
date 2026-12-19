@@ -1,3 +1,5 @@
+import type { AccountInfo } from './account.types';
+
 const configuredOrigin = process.env.EXPO_PUBLIC_ARENA_ORIGIN ?? 'https://203.195.197.183';
 
 export const cloudOrigin = configuredOrigin.replace(/\/+$/, '');
@@ -6,7 +8,7 @@ export type AccountCapabilities = {
   enabled: boolean;
   authenticated: boolean;
   scope?: string;
-  account?: { username: string };
+  account?: AccountInfo;
   acceptNew: boolean;
   maxThreads: { cpp: number; pikafish: number };
 };
@@ -21,7 +23,7 @@ export class CloudApiError extends Error {
 }
 
 type RequestOptions = {
-  method?: 'GET' | 'POST' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   timeoutMs?: number;
 };
@@ -84,10 +86,32 @@ export async function signIn(username: string, password: string) {
   await cloudRequest<void>('/session', { method: 'POST', body: { username, password } });
 }
 
-export async function registerAccount(username: string, password: string) {
-  await cloudRequest<void>('/session/register', { method: 'POST', body: { username, password } });
+export async function registerAccount(username: string, password: string, profile: { nickname?: string; avatar?: string | null } = {}) {
+  await cloudRequest<void>('/session/register', {
+    method: 'POST',
+    body: {
+      username,
+      password,
+      ...(profile.nickname?.trim() ? { nickname: profile.nickname.trim() } : {}),
+      ...(profile.avatar ? { avatar: profile.avatar } : {}),
+    },
+  });
 }
 
 export async function signOut() {
   await cloudRequest<void>('/session', { method: 'DELETE' });
+}
+
+export async function updateAccountProfile(profile: { nickname: string; avatar: string | null }) {
+  return cloudRequest<AccountInfo>('/account/profile', {
+    method: 'PATCH',
+    body: profile,
+  });
+}
+
+export async function changePassword(currentPassword: string, newPassword: string) {
+  await cloudRequest<void>('/account/password', {
+    method: 'POST',
+    body: { currentPassword, newPassword },
+  });
 }

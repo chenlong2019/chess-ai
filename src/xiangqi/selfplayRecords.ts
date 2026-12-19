@@ -1,6 +1,6 @@
 import { insertRecordIfAbsent, loadRecord } from './recordLibrary';
-import type { SavedRecord } from './recordLibrary.types';
-import { loadSelfplayRecord, resultLabel, type SelfplayGame } from './selfplayLibrary';
+import { AI_RECORD_TITLE, type SavedRecord } from './recordLibrary.types';
+import { loadSelfplayRecord, type SelfplayGame } from './selfplayLibrary';
 import { readGameRecord, type Settings } from './useGame';
 
 export function selfplayRecordId(batchId: string, gameId: string) {
@@ -8,14 +8,14 @@ export function selfplayRecordId(batchId: string, gameId: string) {
 }
 
 export async function downloadSelfplayRecord(
-  batchId: string, gameId: string, number: string | number | undefined, settings: Settings, signal?: AbortSignal,
+  batchId: string, gameId: string, _number: string | number | undefined, settings: Settings, signal?: AbortSignal,
 ) {
   const body = await loadSelfplayRecord(batchId, gameId, signal);
   const { restored } = readGameRecord(body, settings);
   const result = restored.recordResult ?? '*';
   const record: SavedRecord = {
     id: selfplayRecordId(batchId, gameId),
-    title: `自对弈 · 第 ${number ?? gameId} 局 · ${resultLabel(result)} · ${batchId}`,
+    title: AI_RECORD_TITLE,
     saved: Date.now(),
     plies: restored.history.length,
     result: result === '1/2-1/2' ? '和棋' : '已结束',
