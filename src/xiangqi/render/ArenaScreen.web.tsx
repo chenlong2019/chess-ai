@@ -11,6 +11,7 @@ import { engineLabels } from '../gameEngine';
 import { reviewTrendMove } from '../trendMove';
 import { redScoreLabel, type TrendReportData } from '../trendReport';
 import { stateLabels, useArena } from '../useArena.web';
+import { SchedulerPanel } from './SchedulerPanel.web';
 import { ArenaMonitor } from './ArenaMonitor.web';
 import { ArenaReportView, Grade } from './ArenaReportView.web';
 import { ArenaList, Playback } from './ArenaWatch.web';
@@ -33,13 +34,13 @@ function Amount({label,name,value,max,min=1,disabled,onChange}:{label:string;nam
 
 function EngineFields({role,value,onChange,limits}:{role:Role;value:SearchSettings;limits?:Caps['maxThreads'];onChange:(value:SearchSettings)=>void}) {
   const name = roleNames[role];
-  const limit = value.engine==='js' ? 1 : limits?.[value.engine] || 32;
+  const limit = value.engine==='js' ? 1 : limits?.[value.engine] || (limits?.js!==undefined ? 1 : 32);
   return <div className="ar-engine">
     <div className="ar-row"><strong>{name}</strong><select aria-label={role==='judge' ? name : name+' 引擎'} value={value.engine}
-      onChange={e=>onChange({...value,engine:e.target.value as Engine,threads:e.target.value==='js' ? 1 : value.threads})}>
-      {engines.map(engine=>limits && engine==='js' ? null : <option key={engine} value={engine}>{engineLabels[engine]}</option>)}
+      onChange={e=>onChange({...value,engine:e.target.value as Engine,threads:e.target.value==='js'||limits?.js!==undefined ? 1 : value.threads})}>
+      {engines.map(engine=>limits && engine==='js' && limits.js===undefined ? null : <option key={engine} value={engine} disabled={!!limits&&!limits[engine]}>{engineLabels[engine]}</option>)}
     </select></div>
-    <div className="ar-pair"><Amount label={limits?`线程数（最多 ${limit}）`:'线程数'} name={`${name} 线程数`} value={value.threads} max={limit} disabled={value.engine==='js'}
+    <div className="ar-pair"><Amount label={limits?`线程数（最多 ${limit}）`:'线程数'} name={`${name} 线程数`} value={value.threads} max={limit} disabled={limit===1}
       onChange={threads=>onChange({...value,threads})}/>
     <Amount label="每步用时 (ms)" name={`${name} 每步用时`} value={value.timeMs} min={50} max={60000} onChange={timeMs=>onChange({...value,timeMs})}/></div>
   </div>;
@@ -172,7 +173,7 @@ function ArenaEntry({embedded,startLocal=false}:{embedded:boolean;startLocal?:bo
     const timer=window.setTimeout(refresh,0);
     return ()=>{window.clearTimeout(timer);probe.current?.abort();};
   },[refresh]);
-  const needsLogin = !checking && !caps?.authenticated;
+  const needsLogin = remote && !checking && caps?.enabled && !caps.authenticated;
   useEffect(()=>{
     if (needsLogin) router.replace('/login?next=/arena' as never);
   },[needsLogin]);
@@ -209,7 +210,7 @@ function ArenaEntry({embedded,startLocal=false}:{embedded:boolean;startLocal?:bo
       </div> : <button disabled={checking} onClick={()=>void refresh()}>
         {checking?'正在连接云端…':'重新连接'}</button>}
       {message&&<p className="ar-error" role="alert">{message}</p>}
-      {local&&<div className="ar-local-option"><span>使用 JS 引擎或查看本机记录</span><button disabled={busy} onClick={local}>进入本地测试</button></div>}
+      {local&&<div className="ar-local-option"><span>在浏览器中计算或查看本机记录</span><button disabled={busy} onClick={local}>进入本地测试</button></div>}
     </section>
   </div></main>;
 }
@@ -264,7 +265,7 @@ function ArenaPage({state,mode,check,notice,limits,embedded}:{limits?:Caps['maxT
   const [showWatchSettings,setShowWatchSettings] = useState(false);
   const board = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLElement>(null);
-  const last = games.at(-1);
+  const last = cloud ? games.find(g=>!g.reason) ?? games.at(-1) : games.at(-1);
   const game = cloud?cloud.game:selected?batch?.games[selected-1]:batch?.games.at(-1);
   const ply = Math.min(cursor ?? Infinity,game?.searches.length ?? 0);
   const candidatesEnabled=watch && watchDisplay.candidates;
@@ -277,7 +278,8 @@ function ArenaPage({state,mode,check,notice,limits,embedded}:{limits?:Caps['maxT
   const running = status==='running'||status==='queued';
   const problem = configError(config)||cloud?.problem;
   const search = last && !last.reason ? last.judging?'judge':last[last.turn] : undefined;
-  const progress = status==='queued'?'等待云端资源':last && search ? `第 ${last.number} 局 · ${search==='judge' ? last.ply ? `评估第 ${last.ply} 手后局面` : '评估开局' : `${roleNames[search]} 计算第 ${last.ply+1} 手`}` : '';
+  const activeCount=games.filter(g=>!g.reason).length;
+  const progress = status==='queued'?'等待云端资源':cloud && activeCount>1 ? `正在调度 ${activeCount} 局 · 已完成 ${score.completed} 局` : last && search ? `第 ${last.number} 局 · ${search==='judge' ? last.ply ? `评估第 ${last.ply} 手后局面` : '评估开局' : `${roleNames[search]} 计算第 ${last.ply+1} 手`}` : '';
   const theme=useArenaTheme();
   const currentPart=cloud?.parts[cloud.part];
   const hasMoves=cloud?currentPart?.some(g=>g.ply):batch?.games[0].searches.length;
@@ -332,7 +334,7 @@ function ArenaPage({state,mode,check,notice,limits,embedded}:{limits?:Caps['maxT
     <button disabled={cloud?.writing||!!cloud?.pending} onClick={()=>interrupt('stopped')}>停止测试</button></>;
   const warning = saveError && <p className="ar-error" role="alert">无法在浏览器保存本次测试，请在离开前导出。</p>;
   return <main ref={page} className={watch?'ar-page ar-watch':'ar-page'} style={theme}>
-    {monitor && <ArenaMonitor games={games} score={score} config={plan} status={status} dark={colors.darkBoard} watching={watch}
+    {monitor && <ArenaMonitor parallel={!!cloud?.scheduler} games={games} score={score} config={plan} status={status} dark={colors.darkBoard} watching={watch}
       progress={running ? progress : ''} error={error} controls={hasBatch && !locked ? null : controls} warning={warning}
       onClose={()=>{cloud?.setOverview(false);setMonitor(false);page.current?.scrollTo({top:0});}} onWatch={watchGame}/>}
     {(!monitor || watch) && <div className="ar-wrap">
@@ -347,13 +349,15 @@ function ArenaPage({state,mode,check,notice,limits,embedded}:{limits?:Caps['maxT
       </> : <><div className="ar-actions">{!embedded&&<button aria-label="返回首页" onClick={back}><AppIcon name="back" color="currentColor"/></button>}
         <h1>AI 对弈测试</h1><button className="ar-monitor-entry" disabled={!ready || (!hasBatch && !!problem)} onClick={()=>{cloud?.setOverview(true);setMonitor(true);}}>
           <AppIcon name="grid" size={17} color="currentColor"/>监控室</button></div>
-        <div className="ar-actions ar-services">{(['cpp','pikafish'] as const).map(id=>{
+        <div className="ar-actions ar-services">{limits?.js!==undefined&&<span><i className={limits.js?'ar-on':'ar-off'}/>JS {limits.js?'在线':'未连接'}</span>}{(['cpp','pikafish'] as const).map(id=>{
           const service = health[id];
           return <span key={id} title={service?.error ?? service?.version}>
             <i className={service ? service.error?'ar-off':'ar-on':''}/>{engineLabels[id]} {service ? service.error?'未连接':'在线':'检测中'}</span>;
         })}<button disabled={running} title={notice} onClick={()=>{void refresh();void check?.();}}>重新检测</button></div></>}
       </header>
       {!watch&&mode}
+      {!watch&&cloud?.scheduler&&(cloud.id||cloud.scheduler.operator||cloud.scheduler.domains.includes('compute'))&&
+        <SchedulerPanel key={cloud.id} batchId={cloud.id} scope={cloud.scope} rights={cloud.scheduler} refreshCapabilities={cloud.refreshCapabilities} onWatch={watchGame}/>}
       {warning}
       <div className={cloud?.row&&!watch ? `ar-grid ar-task${locked?' ar-locked':''}` : 'ar-grid'}>
         {!watch && <section className="ar-card ar-settings">
@@ -367,7 +371,7 @@ function ArenaPage({state,mode,check,notice,limits,embedded}:{limits?:Caps['maxT
               <Amount label="每局手数上限" max={1000} value={config.maxPlies} onChange={maxPlies=>setConfig({...config,maxPlies})}/></div>
             <label className="ar-check"><input type="checkbox" checked={config.alternate} onChange={e=>setConfig({...config,alternate:e.target.checked})}/>逐局交换红黑方</label>
           </fieldset>
-          <p>{config.alternate?'首局 A 执红':'A 固定执红'}，达到手数上限计和。{cloud?'':'JS 仅支持单线程。'}</p>
+          <p>{config.alternate?'首局 A 执红':'A 固定执红'}，达到手数上限计和。{cloud?.scheduler?'每次搜索使用一个线程，云端最多同时执行四个任务。':cloud?'':'JS 仅支持单线程。'}</p>
           {problem && <p className="ar-error" role="alert">{problem}</p>}
           {error && <p className="ar-error" role="alert">{error}</p>}
           <div className="ar-actions ar-run">{controls}</div>

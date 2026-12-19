@@ -10,7 +10,8 @@ export type AccountCapabilities = {
   scope?: string;
   account?: AccountInfo;
   acceptNew: boolean;
-  maxThreads: { cpp: number; pikafish: number };
+  maxThreads: { cpp: number; pikafish: number; js?: number };
+  scheduler?: { operator: boolean; domains: string[] };
 };
 
 export class CloudApiError extends Error {

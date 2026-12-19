@@ -1,0 +1,184 @@
+{
+  "date": "2026-12-19T05:53:38.071Z",
+  "node": "v24.9.0",
+  "os": "win32 10.0.26300",
+  "logicalCPUs": 32,
+  "availableCPUs": 4,
+  "budgetMB": 1024,
+  "cpu": "13th Gen Intel(R) Core(TM) i9-13900HX",
+  "hostMB": 16078,
+  "database": {
+    "version": "18.7",
+    "shared_buffers": "32MB"
+  },
+  "networkMiB": 48,
+  "pikafishHashMiB": 16,
+  "limits": {
+    "CPP_ENGINE": {
+      "count": 4,
+      "reserved": 64
+    },
+    "JS_ENGINE": {
+      "count": 4,
+      "reserved": 160
+    },
+    "PIKAFISH": {
+      "count": 2,
+      "reserved": 160
+    },
+    "STATISTICS": {
+      "count": 4,
+      "reserved": 80
+    }
+  },
+  "phases": [
+    {
+      "name": "mixed",
+      "configs": [
+        {
+          "players": [
+            "cpp",
+            "js",
+            "pikafish"
+          ],
+          "games": 48,
+          "plies": 20,
+          "timeMs": 200
+        },
+        {
+          "players": [
+            "pikafish",
+            "js",
+            "cpp"
+          ],
+          "games": 48,
+          "plies": 20,
+          "timeMs": 200
+        }
+      ],
+      "compute": 256,
+      "games": 96,
+      "plies": 1920,
+      "samples": 299,
+      "instancesCreated": 68,
+      "elapsedMs": 263653,
+      "concurrency": 4,
+      "throughput": 15.9,
+      "duration": {
+        "count": 4192,
+        "avgMs": 223,
+        "p95Ms": 252,
+        "maxMs": 1020
+      },
+      "wait": {
+        "count": 4192,
+        "avgMs": 1640,
+        "p95Ms": 6097,
+        "maxMs": 33291
+      },
+      "profiles": {
+        "CPP_ENGINE": {
+          "count": 1488,
+          "avgMs": 211,
+          "p95Ms": 228,
+          "maxMs": 335,
+          "instances": 3,
+          "singleMB": 23,
+          "totalMB": 69,
+          "idleMB": [
+            21,
+            22
+          ]
+        },
+        "JS_ENGINE": {
+          "count": 960,
+          "avgMs": 215,
+          "p95Ms": 227,
+          "maxMs": 638,
+          "instances": 2,
+          "singleMB": 105,
+          "totalMB": 174,
+          "idleMB": [
+            97
+          ]
+        },
+        "PIKAFISH": {
+          "count": 1488,
+          "avgMs": 239,
+          "p95Ms": 263,
+          "maxMs": 1020,
+          "instances": 2,
+          "singleMB": 137,
+          "totalMB": 273,
+          "idleMB": [
+            136,
+            137
+          ]
+        },
+        "STATISTICS": {
+          "count": 256,
+          "avgMs": 223,
+          "p95Ms": 226,
+          "maxMs": 602,
+          "instances": 4,
+          "singleMB": 60,
+          "totalMB": 238,
+          "idleMB": []
+        }
+      },
+      "peaks": {
+        "workerMB": 134,
+        "childrenMB": 465,
+        "serviceMB": 598,
+        "apiMB": 205,
+        "heapMB": 84,
+        "pgConnections": 9,
+        "pgSumMB": 428,
+        "active": 4
+      },
+      "scheduler": {
+        "rssMB": 133,
+        "heapMB": 55,
+        "cpuPercent": 45,
+        "usedMB": 837,
+        "budgetMB": 1024,
+        "cgroupMB": 0
+      },
+      "hostCPUPercent": 32
+    }
+  ],
+  "baseline": {
+    "apiMB": 118,
+    "heapMB": 43,
+    "workerMB": 110,
+    "childrenMB": 0,
+    "serviceMB": 110,
+    "pgConnections": 5,
+    "pgSumMB": 215,
+    "active": 0,
+    "children": []
+  },
+  "afterReap": {
+    "apiMB": 144,
+    "heapMB": 58,
+    "workerMB": 132,
+    "childrenMB": 0,
+    "serviceMB": 132,
+    "pgConnections": 7,
+    "pgSumMB": 354,
+    "active": 0,
+    "children": []
+  },
+  "states": [
+    {
+      "_count": 4192,
+      "status": "SUCCEEDED"
+    }
+  ],
+  "peakBudgetMB": 837,
+  "windowsJob": {
+    "cpuMask": 85,
+    "commitLimitMiB": 2048,
+    "peakCommitMiB": 908.0
+  }
+}

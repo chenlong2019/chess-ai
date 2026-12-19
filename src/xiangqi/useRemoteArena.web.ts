@@ -28,6 +28,14 @@ const reason = (error: unknown) =>
   error instanceof ApiError || (error instanceof Error && error.message.startsWith('第 '))
     ? error.message
     : '无法同步云端，服务器上的任务不会因断网暂停';
+function cloudConfig(caps: Caps, config: ArenaConfig = defaultArena): ArenaConfig {
+  if (!caps.scheduler) return config;
+  const result = { ...config };
+  for (const role of arenaRoles) {
+    result[role] = { ...config[role], threads: 1, timeMs: config === defaultArena ? 200 : config[role].timeMs };
+  }
+  return result;
+}
 function saved(key: string) {
   try {
     return sessionStorage.getItem(key) ?? '';
@@ -58,7 +66,7 @@ export function useRemoteArena(caps: Caps, scope: string, refresh: () => Promise
   });
   const [writing, setWriting] = useState(false),
     sending = useRef(false);
-  const [config, setConfig] = useState(defaultArena);
+  const [config, setConfig] = useState(() => cloudConfig(caps));
   const configured = useRef('');
   const [selected, setSelected] = useState<number>();
   const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -77,19 +85,18 @@ export function useRemoteArena(caps: Caps, scope: string, refresh: () => Promise
   const row = snapshot?.batch;
   const games = useMemo(() => snapshot?.games.map(remotePreview) ?? [], [snapshot]);
   const parts = useMemo(() => volumes(snapshot?.games ?? []), [snapshot]);
-  const info = selected ? snapshot?.games[selected - 1] : snapshot?.games.at(-1);
+  const info = selected ? snapshot?.games[selected - 1] : snapshot?.games.find(g => !g.reason) ?? snapshot?.games.at(-1);
   const game = detail?.review.id === info?.id ? detail : undefined;
   const status = row?.status ?? 'idle';
   const locked = ['queued', 'running', 'paused', 'failed'].includes(status);
   const problem = arenaRoles
     .map((role) => {
       const { engine, threads } = config[role];
-      return engine === 'js'
-        ? 'JS 引擎仅支持本地运行'
-        : !caps.maxThreads[engine]
+      const limit = caps.maxThreads[engine] ?? 0;
+      return !limit
           ? `${roleNames[role]}的云端引擎不可用`
-          : threads > caps.maxThreads[engine]
-            ? `${roleNames[role]}最多可用 ${caps.maxThreads[engine]} 线程`
+          : threads > limit
+            ? `${roleNames[role]}最多可用 ${limit} 线程`
             : '';
     })
     .find(Boolean);
@@ -183,7 +190,7 @@ export function useRemoteArena(caps: Caps, scope: string, refresh: () => Promise
           checkVersion(result.batch);
           if (result.batch.id !== id) throw Error('批次不匹配');
           if (configured.current !== id) {
-            setConfig(result.batch.config);
+            setConfig(['done','stopped'].includes(result.batch.status) ? cloudConfig(caps, result.batch.config) : result.batch.config);
             configured.current = id;
           }
           latest = result;
@@ -194,7 +201,7 @@ export function useRemoteArena(caps: Caps, scope: string, refresh: () => Promise
           );
         }
         if (!latest) return;
-        const target = selected ? latest.games[selected - 1] : latest.games.at(-1);
+        const target = selected ? latest.games[selected - 1] : latest.games.find(g => !g.reason) ?? latest.games.at(-1);
         if (target && !overview) {
           const next = await readGame(scope, latest.batch, target, signal, prior);
           if (signal.aborted) return;
@@ -230,7 +237,7 @@ export function useRemoteArena(caps: Caps, scope: string, refresh: () => Promise
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', poll);
     };
-  }, [scope, id, selected, revision, expired, select, fail, overview]);
+  }, [caps, scope, id, selected, revision, expired, select, fail, overview]);
   function discard() {
     if (
       sending.current ||
@@ -286,7 +293,7 @@ export function useRemoteArena(caps: Caps, scope: string, refresh: () => Promise
       control(status === 'failed' ? 'retry' : 'resume');
       return;
     }
-    await submit({ key: createUuid(), path: batches, body: plan });
+    await submit({ key: createUuid(), path: batches, body: cloudConfig(caps, plan) });
   }
   // Keep the original snapshot and last complete page even if newer moves arrive during a retry.
   async function readExport(job: ExportJob) {
@@ -334,6 +341,9 @@ export function useRemoteArena(caps: Caps, scope: string, refresh: () => Promise
   const active = status === 'queued' || status === 'running';
   const cloud = {
     id,
+    scheduler: caps.scheduler,
+    refreshCapabilities: refresh,
+    scope,
     row,
     games,
     game,

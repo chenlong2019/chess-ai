@@ -12,7 +12,8 @@ export type Caps = {
   scope?: string;
   account?: AccountInfo;
   acceptNew: boolean;
-  maxThreads: { cpp: number; pikafish: number };
+  maxThreads: { cpp: number; pikafish: number; js?: number };
+  scheduler?: { operator: boolean; domains: string[] };
 };
 export type CloudBatch = {
   id: string;

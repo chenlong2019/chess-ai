@@ -14,7 +14,7 @@ const pageSize = 12;
 type Slot = ReturnType<typeof arenaSlots<Preview>>[number];
 type Filter = 'all' | Slot['group'];
 
-function MonitorCard({slot,config,status,dark,onWatch}:{slot:Slot;config:ArenaConfig;status:ArenaStatus;
+function MonitorCard({slot,config,status,dark,onWatch,parallel}:{parallel?:boolean;slot:Slot;config:ArenaConfig;status:ArenaStatus;
   dark:boolean;onWatch:(number:number)=>void}) {
   const {game,number,red,black,group} = slot;
   const ply = game?.ply ?? 0;
@@ -38,12 +38,13 @@ function MonitorCard({slot,config,status,dark,onWatch}:{slot:Slot;config:ArenaCo
       {game ? <><span>{ply} 手</span>{move && <strong className={ply%2?'ar-red-text':''}>{move.name}</strong>}
         {grade && <Grade grade={grade}/>}
         <span className="ar-monitor-score">红分 <b>{redScoreLabel(game.redScore ?? null)}</b></span></>
-        : <span>{status==='stopped' ? '本局未开赛' : number===1 ? '等待开始测试' : `第 ${number-1} 局结束后开始`}</span>}
+        : <span>{status==='stopped' ? '本局未开赛' : parallel ? '等待调度' : number===1 ? '等待开始测试' : `第 ${number-1} 局结束后开始`}</span>}
     </span>
   </button>;
 }
 
 interface MonitorProps {
+  parallel?:boolean;
   games:Preview[];
   score:ReturnType<typeof standings>;
   config:ArenaConfig;
@@ -58,7 +59,7 @@ interface MonitorProps {
   onWatch:(number:number)=>void;
 }
 
-export function ArenaMonitor({games,score,config,status,dark,watching,progress,error,controls,warning,onClose,onWatch}:MonitorProps) {
+export function ArenaMonitor({parallel,games,score,config,status,dark,watching,progress,error,controls,warning,onClose,onWatch}:MonitorProps) {
   const [filter,setFilter] = useState<Filter>('all');
   const [page,setPage] = useState(()=>Math.floor(((games.length || 1)-1)/pageSize));
   const wrap = useRef<HTMLDivElement>(null);
@@ -99,7 +100,7 @@ export function ArenaMonitor({games,score,config,status,dark,watching,progress,e
       <div><div className="ar-row"><strong>{stateLabels[status]}</strong><span>已完成 {score.completed} / {config.games} 局</span></div>
         <progress max={config.games} value={score.completed} aria-label="对局进度"/></div>
       <div className="ar-actions ar-monitor-results"><span>A 胜 <b>{score.A}</b></span><span>和棋 <b>{score.draws}</b></span><span>B 胜 <b>{score.B}</b></span></div>
-      <div className="ar-monitor-activity"><strong>{progress || (games.length ? '点击棋盘查看逐手记录' : '按局号依次对弈')}</strong>
+      <div className="ar-monitor-activity"><strong>{progress || (games.length ? '点击棋盘查看逐手记录' : parallel?'等待分配计算资源':'按局号依次对弈')}</strong>
         <p>{engineLabels[config.judge.engine]} 评估 · 红分为正表示红方占优</p></div>
     </section>
     <div className="ar-row ar-monitor-tools">
@@ -111,7 +112,7 @@ export function ArenaMonitor({games,score,config,status,dark,watching,progress,e
         <span>{index+1} / {pages}</span><button disabled={index===pages-1} onClick={()=>change(filter,index+1)}>下一页</button></div>}
     </div>
     <section className="ar-monitor-grid" aria-label="对局棋盘总览">
-      {filtered.slice(index*pageSize,(index+1)*pageSize).map(slot=><MonitorCard key={slot.number} slot={slot}
+      {filtered.slice(index*pageSize,(index+1)*pageSize).map(slot=><MonitorCard parallel={parallel} key={slot.number} slot={slot}
         config={config} status={status} dark={dark} onWatch={watch}/>)}
     </section>
     {!filtered.length && <div className="ar-card ar-empty"><strong>没有符合条件的对局</strong>

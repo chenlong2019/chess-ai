@@ -1,0 +1,134 @@
+{
+  "date": "2026-12-19T05:33:38.779Z",
+  "node": "v24.9.0",
+  "os": "win32 10.0.26300",
+  "logicalCPUs": 32,
+  "availableCPUs": 32,
+  "budgetMB": 1280,
+  "cpu": "13th Gen Intel(R) Core(TM) i9-13900HX",
+  "hostMB": 16078,
+  "database": {
+    "version": "18.7",
+    "shared_buffers": "32MB"
+  },
+  "networkMiB": 48,
+  "pikafishHashMiB": 16,
+  "limits": {
+    "CPP_ENGINE": {
+      "count": 4,
+      "reserved": 64
+    },
+    "JS_ENGINE": {
+      "count": 4,
+      "reserved": 160
+    },
+    "PIKAFISH": {
+      "count": 2,
+      "reserved": 160
+    },
+    "STATISTICS": {
+      "count": 4,
+      "reserved": 80
+    }
+  },
+  "phases": [
+    {
+      "name": "js-soak",
+      "configs": [
+        {
+          "players": [
+            "js",
+            "js",
+            "js"
+          ],
+          "games": 16,
+          "plies": 20,
+          "timeMs": 200
+        }
+      ],
+      "compute": 0,
+      "games": 16,
+      "plies": 320,
+      "samples": 73,
+      "instancesCreated": 4,
+      "elapsedMs": 47415,
+      "concurrency": 4,
+      "throughput": 13.84,
+      "duration": {
+        "count": 656,
+        "avgMs": 216,
+        "p95Ms": 220,
+        "maxMs": 514
+      },
+      "wait": {
+        "count": 656,
+        "avgMs": 151,
+        "p95Ms": 219,
+        "maxMs": 674
+      },
+      "profiles": {
+        "JS_ENGINE": {
+          "count": 656,
+          "avgMs": 216,
+          "p95Ms": 220,
+          "maxMs": 514,
+          "instances": 4,
+          "singleMB": 107,
+          "totalMB": 418,
+          "idleMB": [
+            104,
+            105
+          ]
+        }
+      },
+      "peaks": {
+        "workerMB": 131,
+        "childrenMB": 418,
+        "serviceMB": 546,
+        "apiMB": 126,
+        "heapMB": 46,
+        "pgConnections": 8,
+        "pgSumMB": 313,
+        "active": 4
+      },
+      "scheduler": {
+        "rssMB": 128,
+        "heapMB": 44,
+        "cpuPercent": 157,
+        "usedMB": 768,
+        "budgetMB": 1280,
+        "cgroupMB": 0
+      },
+      "hostCPUPercent": 52
+    }
+  ],
+  "baseline": {
+    "apiMB": 120,
+    "heapMB": 41,
+    "workerMB": 112,
+    "childrenMB": 0,
+    "serviceMB": 112,
+    "pgConnections": 5,
+    "pgSumMB": 216,
+    "active": 0,
+    "children": []
+  },
+  "afterReap": {
+    "apiMB": 115,
+    "heapMB": 43,
+    "workerMB": 123,
+    "childrenMB": 0,
+    "serviceMB": 123,
+    "pgConnections": 7,
+    "pgSumMB": 288,
+    "active": 0,
+    "children": []
+  },
+  "states": [
+    {
+      "_count": 656,
+      "status": "SUCCEEDED"
+    }
+  ],
+  "peakBudgetMB": 768
+}

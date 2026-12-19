@@ -164,7 +164,8 @@ function useSession() {
 }
 export function GameLayout() {
   const path=usePathname();
-  const publicRoute=path==='/login' || path==='/register';
+  // /admin authenticates with its own scoped, short-lived management session.
+  const publicRoute=path==='/login' || path==='/register' || path==='/admin';
   const auth=useAuthGate(path,!publicRoute);
   const [dialog,setDialog]=useState<Session['dialog']>(null);
   const [hold,setHold]=useState(false);
@@ -745,6 +746,18 @@ export function ProfileScreen(){
     <View style={styles.infoRow}><Text>胜率</Text><Text style={styles.status}>{total?Math.round(counts[0]*100/total):0}%</Text></View>
     <View style={styles.infoRow}><Text>最长连胜</Text><Text style={styles.status}>{longest} 局</Text></View></View>
     {!!error && <Text>{error}</Text>}<Button label="偏好设置" onPress={()=>router.push('/preferences')}/>
+    {Platform.OS!=='web' && <View style={styles.accountGroup}>
+      <Pressable accessibilityRole="button" accessibilityLabel="管理后台" accessibilityHint="使用独立的管理员账号登录"
+        testID="profile-admin" onPress={()=>router.push('/admin')}
+        style={({pressed})=>[styles.accountAction,pressed&&styles.accountActionPressed]}>
+        <View style={[styles.accountActionIcon,{backgroundColor:palette.tint}]}><AppIcon name="lock" size={20} color={palette.accent}/></View>
+        <View style={styles.accountActionCopy}>
+          <Text style={styles.accountActionTitle}>管理后台</Text>
+          <Text style={styles.accountActionDetail}>仅限管理员登录</Text>
+        </View>
+        <AppIcon name="chevron" size={16} color={palette.secondaryText}/>
+      </Pressable>
+    </View>}
     <Text style={styles.recordDate}>中国象棋 · V1.0</Text>
     {account && <Pressable accessibilityRole="button" accessibilityLabel="退出登录" disabled={accountBusy}
       accessibilityState={{disabled:accountBusy}} onPress={()=>void logoutAccount()}

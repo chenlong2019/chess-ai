@@ -1,0 +1,596 @@
+{
+  "date": "2026-12-19T05:50:58.316Z",
+  "node": "v24.9.0",
+  "os": "win32 10.0.26300",
+  "logicalCPUs": 32,
+  "availableCPUs": 32,
+  "budgetMB": 1280,
+  "cpu": "13th Gen Intel(R) Core(TM) i9-13900HX",
+  "hostMB": 16078,
+  "database": {
+    "version": "18.7",
+    "shared_buffers": "32MB"
+  },
+  "networkMiB": 48,
+  "pikafishHashMiB": 16,
+  "limits": {
+    "CPP_ENGINE": {
+      "count": 4,
+      "reserved": 64
+    },
+    "JS_ENGINE": {
+      "count": 4,
+      "reserved": 160
+    },
+    "PIKAFISH": {
+      "count": 2,
+      "reserved": 160
+    },
+    "STATISTICS": {
+      "count": 4,
+      "reserved": 80
+    }
+  },
+  "phases": [
+    {
+      "name": "cpp-single",
+      "configs": [
+        {
+          "players": [
+            "cpp",
+            "cpp",
+            "cpp"
+          ],
+          "games": 1,
+          "plies": 3,
+          "timeMs": 600
+        }
+      ],
+      "compute": 0,
+      "games": 1,
+      "plies": 3,
+      "samples": 12,
+      "instancesCreated": 1,
+      "elapsedMs": 5056,
+      "concurrency": 1,
+      "throughput": 1.38,
+      "duration": {
+        "count": 7,
+        "avgMs": 614,
+        "p95Ms": 634,
+        "maxMs": 634
+      },
+      "wait": {
+        "count": 7,
+        "avgMs": 7,
+        "p95Ms": 23,
+        "maxMs": 23
+      },
+      "profiles": {
+        "CPP_ENGINE": {
+          "count": 7,
+          "avgMs": 614,
+          "p95Ms": 634,
+          "maxMs": 634,
+          "instances": 1,
+          "singleMB": 23,
+          "totalMB": 23,
+          "idleMB": [
+            21
+          ]
+        }
+      },
+      "peaks": {
+        "workerMB": 119,
+        "childrenMB": 23,
+        "serviceMB": 142,
+        "apiMB": 126,
+        "heapMB": 49,
+        "pgConnections": 6,
+        "pgSumMB": 245,
+        "active": 1
+      },
+      "scheduler": {
+        "rssMB": 118,
+        "heapMB": 42,
+        "cpuPercent": 181,
+        "usedMB": 182,
+        "budgetMB": 1280,
+        "cgroupMB": 0
+      },
+      "hostCPUPercent": 24
+    },
+    {
+      "name": "cpp-pool",
+      "configs": [
+        {
+          "players": [
+            "cpp",
+            "cpp",
+            "cpp"
+          ],
+          "games": 4,
+          "plies": 4,
+          "timeMs": 410
+        }
+      ],
+      "compute": 0,
+      "games": 4,
+      "plies": 16,
+      "samples": 9,
+      "instancesCreated": 4,
+      "elapsedMs": 4821,
+      "concurrency": 4,
+      "throughput": 7.47,
+      "duration": {
+        "count": 36,
+        "avgMs": 426,
+        "p95Ms": 453,
+        "maxMs": 485
+      },
+      "wait": {
+        "count": 36,
+        "avgMs": 12,
+        "p95Ms": 40,
+        "maxMs": 43
+      },
+      "profiles": {
+        "CPP_ENGINE": {
+          "count": 36,
+          "avgMs": 426,
+          "p95Ms": 453,
+          "maxMs": 485,
+          "instances": 4,
+          "singleMB": 23,
+          "totalMB": 92,
+          "idleMB": [
+            21,
+            21,
+            21,
+            21
+          ]
+        }
+      },
+      "peaks": {
+        "workerMB": 128,
+        "childrenMB": 92,
+        "serviceMB": 220,
+        "apiMB": 116,
+        "heapMB": 43,
+        "pgConnections": 8,
+        "pgSumMB": 294,
+        "active": 4
+      },
+      "scheduler": {
+        "rssMB": 126,
+        "heapMB": 44,
+        "cpuPercent": 10,
+        "usedMB": 382,
+        "budgetMB": 1280,
+        "cgroupMB": 0
+      },
+      "hostCPUPercent": 42
+    },
+    {
+      "name": "js-single",
+      "configs": [
+        {
+          "players": [
+            "js",
+            "js",
+            "js"
+          ],
+          "games": 1,
+          "plies": 3,
+          "timeMs": 600
+        }
+      ],
+      "compute": 0,
+      "games": 1,
+      "plies": 3,
+      "samples": 11,
+      "instancesCreated": 1,
+      "elapsedMs": 4910,
+      "concurrency": 1,
+      "throughput": 1.43,
+      "duration": {
+        "count": 7,
+        "avgMs": 631,
+        "p95Ms": 763,
+        "maxMs": 763
+      },
+      "wait": {
+        "count": 7,
+        "avgMs": 5,
+        "p95Ms": 9,
+        "maxMs": 9
+      },
+      "profiles": {
+        "JS_ENGINE": {
+          "count": 7,
+          "avgMs": 631,
+          "p95Ms": 763,
+          "maxMs": 763,
+          "instances": 1,
+          "singleMB": 92,
+          "totalMB": 92,
+          "idleMB": [
+            91
+          ]
+        }
+      },
+      "peaks": {
+        "workerMB": 128,
+        "childrenMB": 92,
+        "serviceMB": 220,
+        "apiMB": 116,
+        "heapMB": 44,
+        "pgConnections": 8,
+        "pgSumMB": 296,
+        "active": 1
+      },
+      "scheduler": {
+        "rssMB": 112,
+        "heapMB": 39,
+        "cpuPercent": 18,
+        "usedMB": 272,
+        "budgetMB": 1280,
+        "cgroupMB": 0
+      },
+      "hostCPUPercent": 29
+    },
+    {
+      "name": "js-pool",
+      "configs": [
+        {
+          "players": [
+            "js",
+            "js",
+            "js"
+          ],
+          "games": 4,
+          "plies": 4,
+          "timeMs": 410
+        }
+      ],
+      "compute": 0,
+      "games": 4,
+      "plies": 16,
+      "samples": 9,
+      "instancesCreated": 4,
+      "elapsedMs": 4633,
+      "concurrency": 4,
+      "throughput": 7.77,
+      "duration": {
+        "count": 36,
+        "avgMs": 440,
+        "p95Ms": 587,
+        "maxMs": 590
+      },
+      "wait": {
+        "count": 36,
+        "avgMs": 10,
+        "p95Ms": 40,
+        "maxMs": 41
+      },
+      "profiles": {
+        "JS_ENGINE": {
+          "count": 36,
+          "avgMs": 440,
+          "p95Ms": 587,
+          "maxMs": 590,
+          "instances": 4,
+          "singleMB": 92,
+          "totalMB": 353,
+          "idleMB": [
+            90,
+            81,
+            90,
+            92
+          ]
+        }
+      },
+      "peaks": {
+        "workerMB": 123,
+        "childrenMB": 353,
+        "serviceMB": 476,
+        "apiMB": 116,
+        "heapMB": 46,
+        "pgConnections": 8,
+        "pgSumMB": 297,
+        "active": 4
+      },
+      "scheduler": {
+        "rssMB": 119,
+        "heapMB": 44,
+        "cpuPercent": 4,
+        "usedMB": 759,
+        "budgetMB": 1280,
+        "cgroupMB": 0
+      },
+      "hostCPUPercent": 35
+    },
+    {
+      "name": "pikafish-single",
+      "configs": [
+        {
+          "players": [
+            "pikafish",
+            "pikafish",
+            "pikafish"
+          ],
+          "games": 1,
+          "plies": 3,
+          "timeMs": 600
+        }
+      ],
+      "compute": 0,
+      "games": 1,
+      "plies": 3,
+      "samples": 12,
+      "instancesCreated": 1,
+      "elapsedMs": 5253,
+      "concurrency": 1,
+      "throughput": 1.33,
+      "duration": {
+        "count": 7,
+        "avgMs": 679,
+        "p95Ms": 1003,
+        "maxMs": 1003
+      },
+      "wait": {
+        "count": 7,
+        "avgMs": 11,
+        "p95Ms": 55,
+        "maxMs": 55
+      },
+      "profiles": {
+        "PIKAFISH": {
+          "count": 7,
+          "avgMs": 679,
+          "p95Ms": 1003,
+          "maxMs": 1003,
+          "instances": 1,
+          "singleMB": 116,
+          "totalMB": 116,
+          "idleMB": [
+            116
+          ]
+        }
+      },
+      "peaks": {
+        "workerMB": 123,
+        "childrenMB": 116,
+        "serviceMB": 238,
+        "apiMB": 118,
+        "heapMB": 48,
+        "pgConnections": 7,
+        "pgSumMB": 276,
+        "active": 1
+      },
+      "scheduler": {
+        "rssMB": 123,
+        "heapMB": 41,
+        "cpuPercent": 13,
+        "usedMB": 283,
+        "budgetMB": 1280,
+        "cgroupMB": 0
+      },
+      "hostCPUPercent": 27
+    },
+    {
+      "name": "pikafish-pool",
+      "configs": [
+        {
+          "players": [
+            "pikafish",
+            "pikafish",
+            "pikafish"
+          ],
+          "games": 4,
+          "plies": 4,
+          "timeMs": 410
+        }
+      ],
+      "compute": 0,
+      "games": 4,
+      "plies": 16,
+      "samples": 20,
+      "instancesCreated": 2,
+      "elapsedMs": 9088,
+      "concurrency": 2,
+      "throughput": 3.96,
+      "duration": {
+        "count": 36,
+        "avgMs": 458,
+        "p95Ms": 806,
+        "maxMs": 814
+      },
+      "wait": {
+        "count": 36,
+        "avgMs": 457,
+        "p95Ms": 868,
+        "maxMs": 869
+      },
+      "profiles": {
+        "PIKAFISH": {
+          "count": 36,
+          "avgMs": 458,
+          "p95Ms": 806,
+          "maxMs": 814,
+          "instances": 2,
+          "singleMB": 116,
+          "totalMB": 232,
+          "idleMB": [
+            116,
+            116
+          ]
+        }
+      },
+      "peaks": {
+        "workerMB": 123,
+        "childrenMB": 232,
+        "serviceMB": 355,
+        "apiMB": 119,
+        "heapMB": 49,
+        "pgConnections": 7,
+        "pgSumMB": 276,
+        "active": 2
+      },
+      "scheduler": {
+        "rssMB": 123,
+        "heapMB": 43,
+        "cpuPercent": 10,
+        "usedMB": 443,
+        "budgetMB": 1280,
+        "cgroupMB": 0
+      },
+      "hostCPUPercent": 30
+    },
+    {
+      "name": "mixed",
+      "configs": [
+        {
+          "players": [
+            "cpp",
+            "js",
+            "pikafish"
+          ],
+          "games": 16,
+          "plies": 12,
+          "timeMs": 200
+        },
+        {
+          "players": [
+            "pikafish",
+            "js",
+            "cpp"
+          ],
+          "games": 16,
+          "plies": 12,
+          "timeMs": 200
+        }
+      ],
+      "compute": 64,
+      "games": 32,
+      "plies": 384,
+      "samples": 96,
+      "instancesCreated": 11,
+      "elapsedMs": 54882,
+      "concurrency": 4,
+      "throughput": 15.74,
+      "duration": {
+        "count": 864,
+        "avgMs": 219,
+        "p95Ms": 233,
+        "maxMs": 617
+      },
+      "wait": {
+        "count": 864,
+        "avgMs": 966,
+        "p95Ms": 3591,
+        "maxMs": 10938
+      },
+      "profiles": {
+        "CPP_ENGINE": {
+          "count": 304,
+          "avgMs": 210,
+          "p95Ms": 214,
+          "maxMs": 247,
+          "instances": 4,
+          "singleMB": 23,
+          "totalMB": 88,
+          "idleMB": [
+            21,
+            22,
+            21
+          ]
+        },
+        "JS_ENGINE": {
+          "count": 192,
+          "avgMs": 213,
+          "p95Ms": 215,
+          "maxMs": 394,
+          "instances": 2,
+          "singleMB": 108,
+          "totalMB": 207,
+          "idleMB": [
+            108,
+            99
+          ]
+        },
+        "PIKAFISH": {
+          "count": 304,
+          "avgMs": 232,
+          "p95Ms": 235,
+          "maxMs": 617,
+          "instances": 2,
+          "singleMB": 130,
+          "totalMB": 260,
+          "idleMB": [
+            130,
+            130
+          ]
+        },
+        "STATISTICS": {
+          "count": 64,
+          "avgMs": 221,
+          "p95Ms": 225,
+          "maxMs": 380,
+          "instances": 2,
+          "singleMB": 60,
+          "totalMB": 120,
+          "idleMB": []
+        }
+      },
+      "peaks": {
+        "workerMB": 130,
+        "childrenMB": 575,
+        "serviceMB": 702,
+        "apiMB": 140,
+        "heapMB": 57,
+        "pgConnections": 9,
+        "pgSumMB": 336,
+        "active": 4
+      },
+      "scheduler": {
+        "rssMB": 130,
+        "heapMB": 51,
+        "cpuPercent": 54,
+        "usedMB": 1054,
+        "budgetMB": 1280,
+        "cgroupMB": 0
+      },
+      "hostCPUPercent": 39
+    }
+  ],
+  "baseline": {
+    "apiMB": 118,
+    "heapMB": 48,
+    "workerMB": 112,
+    "childrenMB": 0,
+    "serviceMB": 112,
+    "pgConnections": 5,
+    "pgSumMB": 215,
+    "active": 0,
+    "children": []
+  },
+  "afterReap": {
+    "apiMB": 140,
+    "heapMB": 51,
+    "workerMB": 130,
+    "childrenMB": 0,
+    "serviceMB": 130,
+    "pgConnections": 7,
+    "pgSumMB": 308,
+    "active": 0,
+    "children": []
+  },
+  "states": [
+    {
+      "_count": 993,
+      "status": "SUCCEEDED"
+    }
+  ],
+  "peakBudgetMB": 1055
+}

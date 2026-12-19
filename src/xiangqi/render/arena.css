@@ -282,3 +282,57 @@
   .ar-page .ar-locked .ar-toggle { display: inline-flex; color: var(--accent); border: 0; min-height: 32px; }
   .ar-field input, .ar-engine select, .ar-cloud select { font-size: 16px; min-height: 42px; }
 }
+
+.ar-scheduler { margin: 0 0 14px; border-radius: 14px; background: var(--panel); overflow-wrap: anywhere; }
+.ar-page .ar-scheduler-toggle { width: 100%; min-height: 44px; border: 0; border-radius: 14px; justify-content: flex-start; padding: 8px 16px; }
+.ar-scheduler-toggle span { margin-left: auto; color: var(--muted); font-size: 13px; font-weight: 400; }
+.ar-scheduler-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 0 16px 16px; }
+.ar-scheduler-content .ar-actions, .ar-scheduler-content .ar-row { flex-wrap: wrap; }
+.ar-scheduler-content [aria-pressed=true] { color: var(--accent); background: var(--tint); border-color: transparent; }
+.ar-scheduler-stats { display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 10px 14px; color: var(--muted); background: var(--subtle); border-radius: 10px; }
+.ar-scheduler-stats b { margin-left: 4px; color: var(--text); font-size: 16px; }
+.ar-scheduler-columns, .ar-scheduler-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ar-scheduler-columns section { max-height: 300px; overflow-y: auto; }
+.ar-scheduler-columns section > strong { display: block; margin-bottom: 6px; }
+.ar-job, .ar-executor { display: grid; gap: 4px 8px; align-items: center; border-top: 1px solid var(--edge); color: var(--muted); font-size: 13px; padding: 6px 0; }
+.ar-job { grid-template-columns: 68px 1.4fr 1fr auto; }
+.ar-page .ar-job button { white-space: nowrap; padding: 4px; font-weight: 600; }
+.ar-job span:nth-child(2), .ar-executor b { color: var(--text); }
+.ar-page .ar-job .ar-log-button { justify-self: end; text-align: right; color: var(--accent); }
+.ar-log-button small { display: block; }
+.ar-task-history { display: grid; gap: 5px; min-width: 0; max-height: 320px; overflow: auto; padding: 10px 14px; background: var(--subtle); border-radius: 10px; }
+.ar-task-history :is(p,code) { overflow-wrap: anywhere; white-space: normal; user-select: text; }
+.ar-task-history code { font-size: 12px; }
+.ar-attempt { padding: 7px 0; border-top: 1px solid var(--edge); font-size: 13px; }
+.ar-scheduler-slots { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ar-scheduler-slots div { display: grid; gap: 2px; background: var(--subtle); padding: 10px 14px; border-radius: 9px; }
+.ar-scheduler-slots span { color: var(--muted); font-size: 12px; }
+.ar-scheduler-slots .ar-slot-busy { color: var(--accent); background: var(--tint); }
+.ar-executor { grid-template-columns: 1fr 1fr 1.8fr 1fr auto; padding: 8px 0 0; }
+.ar-page .ar-instance-link { justify-self: start; color: var(--accent); background: none; padding: 4px 0; border-color: transparent; font-size: 13px; }
+.ar-instance-list { grid-column: 1 / -1; padding: 8px 12px; border-radius: 8px; background: var(--subtle); }
+.ar-instance-list .ar-row + .ar-row { border-top: 1px solid var(--edge); padding-top: 6px; margin-top: 6px; }
+.ar-executor small { display: block; font-size: 12px; }
+.ar-queue-settings summary { cursor: pointer; font-size: 14px; padding: 8px 0; color: var(--accent); }
+.ar-queue-settings .ar-field:not(.ar-scheduler-values) { flex: 0 1 96px; }
+.ar-scheduler-content form { align-items: end; }
+.ar-scheduler-content select { max-width: 100%; }
+.ar-scheduler-values { flex: 1 1 280px; }
+@media (max-width: 920px) {
+  .ar-scheduler-columns { grid-template-columns: minmax(0, 1fr); }
+  .ar-scheduler-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ar-executor { grid-template-columns: 1fr 1fr auto; }
+  .ar-executor .ar-executor-switch { grid-column: 3; grid-row: 1 / 3; }
+}
+@media (max-width: 560px) {
+  .ar-scheduler-content { padding: 0 12px 12px; }
+  .ar-scheduler-content :is(button,input,select) { min-height: 42px; }
+  .ar-scheduler-stats { gap: 4px 15px; }
+  .ar-job { grid-template-columns: 62px 1fr auto; gap: 0 6px; }
+  .ar-job button { grid-row: 1 / 3; }
+  .ar-job span:nth-child(3) { grid-column: 2; }
+  .ar-job .ar-log-button { grid-row: 1 / 3; grid-column: 3; }
+  .ar-executor { grid-template-columns: 1fr auto; gap: 2px; }
+  .ar-executor .ar-executor-switch { grid-column: 2; grid-row: 1 / 5; }
+  .ar-scheduler-content form label { flex: 1 1 100%; }
+}

@@ -3,3 +3,38 @@
 /play/benchmarks/**/*.pgn text eol=lf
 /play/benchmarks/**/*.patch text eol=lf
 /scripts/learning/arena.mjs text eol=lf
+
+# chess-admin/vendor/manifest.json checks these source files byte for byte.
+# Keep mixed endings intact in the two original engine files marked -text.
+/scripts/cpp-rule-history.mjs text eol=lf
+/scripts/cpp-search-quality.mjs text eol=lf
+/scripts/pikafish-protocol.mjs text eol=lf
+/scripts/search-priority.mjs text eol=lf
+/scripts/selfplay-library.mjs text eol=lf
+/src/xiangqi/analysisJobs.ts text eol=crlf
+/src/xiangqi/core/arena.ts text eol=crlf
+/src/xiangqi/core/cpp.ts text eol=lf
+/src/xiangqi/core/position.ts text eol=lf
+/src/xiangqi/core/review.ts text eol=crlf
+/src/xiangqi/engine/ChessPieceRule.js text eol=crlf
+/src/xiangqi/engine/chess-ai.js text eol=crlf
+/src/xiangqi/engine/draw.js -text whitespace=cr-at-eol
+/src/xiangqi/engine/evaluate/evaluate.js -text whitespace=cr-at-eol
+/src/xiangqi/engine/evaluate/pawn-weights.js text eol=lf
+/src/xiangqi/engine/evaluate/position-state.js text eol=crlf
+/src/xiangqi/engine/evaluate/pst.js text eol=crlf
+/src/xiangqi/engine/evaluate/utils.js text eol=crlf
+/src/xiangqi/engine/repetition.js text eol=lf
+/src/xiangqi/engine/search-trace.js text eol=crlf
+/src/xiangqi/engine/selfplay-opening.js text eol=lf
+/src/xiangqi/engine/selfplay-openings.js text eol=lf
+/src/xiangqi/fen.js text eol=lf
+/src/xiangqi/gameEngine.ts text eol=lf
+/src/xiangqi/initialPosition.ts text eol=lf
+/src/xiangqi/moveTime.ts text eol=crlf
+/src/xiangqi/pikafishReply.ts text eol=lf
+/src/xiangqi/ponder.ts text eol=crlf
+/src/xiangqi/recordFormat.ts text eol=lf
+/src/xiangqi/setup.ts text eol=crlf
+/src/xiangqi/studyInput.ts text eol=lf
+/src/xiangqi/trendMove.ts text eol=lf
