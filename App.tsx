@@ -597,7 +597,6 @@ export function ProfileScreen(){
   const [accountLoaded,setAccountLoaded]=useState(false);
   const [accountNotice,setAccountNotice]=useState('');
   const [accountBusy,setAccountBusy]=useState(false);
-  const webAccount=Platform.OS==='web';
   useFocusEffect(useCallback(()=>{
     let active=true;
     setAccountNotice('');
@@ -623,7 +622,7 @@ export function ProfileScreen(){
   return <Page title="" nav>
     <View style={styles.identity}><View style={styles.avatar}><AppIcon name="person" color={palette.accent} size={30}/></View>
       <View style={{flex:1}}><Text style={styles.heading}>{account || '本地棋手'}</Text>
-        <Text style={styles.status}>{account ? '账号已登录' : webAccount && accountLoaded ? '未登录' : '本地模式'}</Text></View></View>
+        <Text style={styles.status}>{account ? '账号已登录' : accountLoaded ? '未登录' : '正在读取…'}</Text></View></View>
     <Text style={styles.sectionTitle}>账号信息</Text>
     <View style={styles.group}>
       {account ? <>
@@ -632,13 +631,13 @@ export function ProfileScreen(){
         <View style={styles.infoRow}><Text>会话有效期</Text><Text style={styles.status}>暂不失效</Text></View>
         <View style={styles.infoRow}><Text>云端功能</Text><Text style={styles.status}>任务、观战与报告</Text></View>
       </> : <View style={styles.infoRow}><Text>登录状态</Text><Text style={styles.status}>
-        {webAccount ? accountLoaded ? '未登录' : '正在读取…' : '请在账号页面登录'}</Text></View>}
+        {accountLoaded ? '未登录' : '正在读取…'}</Text></View>}
     </View>
     {!!accountNotice && <Text accessibilityLiveRegion="polite" style={styles.status}>{accountNotice}</Text>}
     <View style={styles.actions}>
       {account
         ? <Button label="打开云端测试" onPress={()=>router.push('/arena')}/>
-        : <Button label={webAccount?'登录 / 注册':'打开账号页'} onPress={()=>router.push(webAccount?'/login?next=/profile':'/login')}/>}
+        : <Button label="登录 / 注册" onPress={()=>router.push('/login?next=/profile')}/>}
     </View>
     <Text style={styles.sectionTitle}>人机对弈战绩</Text>
     <View style={styles.group}><View style={styles.scoreRow}>
