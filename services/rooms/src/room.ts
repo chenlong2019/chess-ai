@@ -6,6 +6,8 @@ import {
   rulesVersion, secret, settings, text, type Color, type Fields, type Role, type Settings,
 } from './protocol.ts';
 
+const maxApplications = 24;
+
 export interface Guest {
   id: string;
   nickname: string;
@@ -91,6 +93,13 @@ export class Room {
   private get players() { return [...this.members.values()].filter(m => m.role === 'player'); }
   private get spectators() { return [...this.members.values()].filter(m => m.role === 'spectator'); }
 
+  listing() {
+    if (!this.config.listed || !this.members.get(this.host.id)?.peer || this.applications.size >= maxApplications ||
+        !['waiting', 'starting', 'countdown', 'playing', 'paused'].includes(this.phase)) return;
+    const view = this.lookup();
+    if (view.playerSlots > 0 || view.spectatorSlots > 0) return view;
+  }
+
   lookup() {
     return {
       mode: 'online', roomId: this.roomId, code: this.code, host: this.host.nickname, phase: this.phase,
@@ -172,7 +181,7 @@ export class Room {
 
   private apply(peer: Peer, role: Role, at: number) {
     this.available(role);
-    check(this.applications.size < 24, 'TOO_MANY_APPLICATIONS');
+    check(this.applications.size < maxApplications, 'TOO_MANY_APPLICATIONS');
     check(!this.applicationOf(peer.guest), 'ALREADY_PENDING');
     const app = { applicationId: randomUUID(), role, peer, expires: at + 60_000 };
     this.applications.set(app.applicationId, app);

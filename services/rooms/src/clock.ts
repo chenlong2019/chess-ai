@@ -44,7 +44,7 @@ export function readClock(clock: Clock, settings: Settings, at: number) {
     turn, running: clock.since !== null && at >= clock.since,
     remainingMs: { ...bank, [turn]: Math.max(0, bank[turn] - spent) },
     usedMs: { ...used, [turn]: used[turn] + spent },
-    stepLeftMs: settings.stepSeconds * 1000 - spent,
+    stepElapsedMs: spent, stepLeftMs: settings.stepSeconds * 1000 - spent,
     turnLeftMs: limit - spent,
     inOvertime: settings.overtimeSeconds > 0 && spent >= bank[turn],
   };

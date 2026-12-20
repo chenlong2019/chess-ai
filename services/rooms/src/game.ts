@@ -240,9 +240,13 @@ export class Game {
     const { clock } = this.state;
     check(side === clock.turn, 'NOT_YOUR_TURN');
     check(input.step === this.moves.length + 1, 'BAD_STEP');
+    const ai = input.ai === undefined ? false : flag(input.ai);
+    check(!ai || this.header.settings.allowAI, 'AI_DISABLED');
+    const advanced = nextClock(clock, at);
     const move: Move = {
       step: this.moves.length + 1, side, from: point(input.from), to: point(input.to),
       hash: hash(input.hash), prevHash: hash(input.prevHash), requestId: id(input.requestId),
+      elapsedMs: advanced.used[side] - clock.used[side], ...(ai && { ai }),
     };
     check(move.from[0] !== move.to[0] || move.from[1] !== move.to[1], 'BAD_POINT');
     if (move.prevHash !== this.hashAt(this.moves.length)) {
@@ -250,7 +254,6 @@ export class Game {
       check(false, 'HASH_MISMATCH');
     }
     const pending = claim(input, side);
-    const advanced = nextClock(clock, at);
     this.save({
       ...this.state, clock: pending ? pauseClock(advanced, at) : advanced, pending,
       pausedAt: pending ? at : null,

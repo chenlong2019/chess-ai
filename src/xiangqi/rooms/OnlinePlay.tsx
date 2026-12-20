@@ -4,32 +4,32 @@
  * 会话（RoomSession）必须和界面同生共死，跨路由传 session 反而更容易丢连接，
  * 所以这里用 snapshot.stage 决定渲染大厅还是房间。
  */
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useKeepAwake } from 'expo-keep-awake';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
+  ActivityIndicator, AppState, FlatList, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppIcon } from '../AppIcon';
 import { useAppearance, type AppAppearance } from '../appearance';
 import { copyText } from '../clipboard';
-import { Board } from '../render/BoardSurface';
+import { BoardWorkspace } from '../render/BoardWorkspace';
 import { CheckNotice } from '../render/CheckNotice';
 import { Sheet } from '../render/Sheet';
-import { boardNotice, legalTargets } from './board';
+import { SoundEffectsContext, useGameAudio } from '../useGameAudio';
+import { useWindowLayout } from '../windowLayout';
+import { namedMove } from '../studyInput';
+import { RoomBoardView } from './RoomBoardView';
+import { useRoomAI } from './useRoomAI';
 import {
   defaultSettings, errorText, overtimeOptions, reasonText, resultText, roomDestination, settingsSummary, type Color, type Role,
-  type RoomSettings,
+  type LookupView, type RoomPage, type RoomSettings,
 } from './protocol';
 import {
-  boardStateOf, saveOnlineRecord, useNow, useRoomSession, useRoomsService,
+  saveOnlineRecord, useNow, useRoomSession, useRoomsService,
 } from './useRoom';
-import { clockLeft, formatClock, type RoomSession, type RoomSnapshot } from './session';
-import type { GridPoint } from '../types';
-
-const same = (a: GridPoint, b: GridPoint) => a.col === b.col && a.row === b.row;
-const BOARD_MAX = 520;
+import { clockLeft, formatClock, formatElapsed, type RoomSession, type RoomSnapshot } from './session';
+import type { RoomsService } from './service';
 
 export function OnlinePlay({ lan = false }: { lan?: boolean }) {
   const rooms = useRoomsService(lan);
@@ -41,7 +41,6 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
   const styles = useMemo(() => createStyles(colors), [colors]);
   const params = useLocalSearchParams<{ roomId?: string; code?: string; invite?: string; mode?: string }>();
   const { session, snapshot } = useRoomSession(rooms.status === 'ready' ? rooms.service : null, rooms.guest);
-  const now = useNow(!!snapshot.game?.clock.running);
   const joined = useRef(false);
   const seat = snapshot.recoverable;
   const [settings, setSettings] = useState<RoomSettings>(defaultSettings);
@@ -117,11 +116,12 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
     } finally { setBusy(''); }
   }
 
-  async function enter(role: Role) {
-    if (!session || !lookup) return;
+  async function enter(role: Role, room = lookup) {
+    if (!session || !room || busy || seat) return;
     setBusy('join');
     setLookup(null);
-    await session.join(lookup, role);
+    setCode('');
+    await session.join(room, role);
     setBusy('');
   }
 
@@ -137,7 +137,7 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
   const inRoom = stage === 'room' || stage === 'pending';
   const canFind = !!session && !busy && !seat && code.length === 6;
 
-  return <SafeAreaView style={styles.root}>
+  return <View style={styles.root}>
     {!inRoom && <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
         <Pressable accessibilityRole="button" accessibilityLabel="返回" style={styles.iconButton}
@@ -175,16 +175,7 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
           </Pressable>
         </View>
         {!!lookupError && <Text accessibilityRole="alert" style={styles.error}>{errorText(lookupError)}</Text>}
-        {!!lookup && <View style={styles.lookup}>
-          <Text style={styles.cardTitle}>房间 {lookup.code} · 房主 {lookup.host}</Text>
-          <Text style={styles.muted}>{settingsSummary(lookup.settings)} · 棋手席位 {lookup.playerSlots} · 观战 {lookup.spectatorSlots}</Text>
-          <View style={styles.row}>
-            {lookup.playerSlots > 0 && <Pressable accessibilityRole="button" style={styles.smallButton} disabled={busy === 'join'}
-              onPress={() => void enter('player')}><Text style={styles.smallButtonText}>申请执子</Text></Pressable>}
-            {lookup.spectatorSlots > 0 && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.ghost]}
-              disabled={busy === 'join'} onPress={() => void enter('spectator')}><Text style={styles.smallButtonText}>申请观战</Text></Pressable>}
-          </View>
-        </View>}
+        {!!lookup && <RoomSummary styles={styles} room={lookup} disabled={!!busy} enter={enter}/>}
       </View>
 
       <Pressable accessibilityRole="button" disabled={!session || !!busy || !!seat} onPress={() => setCreating(true)}
@@ -201,14 +192,29 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
 
       {!!snapshot.notice && <Banner styles={styles} tone="info" text={snapshot.notice} onClose={() => session?.dismissNotice()}/>}
       {!!snapshot.error && <Banner styles={styles} tone="error" text={errorText(snapshot.error)} onClose={() => session?.dismissError()}/>}
+      {session && !seat && !code && (rooms.service.supportsLobby
+        ? <RoomDirectory styles={styles} colors={colors} service={rooms.service} busy={!!busy} enter={enter} onAuthError={setLookupError}/>
+        : <View style={styles.card}>
+          <View style={styles.row}>
+            <Text accessibilityRole="header" style={[styles.cardTitle, styles.flex]}>房间列表</Text>
+            <Pressable accessibilityRole="button" disabled={!!busy} style={[styles.iconButtonWide, !!busy && styles.disabled]}
+              onPress={() => void rooms.connect()}><Text style={styles.smallButtonText}>重新检测</Text></Pressable>
+          </View>
+          <Text style={styles.muted}>当前服务版本较旧，仍可按房间号加入。服务升级后，点「重新检测」即可查看房间列表并使用 AI 测试。</Text>
+        </View>)}
     </ScrollView>}
 
-    {inRoom && <RoomView styles={styles} colors={colors} snapshot={snapshot} session={session} now={now}
+    {inRoom && <RoomView styles={styles} colors={colors} snapshot={snapshot} session={session}
       saved={!!archived && savedId === archived.gameId}/>}
 
     <Sheet visible={creating} onClose={() => setCreating(false)}>
       <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
-        <Text accessibilityRole="header" style={styles.sheetTitle}>创建房间</Text>
+        <View style={styles.row}>
+          <Text accessibilityRole="header" style={[styles.sheetTitle, styles.flex]}>创建房间</Text>
+          <Pressable accessibilityRole="button" style={styles.iconButtonWide} onPress={() => setCreating(false)}>
+            <Text style={styles.smallButtonText}>关闭</Text>
+          </Pressable>
+        </View>
         <Segmented styles={styles} colors={colors} label="总用时（分钟）" value={settings.totalMinutes}
           options={[5, 10, 15, 30, 60]} onChange={totalMinutes => setSettings(current => ({ ...current, totalMinutes }))}/>
         <Segmented styles={styles} colors={colors} label="每手时限（秒）" value={settings.stepSeconds}
@@ -225,6 +231,14 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
           onChange={allowSpectators => setSettings(current => ({ ...current, allowSpectators }))}/>
         <Toggle styles={styles} colors={colors} label="允许聊天" value={settings.chatEnabled}
           onChange={chatEnabled => setSettings(current => ({ ...current, chatEnabled }))}/>
+        {rooms.service.supportsLobby && <>
+          <Toggle styles={styles} colors={colors} label="在房间列表中显示" value={settings.listed}
+            onChange={listed => setSettings(current => ({ ...current, listed }))}/>
+          <Toggle styles={styles} colors={colors} label="允许 AI 测试" value={settings.allowAI}
+            onChange={allowAI => setSettings(current => ({ ...current, allowAI }))}/>
+          <Text style={styles.hint}>{settings.listed ? '其他棋友可查看房号和房主昵称，入房需你同意。' : '仅通过房间号或邀请链接申请加入。'}
+            {settings.allowAI ? '双方均可使用 AI 代走或托管。' : ''}</Text>
+        </>}
         <Pressable accessibilityRole="button" disabled={busy === 'create'} onPress={() => void create()}
           style={[styles.primary, busy === 'create' && styles.disabled]}>
           {busy === 'create' ? <ActivityIndicator color={colors.onAccent}/> : <Text style={styles.primaryText}>创建并进入</Text>}
@@ -232,47 +246,113 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
         {!!snapshot.error && <Text accessibilityRole="alert" style={styles.error}>{errorText(snapshot.error)}</Text>}
       </ScrollView>
     </Sheet>
-  </SafeAreaView>;
+  </View>;
+}
+
+type EnterRoom = (role: Role, room: LookupView) => Promise<void>;
+
+function RoomSummary({ styles, room, disabled, enter }: {
+  styles: Styles; room: LookupView; disabled: boolean; enter: EnterRoom;
+}) {
+  const phase = room.phase === 'waiting' ? room.playerSlots ? '等待对手' : '等待开局'
+    : room.phase === 'paused' ? '暂停中' : room.phase === 'finished' ? '已结束' : '对弈中';
+  return <View style={styles.lookup}>
+    <View style={styles.row}>
+      <Text style={styles.cardTitle}>房间 {room.code}</Text>
+      <Text style={styles.badge}>{phase}</Text>
+    </View>
+    <Text style={styles.body}>房主 {room.host}</Text>
+    <Text style={styles.muted}>{settingsSummary(room.settings)}</Text>
+    <View style={styles.row}>
+      {room.playerSlots > 0 && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]} disabled={disabled}
+        onPress={() => void enter('player', room)}><Text style={styles.smallButtonText}>申请执子</Text></Pressable>}
+      {room.spectatorSlots > 0 && <Pressable accessibilityRole="button" accessibilityLabel="申请观战" disabled={disabled}
+        style={[styles.smallButton, styles.grow, styles.ghost]} onPress={() => void enter('spectator', room)}>
+        <Text style={styles.smallButtonText}>申请观战 · 余 {room.spectatorSlots} 席</Text></Pressable>}
+      {!room.playerSlots && !room.spectatorSlots && <Text style={styles.muted}>暂无可申请的席位</Text>}
+    </View>
+  </View>;
+}
+
+function RoomDirectory({ styles, colors, service, busy, enter, onAuthError }: {
+  styles: Styles; colors: AppAppearance; service: RoomsService; busy: boolean; enter: EnterRoom; onAuthError: (code: string) => void;
+}) {
+  const [query, setQuery] = useState<{ role: Role | 'all'; offset: number }>({ role: 'all', offset: 0 });
+  const [result, setResult] = useState<{ query: typeof query; page?: RoomPage; error?: string }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    void service.list(query.role === 'all' ? undefined : query.role, query.offset, signal).then(page => {
+      if (signal.aborted) return;
+      if (query.offset && !page.items.length) setQuery({ ...query, offset: 0 });
+      else setResult({ query, page });
+    }).catch(error => {
+      if (signal.aborted) return;
+      if (error.code === 'AUTH_REQUIRED') onAuthError(error.code);
+      setResult({ query, error: error.code ?? 'NETWORK' });
+    });
+    return () => controller.abort();
+  }, [service, query, onAuthError]);
+  const loading = result?.query !== query;
+  const page = !loading && result?.page;
+  return <View style={styles.card}>
+    <View style={styles.row}>
+      <Text accessibilityRole="header" style={[styles.cardTitle, styles.flex]}>房间列表{page ? ` · ${page.total}` : ''}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="刷新房间列表" disabled={loading} style={styles.iconButtonWide}
+        onPress={() => setQuery({ ...query, offset: 0 })}><Text style={styles.smallButtonText}>刷新</Text></Pressable>
+    </View>
+    <Segmented styles={styles} colors={colors} value={query.role} options={['all', 'player', 'spectator'] as const}
+      labels={['全部', '可执子', '可观战']} onChange={role => setQuery({ role, offset: 0 })}/>
+    {loading ? <ActivityIndicator color={colors.accent}/> : result?.error ? <Text accessibilityRole="alert" style={styles.error}>
+      {errorText(result.error)}</Text> : null}
+    {page && !page.items.length && <Text style={styles.muted}>暂无符合条件的公开房间</Text>}
+    {page && page.items.map(room => <RoomSummary key={room.roomId} styles={styles} room={room} disabled={busy} enter={enter}/>)}
+    {page && page.total > page.limit && <View style={styles.row}>
+      <Pressable accessibilityRole="button" disabled={!page.offset} style={[styles.smallButton, !page.offset && styles.disabled]}
+        onPress={() => setQuery({ ...query, offset: Math.max(0, page.offset - page.limit) })}><Text style={styles.smallButtonText}>上一页</Text></Pressable>
+      <Text style={styles.muted}>{page.offset / page.limit + 1} / {Math.ceil(page.total / page.limit)}</Text>
+      <Pressable accessibilityRole="button" disabled={page.offset + page.limit >= page.total}
+        style={[styles.smallButton, page.offset + page.limit >= page.total && styles.disabled]}
+        onPress={() => setQuery({ ...query, offset: page.offset + page.limit })}><Text style={styles.smallButtonText}>下一页</Text></Pressable>
+    </View>}
+  </View>;
 }
 
 // ------------------------------------------------------------------ 房间
 
-function RoomView({ styles, colors, snapshot, session, now, saved }: {
-  styles: Styles; colors: AppAppearance; snapshot: RoomSnapshot; session: RoomSession | null; now: number;
-  saved: boolean;
+type RoomPopup = 'times' | 'chat' | 'menu' | 'leave';
+
+function RoomView({ styles, colors, snapshot, session, saved }: {
+  styles: Styles; colors: AppAppearance; snapshot: RoomSnapshot; session: RoomSession | null; saved: boolean;
 }) {
   useKeepAwake(undefined, { suppressDeactivateWarnings: true });
-  const [chat, setChat] = useState(false);
-  const [menu, setMenu] = useState(false);
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  const [selected, setSelected] = useState<GridPoint | null>(null);
+  const layout = useWindowLayout();
+  const availableWidth = layout.split ? layout.railWidth : layout.width;
+  const compact = availableWidth < 320;
+  const [popup, setPopup] = useState<{ name: RoomPopup; key: string } | null>(null);
   const [flipped, setFlipped] = useState<boolean | null>(null);
   const [draft, setDraft] = useState('');
   const [copied, setCopied] = useState(false);
-  const game = snapshot.game;
-  const board = snapshot.board;
-  const myTurn = snapshot.connection === 'online' && snapshot.role === 'player' && game?.phase === 'playing' && snapshot.side === board.turn;
-  // 不是自己走棋时丢弃选中态，省掉一次「跟着回合清空」的 effect。
-  const pick = myTurn ? selected : null;
-  const targets = useMemo(() => (pick ? legalTargets(board, pick) : []), [pick, board]);
-  const state = boardStateOf(snapshot, pick, targets);
-  const notice = game && (game.phase === 'playing' || game.phase === 'finished') ? boardNotice(board) : null;
-  const left = clockLeft(game, snapshot.receivedAt, now);
+  const [dismissedId, setDismissedId] = useState('');
+  const [completed, setCompleted] = useState<RoomSnapshot['feedback']>(null);
+  const { game, board, feedback, settings, applications: ask, aiMode } = snapshot;
   const viewFlipped = flipped ?? snapshot.side === 'black';
-  const ask = snapshot.applications;
-
-  function press(at: GridPoint) {
-    if (!session || !myTurn) return;
-    // Board 已经把翻转后的点击换算回原始坐标，这里直接用。
-    if (pick && same(pick, at)) { setSelected(null); return; }
-    if (pick && targets.some(item => same(item, at))) {
-      void session.move(pick, at);
-      setSelected(null);
-      return;
-    }
-    const piece = board.pieces.find(item => same(item.at, at) && item.color === board.turn);
-    setSelected(piece ? at : null);
+  const notice = feedback?.label;
+  const noticeComplete = useCallback(() => setCompleted(feedback), [feedback]);
+  const animatingEnd = !!notice && notice !== '将军' && feedback !== completed;
+  const resultVisible = game?.phase === 'finished' && !animatingEnd && dismissedId !== game.gameId;
+  // Don't reopen a sheet from a previous round or before checkmate when the result closes.
+  const popupKey = `${game?.gameId ?? ''}-${game?.phase === 'finished'}`;
+  const openPopup = (name: RoomPopup) => setPopup({ name, key: popupKey });
+  const visiblePopup = animatingEnd ? null : resultVisible ? 'result' : popup?.key === popupKey ? popup.name : null;
+  function closePopup() {
+    if (resultVisible) setDismissedId(game?.gameId ?? '');
+    setPopup(null);
   }
+  const defaultSound = useContext(SoundEffectsContext);
+  const [sound, setSound] = useState(defaultSound);
+  useGameAudio(false, sound, feedback ?? undefined, notice === '绝杀');
+  const thinking = useRoomAI(session, snapshot);
 
   function submit() {
     const body = draft.trim();
@@ -285,26 +365,31 @@ function RoomView({ styles, colors, snapshot, session, now, saved }: {
   const starting = snapshot.phase === 'starting' || snapshot.phase === 'countdown';
   const waiting = snapshot.phase === 'idle' && snapshot.connection === 'online';
   const canStart = snapshot.members.filter(member => member.role === 'player' && member.ready && member.connected).length === 2;
-  const seat = (side: Color) => <SeatCard styles={styles} colors={colors} snapshot={snapshot} side={side}
-    left={game ? left[side] : snapshot.settings.totalMinutes * 60_000}
-    active={game?.clock.turn === side} running={left.running}/>;
-
-  return <View style={styles.root}>
-    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="返回" style={styles.iconButton}
-          onPress={() => setConfirmLeave(true)}>
-          <AppIcon name="back" color={colors.accent} size={20}/>
-        </Pressable>
-        <View style={styles.flex}>
-          <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-          <Text style={styles.muted}>{phaseText(snapshot)}</Text>
-        </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="菜单" style={styles.iconButton} onPress={() => setMenu(true)}>
-          <AppIcon name="menu" color={colors.accent} size={20}/>
-        </Pressable>
+  const playing = game?.phase === 'playing' && snapshot.connection === 'online';
+  const header = <View style={[styles.roomHeader, compact && styles.compactHeader]}>
+    <View style={[styles.header, compact && styles.tightRow]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="返回" style={styles.iconButton}
+        onPress={() => snapshot.stage === 'pending' ? void session?.leave() : openPopup('leave')}>
+        <AppIcon name="back" color={colors.accent} size={20}/>
+      </Pressable>
+      <View style={styles.flex}>
+        <Text accessibilityRole="header" numberOfLines={1} style={[styles.roomTitle, compact && styles.compactTitle]}>{title}</Text>
+        <Text numberOfLines={1} style={styles.muted}>{thinking ? 'AI 思考中' : phaseText(snapshot)}</Text>
       </View>
-
+      {settings.allowAI && <Text style={styles.aiBadge} accessibilityLabel="AI 测试">{compact ? 'AI' : 'AI 测试'}</Text>}
+      <Pressable accessibilityRole="button" accessibilityLabel={sound ? '关闭音效' : '开启音效'}
+        style={[styles.iconButton, !sound && styles.disabled]} onPress={() => setSound(!sound)}>
+        <AppIcon name="volume" color={colors.accent} size={20}/>
+        {!sound && <View style={styles.muteSlash}/>}
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="菜单" style={styles.iconButton} onPress={() => openPopup('menu')}>
+        <AppIcon name="menu" color={colors.accent} size={20}/>
+      </Pressable>
+    </View>
+    {snapshot.stage === 'room' && <RoomClocks styles={styles} colors={colors} snapshot={snapshot} width={availableWidth}
+      onTimes={() => openPopup('times')}/>}
+  </View>;
+  const panel = <ScrollView style={styles.panel} contentContainerStyle={styles.details} keyboardShouldPersistTaps="handled">
       {!!snapshot.notice && <Banner styles={styles} tone="info" text={snapshot.notice} onClose={() => session?.dismissNotice()}/>}
       {!!snapshot.error && <Banner styles={styles} tone="error" text={errorText(snapshot.error)} onClose={() => session?.dismissError()}/>}
       {snapshot.connection !== 'online' && <Banner styles={styles} tone="warn"
@@ -319,26 +404,30 @@ function RoomView({ styles, colors, snapshot, session, now, saved }: {
       </View>}
 
       {snapshot.stage === 'room' && <>
-        {seat(viewFlipped ? 'red' : 'black')}
-        <View style={styles.boardWrap}>
-          <Board state={state} maxWidth={BOARD_MAX} darkAppearance={colors.darkBoard}
-            flipped={viewFlipped} showTargets onPressPoint={press}/>
-          {notice && <CheckNotice label={notice} key={board.moves.length + notice + board.turn}/>}
-          {game?.phase === 'paused' && <View style={styles.pauseMask}>
-            <Text style={styles.pauseTitle}>{game.replayRequired ? '局面校验中' : '对局暂停'}</Text>
-            <Text style={styles.pauseBody}>{game.replayRequired ? '两端重新对齐后自动继续' : '等待对手回到房间'}
-              {game.protectionMs > 0 ? ` · 保护 ${Math.ceil(game.protectionMs / 1000)} 秒` : ''}</Text>
-          </View>}
-          {game?.phase === 'confirming' && <View style={styles.pauseMask}>
-            <Text style={styles.pauseTitle}>等待确认结果</Text>
-            <Text style={styles.pauseBody}>{game.pending ? reasonText(game.pending.reason) : ''}</Text>
-          </View>}
-        </View>
-        {seat(viewFlipped ? 'black' : 'red')}
-
-        {!!game && <Clock styles={styles} colors={colors} step={left.step} turn={left.turn} turnSide={game.clock.turn}
-          overtime={game.clock.inOvertime} moves={board.moves.length}/>}
-
+        {!!ask.length && <View style={styles.card}>
+          <Text style={styles.sectionLabel}>待处理的申请</Text>
+          {ask.map(item => <View key={item.applicationId} style={styles.row}>
+            <Text style={[styles.flex, styles.body]}>{item.nickname} 申请{item.role === 'player' ? '执子' : '观战'}</Text>
+            <Pressable accessibilityRole="button" style={styles.smallButton} onPress={() => void session?.approve(item.applicationId, true)}>
+              <Text style={styles.smallButtonText}>同意</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={[styles.smallButton, styles.ghost]} onPress={() => void session?.approve(item.applicationId, false)}>
+              <Text style={styles.smallButtonText}>拒绝</Text>
+            </Pressable>
+          </View>)}
+        </View>}
+        {playing && settings.allowAI && snapshot.role === 'player' && <View style={styles.actions}>
+          <Pressable accessibilityRole="button" disabled={!session?.myTurn || aiMode === 'auto'}
+            style={[styles.smallButton, styles.grow, (!session?.myTurn || aiMode === 'auto') && styles.disabled]}
+            onPress={() => session?.setAI(aiMode === 'once' ? null : 'once')}>
+            <Text style={styles.smallButtonText}>{aiMode === 'once' ? '取消代走' : 'AI 走一步'}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: aiMode === 'auto' }}
+            style={[styles.smallButton, styles.grow, aiMode === 'auto' && styles.aiActive]}
+            onPress={() => session?.setAI(aiMode === 'auto' ? null : 'auto')}>
+            <Text style={aiMode === 'auto' ? styles.primaryText : styles.smallButtonText}>{aiMode === 'auto' ? '停止托管' : 'AI 托管'}</Text>
+          </Pressable>
+        </View>}
         <View style={styles.actions}>
           {snapshot.role === 'player' && waiting && <Pressable accessibilityRole="button" style={[styles.primary, styles.grow]}
             onPress={() => void session?.setReady(!ready(snapshot))}>
@@ -351,7 +440,9 @@ function RoomView({ styles, colors, snapshot, session, now, saved }: {
           </Pressable>}
           {snapshot.role === 'player' && starting && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]}
             onPress={() => void session?.cancelStart()}><Text style={styles.smallButtonText}>取消开局</Text></Pressable>}
-          {!!game && game.phase !== 'finished' && snapshot.role === 'player' && <>
+          {game?.phase === 'finished' && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]}
+            onPress={() => setDismissedId('')}><Text style={styles.smallButtonText}>查看结果</Text></Pressable>}
+          {playing && snapshot.role === 'player' && <>
             <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]} onPress={() => void session?.offerDraw()}>
               <Text style={styles.smallButtonText}>提和</Text>
             </Pressable>
@@ -362,7 +453,7 @@ function RoomView({ styles, colors, snapshot, session, now, saved }: {
           <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]} onPress={() => setFlipped(!viewFlipped)}>
             <Text style={styles.smallButtonText}>{viewFlipped ? '红方在下' : '黑方在下'}</Text>
           </Pressable>
-          {snapshot.settings.chatEnabled && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]} onPress={() => setChat(true)}>
+          {snapshot.settings.chatEnabled && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]} onPress={() => openPopup('chat')}>
             <Text style={styles.smallButtonText}>聊天{unread(snapshot) ? ` · ${unread(snapshot)}` : ''}</Text>
           </Pressable>}
           {snapshot.role === 'spectator' && waiting && snapshot.members.filter(member => member.role === 'player').length < 2 && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]}
@@ -385,29 +476,41 @@ function RoomView({ styles, colors, snapshot, session, now, saved }: {
         </View>}
 
         <Members styles={styles} colors={colors} snapshot={snapshot} session={session}/>
-        {!!ask.length && <View style={styles.card}>
-          <Text style={styles.sectionLabel}>待处理的申请</Text>
-          {ask.map(item => <View key={item.applicationId} style={styles.row}>
-            <Text style={styles.flex}>{item.nickname} 申请{item.role === 'player' ? '执子' : '观战'}</Text>
-            <Pressable accessibilityRole="button" style={styles.smallButton} onPress={() => void session?.approve(item.applicationId, true)}>
-              <Text style={styles.smallButtonText}>同意</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" style={[styles.smallButton, styles.ghost]} onPress={() => void session?.approve(item.applicationId, false)}>
-              <Text style={styles.smallButtonText}>拒绝</Text>
-            </Pressable>
-          </View>)}
-        </View>}
-        <Text style={styles.hint}>邀请：把房间号 {snapshot.code} 发给对手，或复制邀请链接。</Text>
+        {waiting && <Text style={styles.hint}>{settings.listed ? '房间已在大厅展示。' : '房间未在大厅展示。'}可分享房间号 {snapshot.code} 或从菜单复制邀请链接。</Text>}
       </>}
-    </ScrollView>
+    </ScrollView>;
 
-    <Sheet visible={!!game && game.phase === 'finished'} onClose={() => setMenu(true)}>
-      <View style={styles.sheet}>
+  return <View style={[styles.root, !layout.split && styles.narrowRoom]}>
+    <Stack.Screen options={{ gestureEnabled: false }}/>
+    {snapshot.stage === 'pending' ? <>{header}{panel}</> : <BoardWorkspace layout={layout} header={header} footer={null}
+      fullBleed minPanelHeight={settings.allowAI ? 144 : 122} panel={() => panel}>
+      {width => <View style={[styles.boardWrap, { width }]}>
+        <RoomBoardView width={width} flipped={viewFlipped} dark={colors.darkBoard} snapshot={snapshot} session={session}
+          enabled={!!session?.myTurn && !aiMode}/>
+        {notice && feedback !== completed && <CheckNotice key={`${game?.gameId}-${board.moves.length}`} label={notice} onComplete={noticeComplete}/>}
+        {game?.phase === 'paused' && <View style={styles.pauseMask}>
+          <Text style={styles.pauseTitle}>{game.replayRequired ? '局面校验中' : '对局暂停'}</Text>
+          <Text style={styles.pauseBody}>{game.replayRequired ? '两端重新对齐后自动继续' : '等待对手回到房间'}
+            {game.protectionMs > 0 ? ` · 保护 ${Math.ceil(game.protectionMs / 1000)} 秒` : ''}</Text>
+        </View>}
+        {game?.phase === 'confirming' && !animatingEnd && <View style={styles.pauseMask}>
+          <Text style={styles.pauseTitle}>等待确认结果</Text>
+          <Text style={styles.pauseBody}>{game.pending ? reasonText(game.pending.reason) : ''}</Text>
+        </View>}
+      </View>}
+    </BoardWorkspace>}
+
+    <Sheet visible={!!visiblePopup} onClose={closePopup} alert={visiblePopup === 'leave'}>
+      {visiblePopup === 'result' && <ScrollView contentContainerStyle={styles.sheet}>
         <Text accessibilityRole="header" style={styles.sheetTitle}>{game?.outcome ? resultText(game.outcome, snapshot.side ?? undefined) : '对局结束'}</Text>
         <Text style={styles.muted}>{game?.outcome ? reasonText(game.outcome.reason) : ''} · 共 {board.moves.length} 手</Text>
         <Text style={styles.muted}>
           {saved ? '棋谱已存入我的棋谱' : snapshot.archive ? '棋谱已存档，可在菜单里查看' : '正在获取棋谱存档…'}
         </Text>
+        {!!board.moves.length && <Pressable accessibilityRole="button" style={styles.smallButton}
+          onPress={() => { setDismissedId(game?.gameId ?? ''); openPopup('times'); }}>
+          <Text style={styles.smallButtonText}>查看每手用时</Text>
+        </Pressable>}
         <View style={styles.row}>
           {snapshot.role === 'player' && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]}
             disabled={snapshot.members.some(member => member.id === snapshot.memberId && member.rematch)}
@@ -419,11 +522,27 @@ function RoomView({ styles, colors, snapshot, session, now, saved }: {
             <Text style={styles.smallButtonText}>返回大厅</Text>
           </Pressable>
         </View>
-      </View>
-    </Sheet>
-
-    <Sheet visible={chat} onClose={() => setChat(false)}>
-      <View style={styles.sheet}>
+      </ScrollView>}
+      {visiblePopup === 'times' && <View style={[styles.sheet, styles.shrink]}>
+        <View style={styles.row}>
+          <Text accessibilityRole="header" style={[styles.sheetTitle, styles.flex]}>每手用时</Text>
+          <Pressable accessibilityRole="button" style={styles.iconButtonWide} onPress={closePopup}>
+            <Text style={styles.smallButtonText}>关闭</Text>
+          </Pressable>
+        </View>
+        <FlatList style={styles.timeList} data={board.moves} keyExtractor={item => String(item.step)}
+          ListEmptyComponent={<Text style={styles.muted}>落子后将显示每手用时。</Text>}
+          renderItem={({ item, index }) => {
+            const entry = board.history[index];
+            return <View style={styles.timeRow}>
+              <Text style={styles.muted}>第 {item.step} 手</Text>
+              <Text style={[styles.body, styles.flex]}>{item.side === 'red' ? '红' : '黑'} · {namedMove(entry.before, entry.move).name}</Text>
+              {item.ai && <Text style={styles.aiBadge}>AI</Text>}
+              <Text style={styles.digits}>{item.elapsedMs !== undefined ? formatElapsed(item.elapsedMs) : '—'}</Text>
+            </View>;
+          }}/>
+      </View>}
+      {visiblePopup === 'chat' && <View style={[styles.sheet, styles.shrink]}>
         <Text accessibilityRole="header" style={styles.sheetTitle}>聊天</Text>
         <ScrollView style={styles.chatScroll}>
           {snapshot.chat.length === 0 && <Text style={styles.muted}>还没有消息</Text>}
@@ -438,11 +557,8 @@ function RoomView({ styles, colors, snapshot, session, now, saved }: {
             <Text style={styles.smallButtonText}>发送</Text>
           </Pressable>
         </View>
-      </View>
-    </Sheet>
-
-    <Sheet visible={menu} onClose={() => setMenu(false)}>
-      <View style={styles.sheet}>
+      </View>}
+      {visiblePopup === 'menu' && <ScrollView contentContainerStyle={styles.sheet}>
         <Text accessibilityRole="header" style={styles.sheetTitle}>房间 {snapshot.code}</Text>
         <Text style={styles.muted}>{settingsSummary(snapshot.settings)}</Text>
         <Pressable accessibilityRole="button" style={styles.smallButton} onPress={() => {
@@ -450,36 +566,33 @@ function RoomView({ styles, colors, snapshot, session, now, saved }: {
         }}>
           <Text style={styles.smallButtonText}>{copied ? '邀请链接已复制' : '复制邀请链接'}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" style={styles.smallButton} onPress={() => { setMenu(false); void session?.syncNow(); }}>
+        <Pressable accessibilityRole="button" style={styles.smallButton} onPress={() => { closePopup(); void session?.syncNow(); }}>
           <Text style={styles.smallButtonText}>重新同步局面</Text>
         </Pressable>
         {!!snapshot.archive && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.ghost]}
-          onPress={() => { setMenu(false); router.push({ pathname: '/records/[id]', params: { id: `online-${snapshot.archive!.gameId}`, source: 'rooms' } }); }}>
+          onPress={() => { closePopup(); router.push({ pathname: '/records/[id]', params: { id: `online-${snapshot.archive!.gameId}`, source: 'rooms' } }); }}>
           <Text style={styles.smallButtonText}>查看本局棋谱</Text>
         </Pressable>}
         <Pressable accessibilityRole="button" style={[styles.smallButton, styles.ghost]}
-          onPress={() => { setMenu(false); setConfirmLeave(true); }}>
+          onPress={() => openPopup('leave')}>
           <Text style={[styles.smallButtonText, { color: colors.danger }]}>{snapshot.host ? '解散房间' : '离开房间'}</Text>
         </Pressable>
-      </View>
-    </Sheet>
-
-    <Sheet visible={confirmLeave} onClose={() => setConfirmLeave(false)} alert>
-      <View style={styles.sheet}>
+      </ScrollView>}
+      {visiblePopup === 'leave' && <View style={[styles.sheet, styles.shrink]}>
         <Text accessibilityRole="header" style={styles.sheetTitle}>{snapshot.host ? '解散房间？' : '离开房间？'}</Text>
         <Text style={styles.muted}>{game && game.phase !== 'finished' && snapshot.role === 'player' ? '对局中请先认输或等对局结束。' : snapshot.host ? '房间会立即关闭。' : '确定离开当前房间？'}</Text>
         <View style={styles.row}>
-          <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]} onPress={() => setConfirmLeave(false)}>
+          <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]} onPress={closePopup}>
             <Text style={styles.smallButtonText}>取消</Text>
           </Pressable>
           <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow, styles.ghost]} onPress={() => {
-            setConfirmLeave(false);
+            closePopup();
             void session?.leave();
           }}>
             <Text style={[styles.smallButtonText, { color: colors.danger }]}>确认</Text>
           </Pressable>
         </View>
-      </View>
+      </View>}
     </Sheet>
   </View>;
 }
@@ -553,46 +666,61 @@ function ServiceBar({ styles, colors, rooms }: { styles: Styles; colors: AppAppe
   </View>;
 }
 
-function SeatCard({ styles, colors, snapshot, side, left, active, running }: {
-  styles: Styles; colors: AppAppearance; snapshot: RoomSnapshot; side: Color;
-  left: number; active: boolean; running: boolean;
+/** The clock ticks independently so the board and its input overlay stay still. */
+function RoomClocks({ styles, colors, snapshot, width, onTimes }: {
+  styles: Styles; colors: AppAppearance; snapshot: RoomSnapshot; width: number; onTimes: () => void;
 }) {
-  const random = !snapshot.players && snapshot.settings.hostColor === 'random';
-  const label = random ? (side === 'red' ? '房主' : '对手') : (side === 'red' ? '红方' : '黑方');
-  const player = snapshot.players?.[side];
-  const host = side === (random ? 'red' : snapshot.settings.hostColor);
-  const member = snapshot.members.find(item => player ? item.id === player.id : item.role === 'player' && item.host === host);
-  const name = player?.nickname ?? member?.nickname ?? `等待${label}`;
-  const online = member?.connected ?? false;
-  const me = member?.id === snapshot.memberId;
-  return <View style={[styles.seat, active && { borderColor: colors.accent }]}>
-    <View style={[styles.seatDot, { backgroundColor: random ? colors.secondaryText : side === 'red' ? colors.danger : colors.text }]}/>
-    <View style={styles.flex}>
-      <Text style={styles.cardTitle} numberOfLines={1}>{name}{me ? '（你）' : ''}</Text>
-      <Text style={styles.muted}>
-        {label}
-        {member && !online ? ' · 掉线' : member && !snapshot.game ? member.ready ? ' · 已准备' : ' · 未准备' : ''}
-      </Text>
-    </View>
-    <Text style={[styles.clock, active && styles.clockActive]}>{formatClock(left)}</Text>
-    {!member && <Text style={styles.badge}>空位</Text>}
-    {running && active ? <View style={[styles.liveDot, { backgroundColor: colors.accent }]}/> : null}
-  </View>;
-}
-
-function Clock({ styles, colors, step, turn, turnSide, overtime, moves }: {
-  styles: Styles; colors: AppAppearance; step: number; turn: number; turnSide?: Color; overtime: boolean; moves: number;
-}) {
-  return <View style={styles.card}>
-    <View style={styles.row}>
-      <Text style={styles.flex}>{turnSide ? `${turnSide === 'red' ? '红方' : '黑方'}行棋` : '对局'} · 第 {moves + 1} 手</Text>
-      <Text style={[styles.muted, overtime && { color: colors.danger }]}>
-        本手 {formatClock(Math.min(step, turn))}{overtime ? ' · 加时' : ''}
-      </Text>
-    </View>
-    <View style={styles.bar}><View style={[styles.barFill, { width: `${Math.max(0, Math.min(1, turn / 60_000)) * 100}%`,
-      backgroundColor: turn < 10_000 ? colors.danger : colors.accent }]}/></View>
-  </View>;
+  const { game, board, settings, receivedAt } = snapshot;
+  const compact = width < 320;
+  const now = useNow(!!game?.clock.running && snapshot.connection === 'online', 100);
+  const left = clockLeft(game, receivedAt, now);
+  const ended = game?.phase === 'finished' || game?.phase === 'confirming';
+  const turn = game?.clock.turn;
+  const overtime = turn && settings.overtimeSeconds > 0 && left[turn] <= 0;
+  const limit = left.turn + left.elapsed;
+  const latest = board.moves.at(-1);
+  const seat = (side: Color) => {
+    const random = !snapshot.players && settings.hostColor === 'random';
+    const label = random ? (side === 'red' ? '房主' : '对手') : (side === 'red' ? '红方' : '黑方');
+    const player = snapshot.players?.[side];
+    const host = side === (random ? 'red' : settings.hostColor);
+    const member = snapshot.members.find(item => player ? item.id === player.id : item.role === 'player' && item.host === host);
+    const name = player?.nickname ?? member?.nickname ?? '空位';
+    const me = member?.id === snapshot.memberId;
+    const active = turn === side && !ended;
+    const last = latest?.side === side ? latest : board.moves.at(-2);
+    const status = !member ? '等待加入' : !member.connected ? '已掉线' : !game ? member.ready ? '已准备' : '未准备'
+      : !last ? '尚未走棋' : last.elapsedMs === undefined ? '上手 —' : `${last.ai ? 'AI ' : ''}上手 ${formatElapsed(last.elapsedMs)}`;
+    return <View style={[styles.seat, width < 360 && styles.compactSeat, active && { borderColor: colors.accent }]}>
+      <View style={[styles.seatLine, width < 360 && styles.tightRow]}>
+        <View style={[styles.seatDot, { backgroundColor: random ? colors.secondaryText : side === 'red' ? colors.danger : colors.text }]}/>
+        <Text style={styles.seatLabel}>{label}</Text>
+        <Text style={[styles.seatLabel, styles.flex]} numberOfLines={1}>{name}{me ? '（你）' : ''}</Text>
+      </View>
+      <View style={compact ? styles.stackedTime : styles.seatLine}>
+        <Text style={[styles.clock, width < 360 && styles.compactClock, active && styles.clockActive]}>{formatClock(game ? left[side] : settings.totalMinutes * 60_000)}</Text>
+        <Text style={[styles.lastTime, !compact && styles.flex, width < 360 && styles.compactTime]} numberOfLines={1} adjustsFontSizeToFit>{status}</Text>
+      </View>
+    </View>;
+  };
+  return <>
+    <View style={styles.seats}>{seat('red')}{seat('black')}</View>
+    {game ? <Pressable accessibilityRole="button" accessibilityLabel="每手用时" onPress={onTimes} style={styles.stepBar}>
+      <View style={[styles.seatLine, compact && styles.tightRow]}>
+        {ended ? <Text style={[styles.digits, styles.flex]}>共 {board.moves.length} 手{latest?.elapsedMs !== undefined ? ` · 最后一手 ${formatElapsed(latest.elapsedMs)}` : ''}</Text>
+          : <>
+            <Text style={[styles.digits, styles.flex]}>{turn === 'red' ? '红' : '黑'} · 第 {board.moves.length + 1} 手</Text>
+            <Text style={styles.digits}>用时 {formatElapsed(left.elapsed)}</Text>
+            <Text style={[styles.digits, (overtime || left.turn < 10_000) && { color: colors.danger }]}>
+              {overtime ? '加时' : '剩余'} {formatClock(left.turn)}
+            </Text>
+          </>}
+        <AppIcon name="chevron" size={14} color={colors.secondaryText}/>
+      </View>
+      <View style={styles.bar}><View style={[styles.barFill, { width: `${ended || !limit ? 0 : left.turn / limit * 100}%`,
+        backgroundColor: left.turn < 10_000 ? colors.danger : colors.accent }]}/></View>
+    </Pressable> : <Text style={styles.muted}>{settingsSummary(settings)}</Text>}
+  </>;
 }
 
 function Members({ styles, colors, snapshot, session }: {
@@ -604,7 +732,7 @@ function Members({ styles, colors, snapshot, session }: {
     <Text style={styles.sectionLabel}>房间成员 {snapshot.members.length}</Text>
     {others.map(member => <View key={member.id} style={styles.row}>
       <View style={[styles.dot, { backgroundColor: member.connected ? colors.switchOn : colors.secondaryText }]}/>
-      <Text style={styles.flex}>{member.nickname}{member.host ? ' · 房主' : ''}{member.role === 'spectator' ? ' · 观战' : ''}{member.muted ? ' · 已禁言' : ''}</Text>
+      <Text style={[styles.flex, styles.body]}>{member.nickname}{member.host ? ' · 房主' : ''}{member.role === 'spectator' ? ' · 观战' : ''}{member.muted ? ' · 已禁言' : ''}</Text>
       {snapshot.host && member.role === 'spectator' && <>
         <Pressable accessibilityRole="button" style={styles.tinyButton} onPress={() => void session?.mute(member.id, !member.muted)}>
           <Text style={styles.tinyText}>{member.muted ? '取消禁言' : '禁言'}</Text>
@@ -630,11 +758,11 @@ function Banner({ styles, tone, text, onClose }: { styles: Styles; tone: 'info' 
 }
 
 function Segmented<T extends string | number>({ styles, colors, label, value, options, labels, onChange }: {
-  styles: Styles; colors: AppAppearance; label: string; value: T; options: readonly T[]; labels?: string[];
+  styles: Styles; colors: AppAppearance; label?: string; value: T; options: readonly T[]; labels?: string[];
   onChange: (value: T) => void;
 }) {
   return <View style={styles.field}>
-    <Text style={styles.sectionLabel}>{label}</Text>
+    {label && <Text style={styles.sectionLabel}>{label}</Text>}
     <View style={styles.segments}>
       {options.map((option, index) => {
         const active = option === value;
@@ -651,8 +779,8 @@ function Toggle({ styles, colors, label, value, onChange }: {
   styles: Styles; colors: AppAppearance; label: string; value: boolean; onChange: (value: boolean) => void;
 }) {
   return <View style={[styles.field, styles.row]}>
-    <Text style={styles.flex}>{label}</Text>
-    <Switch value={value} onValueChange={onChange} trackColor={{ true: colors.accent, false: colors.secondarySurface }}/>
+    <Text style={[styles.flex, styles.body]}>{label}</Text>
+    <Switch accessibilityLabel={label} value={value} onValueChange={onChange} trackColor={{ true: colors.accent, false: colors.secondarySurface }}/>
   </View>;
 }
 
@@ -665,12 +793,30 @@ function createStyles(colors: AppAppearance) {
     root: { flex: 1, backgroundColor: colors.bg },
     page: { width: '100%', maxWidth: 720, alignSelf: 'center', padding: 16, paddingBottom: 40, gap: 12 },
     header: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+    narrowRoom: { width: '100%', maxWidth: 720, alignSelf: 'center' },
+    roomHeader: { gap: 6, paddingHorizontal: 10, paddingTop: 4, paddingBottom: 6 },
+    compactHeader: { paddingHorizontal: 6, gap: 3 },
+    tightRow: { gap: 3 },
+    compactTitle: { fontSize: 15 },
+    compactSeat: { paddingHorizontal: 5, paddingVertical: 5, gap: 2 },
+    compactClock: { fontSize: 16 },
+    compactTime: { fontSize: 11 },
+    stackedTime: { alignItems: 'flex-start' },
+    shrink: { flexShrink: 1 },
+    roomTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
+    body: { fontSize: 14, lineHeight: 20, color: colors.text },
+    iconButtonWide: { minWidth: 52, minHeight: 40, justifyContent: 'center', alignItems: 'center' },
+    muteSlash: { position: 'absolute', width: 24, height: 2, backgroundColor: colors.accent, transform: [{ rotate: '-45deg' }] },
+    panel: { flex: 1, minHeight: 0 },
+    details: { gap: 10, padding: 10, paddingBottom: 24 },
+    aiBadge: { fontSize: 12, fontWeight: '600', color: colors.accent, backgroundColor: colors.tint, paddingHorizontal: 7, paddingVertical: 4, borderRadius: 6 },
+    aiActive: { backgroundColor: colors.accent },
     title: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: colors.text },
     muted: { fontSize: 13, lineHeight: 18, color: colors.secondaryText },
     hint: { fontSize: 12, lineHeight: 18, color: colors.secondaryText },
     error: { fontSize: 13, color: colors.danger },
     flex: { flex: 1 },
-    grow: { flex: 1, minWidth: 78, paddingHorizontal: 6 },
+    grow: { flex: 1, minWidth: 68, paddingHorizontal: 6 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
     iconButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
     card: { backgroundColor: colors.surface, borderRadius: 14, padding: 14, gap: 8 },
@@ -679,7 +825,7 @@ function createStyles(colors: AppAppearance) {
     resumeCard: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     createCard: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator },
     createIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.hero },
-    lookup: { gap: 8, paddingTop: 4 },
+    lookup: { gap: 8, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.separator },
     input: { flex: 1, minHeight: 40, borderRadius: 10, paddingHorizontal: 12, fontSize: 16, color: colors.text,
       backgroundColor: colors.secondarySurface },
     smallButton: { minHeight: 40, paddingHorizontal: 14, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
@@ -700,20 +846,28 @@ function createStyles(colors: AppAppearance) {
     bannerText: { flex: 1, fontSize: 13 },
     bannerClose: { paddingHorizontal: 6 },
     bannerCloseText: { fontSize: 18, color: colors.secondaryText },
-    seat: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, backgroundColor: colors.surface,
-      borderWidth: 1.5, borderColor: 'transparent' },
-    seatDot: { width: 10, height: 10, borderRadius: 5 },
-    clock: { fontSize: 20, fontWeight: '700', color: colors.secondaryText, fontVariant: ['tabular-nums'] },
+    seats: { flexDirection: 'row', gap: 8 },
+    seat: { flex: 1, minWidth: 0, gap: 4, paddingHorizontal: 8, paddingVertical: 7, borderRadius: 12,
+      backgroundColor: colors.surface, borderWidth: 1.5, borderColor: 'transparent' },
+    seatLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    seatDot: { width: 8, height: 8, borderRadius: 4 },
+    seatLabel: { fontSize: 13, color: colors.text, fontWeight: '600' },
+    clock: { fontSize: 18, fontWeight: '700', color: colors.secondaryText, fontVariant: ['tabular-nums'] },
     clockActive: { color: colors.text },
+    lastTime: { fontSize: 12, color: colors.secondaryText, fontVariant: ['tabular-nums'], textAlign: 'right' },
+    stepBar: { gap: 6, paddingTop: 4, paddingBottom: 2 },
+    digits: { fontSize: 13, color: colors.text, fontWeight: '500', fontVariant: ['tabular-nums'] },
+    timeRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40,
+      borderBottomColor: colors.separator, borderBottomWidth: StyleSheet.hairlineWidth },
+    timeList: { maxHeight: 420, flexShrink: 1 },
     badge: { fontSize: 11, color: colors.secondaryText, backgroundColor: colors.secondarySurface, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-    liveDot: { width: 8, height: 8, borderRadius: 4 },
     boardWrap: { position: 'relative', alignItems: 'center' },
     pauseMask: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center',
       justifyContent: 'center', gap: 6, backgroundColor: colors.backdrop, borderRadius: 12 },
-    pauseTitle: { fontSize: 18, fontWeight: '700', color: colors.onAccent },
-    pauseBody: { fontSize: 13, color: colors.onAccent, textAlign: 'center', paddingHorizontal: 24 },
+    pauseTitle: { fontSize: 18, fontWeight: '700', color: '#fff' },
+    pauseBody: { fontSize: 13, color: '#fff', textAlign: 'center', paddingHorizontal: 24 },
     actions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-    bar: { height: 6, borderRadius: 3, backgroundColor: colors.secondarySurface, overflow: 'hidden' },
+    bar: { height: 4, borderRadius: 3, backgroundColor: colors.secondarySurface, overflow: 'hidden' },
     barFill: { height: '100%', borderRadius: 3 },
     dot: { width: 8, height: 8, borderRadius: 4 },
     tinyButton: { paddingHorizontal: 8, paddingVertical: 4 },

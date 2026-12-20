@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 import { cloudOrigin } from '../cloudApi';
 import {
   protocolVersion, rulesVersion, type Activation, type ArchivedGame, type GuestSession,
-  type LookupView, type RoomSettings,
+  type LookupView, type Role, type RoomPage, type RoomSettings,
 } from './protocol';
 
 export const defaultPort = 8083;
@@ -105,6 +105,7 @@ interface RequestOptions { token?: string; timeoutMs?: number; signal?: AbortSig
 export class RoomsService {
   readonly origin: string;
   readonly lan: boolean;
+  supportsLobby = false;
   private scope?: string;
   private guestToken?: string;
 
@@ -169,17 +170,19 @@ export class RoomsService {
   }
 
   async identity(signal?: AbortSignal): Promise<RoomIdentity> {
-    type Version = { protocolVersion: number; rulesVersion: number };
+    type Version = { protocolVersion: number; rulesVersion: number; lobbyVersion?: number };
     if (!this.lan) {
       const user = await this.call<RoomIdentity & Version & { scope: string }>('/session', { method: 'GET', signal });
       if (user.protocolVersion !== protocolVersion || user.rulesVersion !== rulesVersion) throw new RoomsError('VERSION_MISMATCH');
       if (!user.scope || !user.guestId || !user.nickname) throw new RoomsError('BAD_JSON');
       this.scope = user.scope;
+      this.supportsLobby = user.lobbyVersion === 1;
       return { guestId: user.guestId, nickname: user.nickname,
         seat: user.seat && { ...user.seat, origin: this.origin, savedAt: Date.now() } };
     }
     const health = await this.call<Version>('/health', { method: 'GET', timeoutMs: 4000, signal });
     if (health.protocolVersion !== protocolVersion || health.rulesVersion !== rulesVersion) throw new RoomsError('VERSION_MISMATCH');
+    this.supportsLobby = health.lobbyVersion === 1;
     let guest = await readGuest(this.origin);
     if (!guest) {
       guest = await this.call<GuestSession>('/guests', { method: 'POST', body: {}, signal });
@@ -189,8 +192,15 @@ export class RoomsService {
     return { guestId: guest.guestId, nickname: guest.nickname, seat: await readSeat(this.origin, guest.guestId) };
   }
 
-  createRoom(settings: RoomSettings, id = requestId()) {
+  createRoom({ listed, allowAI, ...base }: RoomSettings, id = requestId()) {
+    const settings = this.supportsLobby ? { ...base, listed, allowAI } : base;
     return this.call<Activation>(this.lan ? '/rooms' : '', { method: 'POST', body: { settings, requestId: id } });
+  }
+
+  list(role?: Role, offset = 0, signal?: AbortSignal) {
+    const query = new URLSearchParams({ offset: String(offset) });
+    if (role) query.set('role', role);
+    return this.call<RoomPage>(`${this.lan ? '/rooms' : ''}?${query}`, { method: 'GET', signal });
   }
 
   lookup(query: { code?: string } | { roomId: string; invite: string; code?: string }) {

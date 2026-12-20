@@ -111,6 +111,12 @@ export function appendRoomMove(state: RoomBoard, incoming: WireMove) {
   const { board, move } = applyRoomMove(state, incoming.side, incoming.from, incoming.to, incoming.requestId);
   if (incoming.prevHash !== move.prevHash) throw new MoveError('HASH_MISMATCH');
   if (incoming.hash !== move.hash) throw new MoveError('HASH_MISMATCH');
+  // These metadata belong to the authoritative commit, not the local prediction.
+  if (incoming.elapsedMs !== undefined) move.elapsedMs = incoming.elapsedMs;
+  if (incoming.ai) {
+    move.ai = true;
+    board.history[board.history.length - 1].computer = true;
+  }
   return { board, move };
 }
 
@@ -169,6 +175,15 @@ export function boardNotice(state: RoomBoard): CheckNotice | null {
   if (!hasLegalMove(state)) return check ? '绝杀' : '困毙';
   if (drawReason(encode(state.pieces), state.turn, state.history)) return '和棋';
   return check ? '将军' : null;
+}
+
+/** Only call for a new live COMMIT. A replay or reconnect is silent. */
+export function moveFeedback(state: RoomBoard) {
+  const last = state.history[state.history.length - 1];
+  const { col, row } = last.move.to;
+  const label = boardNotice(state);
+  const kind = label === '将军' || label === '绝杀' ? 'check' : last.before[row][col] ? 'capture' : 'move';
+  return { label, kind } as const;
 }
 
 /** 把着法转成「炮二平五」这类中文记谱所需的坐标点。 */

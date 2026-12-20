@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Room, type Guest, type Peer, type Stats } from '../src/room.ts';
 import { Store } from '../src/store.ts';
+import { RoomHub } from '../src/hub.ts';
 import { settings, type Fields, type Settings } from '../src/protocol.ts';
 const field = (value: unknown) => value as Fields;
 
@@ -80,6 +81,71 @@ test('creation and lookup expose seats, settings and a six-digit code with leadi
   assert.equal(created.spectatorSlots, 6);
   assert.equal(h.room.lookup().phase, 'waiting');
   assert.equal(h.room.phase, 'waiting');
+});
+
+test('directory respects visibility, available seats, pages, disconnect and closure', t => {
+  const hub = new RoomHub(':memory:');
+  t.after(() => hub.store.close());
+  const visitor = { id: 'visitor', nickname: 'guest' };
+  const create = (name: string, config: Partial<Settings>) => {
+    const guest: Guest = { id: name, nickname: name };
+    const created = hub.create(guest, { settings: config }, 'http://localhost');
+    const peer = { guest, send() {} };
+    const room = guest.room!;
+    room.join(peer, { type: 'JOIN' }, 0);
+    return { peer, room, created };
+  };
+  const hidden = create('private', {});
+  assert.equal(hub.list(visitor).total, 0);
+  assert.equal(hub.lookup(visitor, { code: hidden.created.code }).host, 'private');
+  const first = create('visible', { listed: true, allowSpectators: false });
+  const second = create('test', { listed: true, allowAI: true });
+  assert.deepEqual(hub.list(visitor, 'spectator').items, [second.room.lookup()]);
+  assert.deepEqual(hub.list(visitor, 'player').items, [first.room.lookup(), second.room.lookup()]);
+  assert.throws(() => hub.list(visitor, 'admin'), /BAD_ROLE/);
+  assert.throws(() => hub.list(visitor, undefined, '-1'), /BAD_REQUEST/);
+  first.room.disconnect(first.peer, 1);
+  second.room.command(second.peer, { type: 'DISSOLVE', requestId: 'close' }, 1);
+  assert.equal(hub.list(visitor).total, 0);
+  const rooms = Array.from({ length: 13 }, (_, i) => create(`host${i}`, { listed: true }));
+  const page = hub.list(visitor);
+  assert.equal(page.total, 13);
+  assert.equal(page.items.length, page.limit);
+  assert.deepEqual(hub.list(visitor, undefined, '12').items, [rooms[12].room.lookup()]);
+  const frequent = { id: 'frequent', nickname: 'visitor' };
+  for (let i = 0; i < 30; i++) hub.list(frequent);
+  assert.throws(() => hub.list(frequent), /RATE_LIMIT/);
+  assert.equal(hub.lookup(frequent, { code: hidden.created.code }).host, 'private');
+});
+
+test('AI is opt-in and server timing excludes pauses and ignores client-provided durations', t => {
+  const normal = harness();
+  const regular = started(normal);
+  const h = harness({ allowAI: true, listed: true });
+  t.after(() => { normal.store.close(); h.store.close(); });
+  assert.throws(() => normal.cmd('host', { ...move(regular.gameId, 1, HASH0, HASH1, 'bot'), ai: true }, 3500), /AI_DISABLED/);
+  const { gameId } = started(h);
+  assert.equal(h.room.listing()?.playerSlots, 0);
+  assert.throws(() => h.cmd('guest', { ...move(gameId, 1, HASH0, HASH1, 'bot'), ai: true }, 3500), /NOT_YOUR_TURN/);
+  h.room.disconnect(h.peer('guest'), 4000);
+  const resumeToken = h.last('guest', 'JOINED').resumeToken;
+  h.room.join(h.peer('guest'), { type: 'RESUME', gameId, resumeToken }, 9000);
+  for (const side of ['host', 'guest']) h.cmd(side, { type: 'SYNC_OK', gameId, step: 0, hash: HASH0, requestId: 'ok' }, 9000);
+  assert.equal(field(h.last('host', 'RESUMED').clock).stepElapsedMs, 1000);
+  h.cmd('host', { ...move(gameId, 1, HASH0, HASH1, 'bot'), ai: true, elapsedMs: 1 }, 9250);
+  const commit = h.last('guest', 'COMMIT');
+  assert.equal(commit.elapsedMs, 1250);
+  assert.equal(commit.ai, true);
+  assert.equal(field(commit.clock).stepElapsedMs, 0);
+  h.cmd('guest', { type: 'SYNC', gameId, requestId: 'sync' }, 9500);
+  const [replayed] = h.last('guest', 'SYNC').moves as Fields[];
+  assert.equal(replayed.elapsedMs, 1250);
+  assert.equal(replayed.ai, true);
+  h.cmd('guest', { type: 'RESIGN', gameId, requestId: 'end' }, 10_000);
+  assert.equal(h.room.listing(), undefined);
+  const archive = h.store.read(gameId, h.last('host', 'BEGIN').readToken as string);
+  assert.deepEqual(archive.moveTimesMs, [1250]);
+  assert.deepEqual(archive.aiSteps, [1]);
 });
 
 test('seat race: only one player gets the last seat, the other may spectate', () => {

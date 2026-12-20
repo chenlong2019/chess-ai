@@ -363,6 +363,9 @@ async function exercise({ page, state, requests, detail, click, select, id }) {
   const snapshot = await call('getBatch', { batchId });
   await call('getBatch', { batchId, 'If-None-Match': `"${batchId}-${snapshot.batch.revision}"` }, 304);
   await call('listGameSteps', { batchId, number: '1', through: '0' });
+  const rooms = await call('listRooms', { role: 'player', offset: '0' });
+  assert.equal(rooms.total, 0);
+  assert.deepEqual(rooms.items, []);
   const room = await call('createRoom', { body: { settings: { hostColor: 'red' } } });
   assert.equal(room.resumeToken, '[已隐藏]');
   assert.equal(room.inviteUrl, '[已隐藏]');

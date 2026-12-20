@@ -1,0 +1,52 @@
+import { useEffect } from 'react';
+import { requestAnalysis } from '../analysisClient';
+import type { Input } from '../analysisJobs';
+import { reversibleHistory } from '../engine/draw';
+import { legalSearchMove } from '../ponder';
+import { encode } from '../setup';
+import { bansFor } from './board';
+import { clockLeft, type RoomSession, type RoomSnapshot } from './session';
+
+/** A test-room player can only drive their own seat. No cloud engine or second socket. */
+export function useRoomAI(session: RoomSession | null, snapshot: RoomSnapshot) {
+  const { board, aiMode } = snapshot;
+  const gameId = snapshot.game?.gameId;
+  const active = !!aiMode && !!session?.myTurn;
+  useEffect(() => {
+    if (!active || !session) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const current = () => {
+      const state = session.getSnapshot();
+      return !signal.aborted && session.myTurn && state.aiMode === aiMode && state.settings.allowAI &&
+        state.game?.gameId === gameId && state.board === board;
+    };
+    const remaining = () => {
+      const { game, receivedAt } = session.getSnapshot();
+      return clockLeft(game, receivedAt, Date.now()).turn;
+    };
+    async function play() {
+      if (!session || !current()) return;
+      try {
+        const { turn, history } = board;
+        const position = encode(board.pieces);
+        const input: Input = {
+          board: position, red: turn === 'red', ply: history.length, history: history.map(step => step.hash),
+          reversible: reversibleHistory(position, turn, history), banned: Array.from(bansFor(board).keys()),
+          book: true, gameplaySearch: true, timeMs: Math.max(60, Math.min(500, remaining() - 350)),
+        };
+        const { best } = await requestAnalysis('move', input, undefined, signal);
+        if (!current() || !remaining()) return;
+        const move = legalSearchMove(input, best);
+        if (!move) return session.aiFailed();
+        await session.move(move.from, move.to, true);
+      } catch {
+        if (current()) session.aiFailed();
+      }
+    }
+    // Keep automatic replies readable, and leave time to interrupt between plies.
+    const timer = setTimeout(() => void play(), Math.min(aiMode === 'auto' ? 600 : 80, remaining() / 4));
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [active, aiMode, board, gameId, session]);
+  return active;
+}

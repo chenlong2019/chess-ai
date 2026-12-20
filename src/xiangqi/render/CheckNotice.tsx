@@ -8,16 +8,20 @@ const images = {
   '和棋': require('../../../assets/xiangqi/draw-notice.png'),
 };
 
-export function CheckNotice({ label }: { label: keyof typeof images }) {
+export function CheckNotice({ label, onComplete }: { label: keyof typeof images; onComplete?: () => void }) {
   const [progress] = useState(() => new Animated.Value(0));
   const [visible, setVisible] = useState(true);
   useEffect(() => {
     const animation = Animated.timing(progress, {
       toValue: 1, duration: label === '将军' ? 1050 : 1500, useNativeDriver: Platform.OS !== 'web',
     });
-    animation.start(({ finished }) => { if (finished) setVisible(false); });
+    animation.start(({ finished }) => {
+      if (!finished) return;
+      setVisible(false);
+      onComplete?.();
+    });
     return () => animation.stop();
-  }, [label, progress]);
+  }, [label, progress, onComplete]);
   if (!visible) return null;
   return <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.center]}>
     <Animated.View style={{ width: '42%', aspectRatio: 600/410,

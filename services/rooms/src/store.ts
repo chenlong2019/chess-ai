@@ -23,6 +23,8 @@ export interface Move {
   prevHash: string;
   hash: string;
   requestId: string;
+  elapsedMs: number;
+  ai?: boolean;
 }
 export interface Snapshot {
   step: number;
@@ -122,6 +124,8 @@ export class Store {
     return {
       ...header, mode: 'online', outcome, expiresAt: row.expires,
       usedMs: snapshot.clock.usedMs, step, hash: moves.at(-1)?.hash ?? header.initialHash,
+      moveTimesMs: moves.map(move => move.elapsedMs ?? null),
+      aiSteps: moves.filter(move => move.ai).map(move => move.step),
       record: {
         format: 'xiangqi-record', version: 1, initialTurn: 'red', turn: step % 2 ? 'black' : 'red',
         cursor: step, moves: moves.map(m => [m.side, ...m.from, ...m.to]), annotations: {}, result: outcome?.result ?? '*',

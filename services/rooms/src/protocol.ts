@@ -85,10 +85,14 @@ export interface Settings {
   hostColor: Color | 'random';
   allowSpectators: boolean;
   chatEnabled: boolean;
+  listed: boolean;
+  allowAI: boolean;
 }
 const defaults: Settings = {
   totalMinutes: 10, stepSeconds: 60, overtimeSeconds: 10,
   hostColor: 'random', allowSpectators: true, chatEnabled: true,
+  // Older clients did not offer a choice to publish their room.
+  listed: false, allowAI: false,
 };
 export function settings(input: unknown = {}, base = defaults): Settings {
   const patch = object(input);
@@ -101,6 +105,8 @@ export function settings(input: unknown = {}, base = defaults): Settings {
   check(['red', 'black', 'random'].includes(result.hostColor), 'BAD_COLOR');
   flag(result.allowSpectators);
   flag(result.chatEnabled);
+  flag(result.listed);
+  flag(result.allowAI);
   return result;
 }
 

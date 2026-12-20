@@ -52,6 +52,7 @@ const groups = {
   },
   联网房间: {
     getRoomSession: 'GET /rooms/session game',
+    listRooms: 'GET /rooms game BAD_REQUEST BAD_ROLE RATE_LIMIT',
     createRoom: 'POST /rooms game BAD_REQUEST BAD_SETTINGS BAD_OVERTIME BAD_COLOR ALREADY_IN_ROOM RATE_LIMIT NO_FREE_CODE',
     lookupRoom: 'POST /rooms/lookup game BAD_REQUEST BAD_CODE BAD_INVITE BAD_MODE ROOM_NOT_FOUND INVITE_EXPIRED RATE_LIMIT',
     createRoomTicket: 'POST /rooms/tickets game RATE_LIMIT',
@@ -96,6 +97,7 @@ const errors = {
   BAD_SETTINGS: [400, '房间设置包含不支持的字段。'],
   BAD_OVERTIME: [400, '加时选项无效或超过每步时限。'],
   BAD_COLOR: [400, '执子颜色无效。'],
+  BAD_ROLE: [400, '席位筛选只接受 player 或 spectator，也可省略。'],
   BAD_CODE: [400, '请检查六位房间号，保留前导零。'],
   BAD_INVITE: [400, '邀请信息与房间不匹配。'],
   BAD_MODE: [400, '账号房间只支持 online 模式。'],

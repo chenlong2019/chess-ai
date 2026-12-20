@@ -43,7 +43,7 @@ import { RecordInfoSheet } from './src/xiangqi/render/RecordInfoSheet';
 import { PasswordEditorSheet, ProfileEditorSheet } from './src/xiangqi/render/AccountEditor';
 import { reviewTrendMove } from './src/xiangqi/trendMove';
 import { SelfAnalysisPanel, TrendPanel, TrendTimePicker } from './src/xiangqi/render/ReviewAnalysisPanels';
-import { useGameAudio, type MoveSound } from './src/xiangqi/useGameAudio';
+import { SoundEffectsContext, useGameAudio, type MoveSound } from './src/xiangqi/useGameAudio';
 import { downloadSelfplayRecord, selfplayRecordId } from './src/xiangqi/selfplayRecords';
 import { resultLabel } from './src/xiangqi/selfplayLibrary';
 import { SelfplayArchive } from './src/xiangqi/SelfplayArchive';
@@ -201,7 +201,9 @@ export function GameLayout() {
   if(!publicRoute && auth!=='authenticated') return null;
   return <SessionContext.Provider value={{reviewFromStart,game,hold,setHold,dialog,setDialog,editing,setEditing}}>
     <ColorModeContext.Provider value={game.settings.colorMode ?? 'system'}>
-      <AppShell archiveError={archiveError}/>
+      <SoundEffectsContext.Provider value={game.settings.soundEffects}>
+        <AppShell archiveError={archiveError}/>
+      </SoundEffectsContext.Provider>
     </ColorModeContext.Provider>
   </SessionContext.Provider>;
 }

@@ -14,14 +14,14 @@ export class RoomHub {
   readonly stats: Stats = { reconnects: 0, mismatches: 0, interruptions: {}, storageErrors: 0 };
   readonly rooms = new Map<string, Room>();
   private byCode = new Map<string, Room>();
-  private limits = new WeakMap<Guest, { create: Limit; lookup: Limit }>();
+  private limits = new WeakMap<Guest, { create: Limit; lookup: Limit; list: Limit }>();
 
   constructor(file: string) { this.store = new Store(file); }
 
   private limit(guest: Guest) {
     let entry = this.limits.get(guest);
     if (!entry) {
-      entry = { create: new Limit(), lookup: new Limit() };
+      entry = { create: new Limit(), lookup: new Limit(), list: new Limit() };
       this.limits.set(guest, entry);
     }
     return entry;
@@ -51,6 +51,23 @@ export class RoomHub {
     invite.searchParams.set('invite', room.invite);
     invite.searchParams.set('expiresAt', String(room.inviteExpiresAt));
     return { ...room.creation(), inviteUrl: invite.toString() };
+  }
+
+  list(guest: Guest, role?: unknown, offset: unknown = '0') {
+    this.limit(guest).list.take(Date.now(), 30, 60_000);
+    check(role === undefined || role === 'player' || role === 'spectator', 'BAD_ROLE');
+    check(typeof offset === 'string' && /^(0|[1-9]\d{0,5})$/.test(offset));
+    const start = Number(offset);
+    const limit = 12;
+    const items = [];
+    let total = 0;
+    for (const room of this.rooms.values()) {
+      const view = room.listing();
+      if (!view || (role === 'player' && !view.playerSlots) || (role === 'spectator' && !view.spectatorSlots)) continue;
+      if (total >= start && items.length < limit) items.push(view);
+      total++;
+    }
+    return { items, total, offset: start, limit };
   }
 
   lookup(guest: Guest, body: unknown) {

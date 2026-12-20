@@ -6270,6 +6270,10 @@
                     "rulesVersion": {
                       "const": 1
                     },
+                    "lobbyVersion": {
+                      "const": 1,
+                      "description": "支持公开列表和 AI 测试房。旧版服务省略。"
+                    },
                     "seat": {
                       "type": "object",
                       "required": [
@@ -6310,7 +6314,8 @@
                   "nickname": "棋友小林",
                   "scope": "<scope>",
                   "protocolVersion": 1,
-                  "rulesVersion": 1
+                  "rulesVersion": 1,
+                  "lobbyVersion": 1
                 }
               }
             }
@@ -6394,6 +6399,240 @@
       }
     },
     "/rooms": {
+      "get": {
+        "operationId": "listRooms",
+        "summary": "查询可申请的公开房间",
+        "description": "只展示房主在线且有可申请席位的公开房间。按建房顺序分页，每页最多 12 间。申请执子或观战仍需房主同意。每个账号每分钟最多查询 30 次。",
+        "parameters": [
+          {
+            "name": "X-XQ-Scope",
+            "in": "header",
+            "description": "使用当前游戏会话的 scope 防止误用其他账号",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "description": "按空位筛选，留空查询全部",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "player",
+                "spectator"
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "跳过的房间数",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 999999,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "房间摘要、符合条件的总数和分页信息",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "total",
+                    "offset",
+                    "limit"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "maxItems": 12,
+                      "items": {
+                        "$ref": "#/components/schemas/RoomView"
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "limit": {
+                      "const": 12
+                    }
+                  }
+                },
+                "example": {
+                  "items": [
+                    {
+                      "mode": "online",
+                      "roomId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711",
+                      "code": "012345",
+                      "host": "棋友小林",
+                      "phase": "waiting",
+                      "settings": {
+                        "totalMinutes": 10,
+                        "stepSeconds": 60,
+                        "overtimeSeconds": 10,
+                        "hostColor": "random",
+                        "allowSpectators": true,
+                        "chatEnabled": true,
+                        "listed": true,
+                        "allowAI": false
+                      },
+                      "revision": 1,
+                      "rulesVersion": 1,
+                      "playerSlots": 1,
+                      "spectatorSlots": 6
+                    }
+                  ],
+                  "total": 1,
+                  "offset": 0,
+                  "limit": 12
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请核对房间请求的字段类型和数值范围。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "code": "BAD_REQUEST",
+                  "message": "请核对房间请求的字段类型和数值范围。",
+                  "requestId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711"
+                }
+              }
+            },
+            "x-errors": {
+              "BAD_REQUEST": "请核对房间请求的字段类型和数值范围。",
+              "BAD_ROLE": "席位筛选只接受 player 或 spectator，也可省略。"
+            }
+          },
+          "401": {
+            "description": "请登录游戏账号，或核对账号、密码和当前会话。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "code": "AUTH_REQUIRED",
+                  "message": "请登录游戏账号，或核对账号、密码和当前会话。",
+                  "requestId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711"
+                }
+              }
+            },
+            "x-errors": {
+              "AUTH_REQUIRED": "请登录游戏账号，或核对账号、密码和当前会话。"
+            }
+          },
+          "422": {
+            "description": "请检查必填项、参数范围与 JSON 格式。请求体上限为 32 KiB。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "code": "INVALID_INPUT",
+                  "message": "请检查必填项、参数范围与 JSON 格式。请求体上限为 32 KiB。",
+                  "requestId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711"
+                }
+              }
+            },
+            "x-errors": {
+              "INVALID_INPUT": "请检查必填项、参数范围与 JSON 格式。请求体上限为 32 KiB。"
+            }
+          },
+          "429": {
+            "description": "房间请求过于频繁，请稍后再试。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "code": "RATE_LIMIT",
+                  "message": "房间请求过于频繁，请稍后再试。",
+                  "requestId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711"
+                }
+              }
+            },
+            "x-errors": {
+              "RATE_LIMIT": "房间请求过于频繁，请稍后再试。"
+            }
+          },
+          "503": {
+            "description": "云端服务或依赖暂不可用，请稍后重试。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "code": "UNAVAILABLE",
+                  "message": "云端服务或依赖暂不可用，请稍后重试。",
+                  "requestId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711"
+                }
+              }
+            },
+            "x-errors": {
+              "UNAVAILABLE": "云端服务或依赖暂不可用，请稍后重试。"
+            }
+          },
+          "default": {
+            "description": "会话、房间业务或输入错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "roomCookie": []
+          },
+          {
+            "roomLocal": []
+          }
+        ],
+        "x-article": "api-rooms",
+        "tags": [
+          "联网房间"
+        ],
+        "x-access": "game"
+      },
       "post": {
         "operationId": "createRoom",
         "summary": "创建联网房间",
@@ -6449,7 +6688,9 @@
                   "overtimeSeconds": 10,
                   "hostColor": "random",
                   "allowSpectators": true,
-                  "chatEnabled": true
+                  "chatEnabled": true,
+                  "listed": true,
+                  "allowAI": false
                 }
               }
             }
@@ -6529,7 +6770,9 @@
                     "overtimeSeconds": 10,
                     "hostColor": "random",
                     "allowSpectators": true,
-                    "chatEnabled": true
+                    "chatEnabled": true,
+                    "listed": true,
+                    "allowAI": false
                   },
                   "revision": 1,
                   "rulesVersion": 1,
@@ -6826,7 +7069,9 @@
                     "overtimeSeconds": 10,
                     "hostColor": "random",
                     "allowSpectators": true,
-                    "chatEnabled": true
+                    "chatEnabled": true,
+                    "listed": true,
+                    "allowAI": false
                   },
                   "revision": 1,
                   "rulesVersion": 1,
@@ -7383,6 +7628,25 @@
                         }
                       }
                     },
+                    "moveTimesMs": {
+                      "type": "array",
+                      "description": "按走棋顺序记录每手用时，单位为毫秒。旧棋谱缺失项为 null",
+                      "items": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 0
+                      }
+                    },
+                    "aiSteps": {
+                      "type": "array",
+                      "description": "标记为 AI 代走的手数，从 1 开始",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
                     "step": {
                       "type": "integer",
                       "minimum": 0
@@ -7524,7 +7788,9 @@
                     "overtimeSeconds": 10,
                     "hostColor": "random",
                     "allowSpectators": true,
-                    "chatEnabled": true
+                    "chatEnabled": true,
+                    "listed": true,
+                    "allowAI": false
                   },
                   "usedMs": {
                     "red": 1200,
@@ -7532,6 +7798,10 @@
                   },
                   "step": 1,
                   "hash": "fc996fac7e6a4320",
+                  "moveTimesMs": [
+                    1200
+                  ],
+                  "aiSteps": [],
                   "expiresAt": null,
                   "outcome": null,
                   "record": {
@@ -12131,6 +12401,16 @@
           "chatEnabled": {
             "type": "boolean",
             "default": true
+          },
+          "listed": {
+            "type": "boolean",
+            "default": false,
+            "description": "房间可在大厅列表中查询。关闭后仍可按号或邀请查找。"
+          },
+          "allowAI": {
+            "type": "boolean",
+            "default": false,
+            "description": "允许双方在测试房使用本地 AI 代走己方棋子。"
           }
         }
       },

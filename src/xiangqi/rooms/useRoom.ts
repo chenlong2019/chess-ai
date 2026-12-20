@@ -3,10 +3,10 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { BoardState, GridPoint } from '../types';
-import { saveRecord } from '../recordLibrary';
+import { insertRecordIfAbsent } from '../recordLibrary';
 import type { SavedRecord } from '../recordLibrary.types';
 import {
-  emptyRoomSnapshot, RoomSession, type RoomSnapshot,
+  emptyRoomSnapshot, formatElapsed, RoomSession, type RoomSnapshot,
 } from './session';
 import {
   guessOrigin, normalizeOrigin, readOrigin, RoomsError, RoomsService, saveOrigin,
@@ -128,6 +128,14 @@ export function boardStateOf(
  */
 export async function saveOnlineRecord(archive: ArchivedGame, me?: string) {
   const { red, black } = archive.players;
+  const annotations = { ...archive.record.annotations };
+  const aiSteps = new Set(archive.aiSteps);
+  archive.record.moves.forEach((_, index) => {
+    const step = index + 1;
+    const ms = archive.moveTimesMs?.[index];
+    const note = [aiSteps.has(step) && 'AI 走棋', ms != null && `用时 ${formatElapsed(ms)}`].filter(Boolean).join(' · ');
+    if (note) annotations[step] = [annotations[step], note].filter(Boolean).join('\n');
+  });
   const result = archive.outcome?.result;
   const mine = me === red.nickname || me === red.id ? 'red' : me === black.nickname || me === black.id ? 'black' : null;
   const outcome: SavedRecord['result'] =
@@ -143,6 +151,7 @@ export async function saveOnlineRecord(archive: ArchivedGame, me?: string) {
     plies: archive.step,
     body: JSON.stringify({
       ...archive.record,
+      annotations,
       pgnHeaders: {
         Event: '联网对弈', Red: red.nickname, Black: black.nickname,
         Result: archive.outcome?.result ?? '*', GameId: archive.gameId,
@@ -151,7 +160,8 @@ export async function saveOnlineRecord(archive: ArchivedGame, me?: string) {
     result: outcome,
     player: mine === 'red' ? red.nickname : mine === 'black' ? black.nickname : undefined,
   };
-  await saveRecord(record);
+  // Reopening the finished room must preserve any notes already edited in review.
+  await insertRecordIfAbsent(record);
   return record.id;
 }
 

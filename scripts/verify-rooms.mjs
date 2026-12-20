@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 /**
- * 联网对弈端到端验证：两个浏览器上下文当作两位棋手，真的走完一局。
+ * 联网对弈端到端验证：两位棋手和一位观众，各用独立浏览器上下文。
  *
- * 覆盖：建房 → 查房 → 申请执子 → 房主同意 → 双方准备 → 开局 → 双方各走一手
- * → 校验两端手数/行棋方一致 → 认输结算。
+ * 覆盖大厅和申请、鼠标和触摸走棋、时钟、音效、AI、重连、认输和换边重炮绝杀。
  *
  * 用法：
  *   npm run rooms:serve           # 另一个终端（默认 8083）
@@ -39,8 +38,20 @@ function step(text) {
 }
 
 async function newPage(label) {
-  const viewport = label === 'guest' ? { width: 390, height: 844 } : { width: 1000, height: 1100 };
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+  const viewport = label === 'guest' ? { width: 390, height: 844 }
+    : label === 'watcher' ? { width: 844, height: 390 } : { width: 1000, height: 1100 };
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: label === 'guest' });
+  await context.addInitScript(() => {
+    // Track successful real HTML media playback, including detached Expo audio elements.
+    window.roomAudio = [];
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      const playback = play.call(this);
+      const kind = this.src.match(/\/(move|capture|checkmate|check)\./)?.[1];
+      if (kind) playback.then(() => window.roomAudio.push(kind)).catch(() => {});
+      return playback;
+    };
+  });
   await context.addInitScript(addr => localStorage.setItem('xiangqi.rooms.origin', addr),
     password ? 'http://127.0.0.1:8083' : process.env.ROOMS_ORIGIN || `${new URL(url).protocol}//${new URL(url).hostname}:8083`);
   const page = await context.newPage();
@@ -75,9 +86,35 @@ async function login(page, username) {
 
 async function open(label) {
   const page = await newPage(label);
+  const identity = password ? '**/api/v1/rooms/session' : '**/health';
+  // Simulate the first connection to an older room server, then use the real endpoint.
+  const legacyIdentity = async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const json = await response.json();
+    delete json.lobbyVersion;
+    await route.fulfill({ response, json });
+  };
+  if (label === 'host') await page.route(identity, legacyIdentity);
   await page.goto(`${base}/rooms${password ? '' : '/lan'}`, { waitUntil: 'domcontentloaded' });
   if (password) await login(page, label === 'host' ? 'alice' : 'bob');
   await page.getByText('服务已连接').waitFor({ timeout: 25_000 });
+  if (label === 'host') {
+    await button(page, '重新检测').waitFor();
+    assert.equal(await button(page, '刷新房间列表').count(), 0);
+    await page.getByRole('button', { name: /^创建房间/ }).click();
+    await page.getByText('创建并进入').waitFor();
+    assert.equal(await page.getByLabel('允许 AI 测试').count(), 0);
+    assert.equal(await page.getByLabel('在房间列表中显示').count(), 0);
+    await button(page, '关闭').click();
+    await page.getByText('创建并进入').waitFor({ state: 'hidden' });
+    await page.unroute(identity, legacyIdentity);
+    await button(page, '重新检测').click();
+    await button(page, '刷新房间列表').waitFor();
+    assert.equal(await button(page, '重新检测').count(), 0);
+    step('旧服务保留按号加入，升级后原页面可重新检测并启用大厅');
+  }
   if (password) {
     await page.getByText(label === 'host' ? '溪边弈客' : '云中棋友').waitFor();
     assert.equal(await page.getByRole('button', { name: '地址' }).count(), 0);
@@ -86,7 +123,7 @@ async function open(label) {
   return page;
 }
 
-/** 交叉点到页面坐标；棋盘可用宽度 = min(视口, 520)。坐标为 [列, 行]。 */
+/** 用实际画布宽度和内边距把交叉点换算到视口。 */
 async function pointer(page) {
   const canvas = page.locator('canvas').first();
   await canvas.scrollIntoViewIfNeeded();
@@ -106,6 +143,33 @@ async function move(page, from, to) {
   await page.mouse.click(b.x, b.y);
 }
 
+async function drag(page, from, to, touch = false) {
+  const at = await pointer(page);
+  const a = at(...from);
+  const b = at(...to);
+  const canvas = page.locator('canvas').first();
+  const initial = await canvas.boundingBox();
+  const cdp = touch ? await page.context().newCDPSession(page) : null;
+  if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [a] });
+  else { await page.mouse.move(a.x, a.y); await page.mouse.down(); }
+  for (let i = 1; i <= 6; i++) {
+    const point = { x: a.x + (b.x - a.x) * i / 6, y: a.y + (b.y - a.y) * i / 6 };
+    if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] });
+    else await page.mouse.move(point.x, point.y);
+  }
+  await page.getByTestId('room-drag-piece').waitFor();
+  assert.deepEqual(await canvas.boundingBox(), initial, 'drag should not move the board');
+  if (cdp) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+  } else await page.mouse.up();
+  await page.getByTestId('room-drag-piece').waitFor({ state: 'hidden' });
+}
+
+const sounds = page => page.evaluate(() => window.roomAudio);
+const heard = (page, kind) => page.waitForFunction(name => window.roomAudio.at(-1) === name, kind, { timeout: 5000 });
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+
 const appears = (locator, timeout = 8000) =>
   locator.waitFor({ timeout }).then(() => true).catch(() => false);
 
@@ -117,17 +181,26 @@ try {
   // ---- 建房
   await host.getByRole('button', { name: '创建房间' }).click();
   await host.getByText('红方', { exact: true }).click();
-  const activation = password && host.waitForResponse(res => new URL(res.url()).pathname === '/api/v1/rooms');
+  await host.getByRole('radio', { name: '30', exact: true }).nth(1).click();
+  await host.getByLabel('允许 AI 测试').click();
+  const activation = password && host.waitForResponse(res => res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/v1/rooms');
   await host.getByText('创建并进入').click();
   const inviteUrl = activation && (await (await activation).json()).inviteUrl;
   const title = host.getByText(/^房间 \d{6}$/).first();
   await title.waitFor({ timeout: 20_000 });
   const code = (await title.textContent()).replace(/\D/g, '');
   step(`房主建房成功，房间号 ${code}`);
+  await host.getByText('AI 测试', { exact: true }).waitFor();
+  await button(guest, '刷新房间列表').click();
+  await guest.getByText(`房间 ${code}`, { exact: true }).waitFor();
+  await guest.getByRole('radio', { name: '可执子' }).click();
+  await guest.getByText(/每手 30 秒.*AI 测试/).waitFor();
+  await guest.screenshot({ path: resolve(outDir, 'rooms-directory.png') });
+  step('公开列表展示可申请的房间、时间和 AI 测试标记');
 
   // ---- 查房 + 申请
   await guest.getByLabel('房间号').fill(code);
-  await guest.getByRole('button', { name: '查询' }).click();
+  await guest.getByRole('button', { name: '查询', exact: true }).click();
   await guest.getByText(/房主/).first().waitFor({ timeout: 10_000 });
   await guest.getByRole('button', { name: '申请执子' }).click();
   await guest.getByText('已提交申请').waitFor({ timeout: 10_000 });
@@ -137,10 +210,10 @@ try {
   await guest.getByRole('button', { name: '返回大厅' }).click();
   await guest.getByText('已取消申请').waitFor();
   await host.getByText('待处理的申请').waitFor({ state: 'hidden' });
-  await guest.getByRole('button', { name: '查询' }).click();
+  await guest.getByText(`房间 ${code}`, { exact: true }).waitFor();
   await guest.getByRole('button', { name: '申请执子' }).click();
   await guest.getByText('已提交申请').waitFor();
-  step('撤回申请后房主列表同步更新，可以重新申请');
+  step('撤回按号申请后可直接从房间列表重新申请');
 
   // ---- 房主同意
   await host.getByText('待处理的申请').waitFor({ timeout: 10_000 });
@@ -148,7 +221,6 @@ try {
   await guest.getByRole('button', { name: '准备' }).waitFor({ timeout: 10_000 });
   step('房主同意，对手进入棋手席位');
 
-  const button = (page, name) => page.getByRole('button', { name, exact: true });
   const start = async () => {
     await button(guest, '准备').click();
     await button(host, '准备').click();
@@ -173,31 +245,74 @@ try {
   }
   step(`双方确认同一初始局面并开局，红方 = ${red === host ? '房主' : '对手'}`);
 
-  // ---- 红方：炮二平五 (列7,行7) → (列4,行7)
-  await move(red, [7, 7], [4, 7]);
-  await black.getByText('第 2 手').waitFor({ timeout: 15_000 });
-  await black.getByText('轮到你走').waitFor({ timeout: 10_000 });
-  step('红方落子，双方手数一致（第 2 手），轮到黑方');
+  assert.equal(await button(black, 'AI 走一步').isEnabled(), false);
+  assert.equal(await black.getByTestId('room-board-input').count(), 0);
+  const timeLabel = red.getByText(/^用时 /);
+  const initialTime = await timeLabel.innerText();
+  await red.waitForFunction(t => !document.body.innerText.includes(t), initialTime);
+  await red.getByText(/剩余 0:(30|2\d)/).waitFor();
+  await drag(red, [7, 7], [6, 6]);
+  await drag(red, [7, 7], [9, 7]);
+  assert.equal(await red.evaluate(() => window.getSelection()?.toString()), '');
+  await red.getByText('轮到你走').waitFor();
+  assert.deepEqual(await sounds(red), []);
+  await drag(red, [7, 7], [4, 7]);
+  await black.getByText('第 2 手').waitFor();
+  await black.getByText('轮到你走').waitFor();
+  await Promise.all([heard(red, 'move'), heard(black, 'move')]);
+  assert.deepEqual(await sounds(red), ['move']);
+  await black.getByText(/^上手 0:/).waitFor();
+  step('计时开始，非法拖动不落子，合法鼠标拖子后双方只播放一次音效');
 
-  // ---- 黑方翻到红方在下，再走马 8 进 7：(列7,行0) → (列6,行2)
-  if (await black.getByRole('button', { name: '红方在下' }).count()) {
-    await black.getByRole('button', { name: '红方在下' }).click();
-  }
-  await move(black, [7, 0], [6, 2]);
-  await red.getByText('第 3 手').waitFor({ timeout: 15_000 });
-  step('黑方落子，红方同步到第 3 手（两端校验值一致，未出现暂停）');
+  // Black's default view is rotated. The cannon at [7,2] moves to [4,2].
+  await button(black, '关闭音效').click();
+  await drag(black, [1, 7], [4, 7], true);
+  await red.getByText('第 3 手').waitFor();
+  await red.waitForFunction(() => window.roomAudio.length === 2);
+  assert.deepEqual(await sounds(black), ['move']);
+  await button(black, '开启音效').click();
+  await button(black, '红方在下').click();
+  step('黑方翻转视角下触摸拖子成功，棋盘保持固定，静音仅影响本机');
   if (password) {
     await guest.reload();
     await guest.getByText(`回到房间 ${code}`).click();
     await guest.getByText('第 3 手').waitFor();
     await host.getByText('轮到你走').waitFor();
-    await move(host, [1, 9], [2, 7]);
-    await guest.getByText('第 4 手').waitFor();
-    step('刷新后按游戏账号恢复席位和局面');
+    assert.deepEqual(await sounds(guest), []);
+    step('刷新后恢复席位和局面，不重播历史音效');
   }
+  await button(guest, '每手用时').click();
+  await guest.getByText(/炮2平5/).waitFor();
+  await guest.getByText(/炮8平5/).waitFor();
+  await guest.waitForTimeout(300);
+  await guest.screenshot({ path: resolve(outDir, 'rooms-times.png') });
+  await button(guest, '关闭').click();
+  await button(guest, '关闭').waitFor({ state: 'hidden' });
+  step('逐手用时与棋谱同步');
 
   await host.screenshot({ path: resolve(outDir, 'rooms-host.png'), fullPage: true });
   await guest.screenshot({ path: resolve(outDir, 'rooms-guest.png'), fullPage: true });
+  for (const [width, height] of [[320, 568], [568, 320]]) {
+    await guest.emulateMedia({ colorScheme: width === 320 ? 'light' : 'dark' });
+    await guest.setViewportSize({ width, height });
+    await guest.waitForFunction(() => {
+      const board = document.querySelector('canvas')?.getBoundingClientRect();
+      return board && board.top >= 0 && board.bottom <= innerHeight && board.left >= 0 && board.right <= innerWidth;
+    });
+    await guest.waitForTimeout(250);
+    for (const item of [guest.locator('canvas').first(), button(guest, '每手用时'), button(guest, 'AI 托管')]) {
+      const box = await item.boundingBox();
+      assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1,
+        `控件超出 ${width} × ${height} 的可见区域`);
+    }
+    for (const text of await guest.getByText(/^(房间 \d{6}|上手 \d+:)/).all()) {
+      assert.ok(await text.evaluate(node => node.scrollWidth <= node.clientWidth + 1), `房号或上手时间在 ${width}px 被截断`);
+    }
+    await guest.screenshot({ path: resolve(outDir, `rooms-compact-${width}.png`) });
+  }
+  await guest.emulateMedia({ colorScheme: 'light' });
+  await guest.setViewportSize({ width: 390, height: 844 });
+  step('小屏竖向与深色横向布局完整显示棋盘、计时和托管按钮');
 
   // ---- 聊天
   await black.getByRole('button', { name: /聊天/ }).click();
@@ -221,30 +336,104 @@ try {
   await host.getByText('待处理的申请').waitFor({ timeout: 10_000 });
   await host.getByRole('button', { name: '同意' }).click();
   await watcher.locator('canvas').first().waitFor({ timeout: 15_000 });
-  await watcher.getByText(password ? '第 4 手' : '第 3 手').waitFor({ timeout: 15_000 });
+  await watcher.getByText('第 3 手').waitFor({ timeout: 15_000 });
+  assert.equal(await button(watcher, 'AI 走一步').count(), 0);
+  assert.equal(await button(watcher, 'AI 托管').count(), 0);
+  assert.equal(await watcher.getByTestId('room-board-input').count(), 0);
+  assert.deepEqual(await sounds(watcher), []);
   await watcher.screenshot({ path: resolve(outDir, 'rooms-watcher.png'), fullPage: true });
   step('观战者从邀请进入并同步到当前局面');
 
+  await move(red, [4, 7], [4, 3]);
+  await Promise.all(pages.map(page => heard(page, 'check')));
+  await watcher.getByText('第 4 手').waitFor();
+  await button(red, '菜单').click();
+  await button(red, '重新同步局面').click();
+  await red.waitForTimeout(250);
+  assert.deepEqual(await sounds(red), ['move', 'move', 'check']);
+  step('点选走棋正常，三方收到将军音效，手动同步不重播');
+
+  await button(black, 'AI 托管').click();
+  await button(black, '停止托管').click();
+  await black.waitForTimeout(750);
+  await black.getByText('轮到你走').waitFor();
+  await button(black, 'AI 走一步').click();
+  await red.getByText('第 5 手').waitFor();
+  await red.getByText(/^AI 上手/).waitFor();
+  await button(red, 'AI 托管').click();
+  await black.getByText('第 6 手').waitFor();
+  await button(black, 'AI 托管').click();
+  await black.getByText('第 8 手').waitFor();
+  await button(black, '停止托管').click();
+  await button(red, '停止托管').click();
+  await watcher.getByText('第 8 手').waitFor();
+  step('AI 可单步、持续托管和取消，观战者只有棋谱与计时');
+
   // ---- 认输结算
+  const archiveResponse = password && red.waitForResponse(res => /\/api\/v1\/rooms\/games\//.test(res.url()));
   await black.getByRole('button', { name: '认输' }).click();
   await black.getByText(/^(胜|负|和棋|对局中断)$/).first().waitFor({ timeout: 15_000 });
   await red.getByText('对局结束').first().waitFor({ timeout: 15_000 });
   await red.getByText('棋谱已存入我的棋谱').waitFor();
+  const archive = archiveResponse && await (await archiveResponse).json();
   await red.screenshot({ path: resolve(outDir, 'rooms-result.png'), fullPage: true });
+  await button(red, '查看每手用时').click();
+  await red.getByText('第 7 手', { exact: true }).waitFor();
+  assert.equal(await red.getByText('AI', { exact: true }).count(), 4);
+  await button(red, '关闭').click();
+  await button(red, '查看结果').click();
   step('认输后双方都收到结算');
-  await button(watcher, '返回大厅').click();
-  await watcher.getByText('你已离开房间').waitFor();
   await button(red, '再来一局').click();
   await button(red, '等待对手').waitFor();
   await button(black, '再来一局').click();
   await start();
   await guest.getByText('轮到你走').waitFor();
   await host.getByText('等待对手落子').waitFor();
-  await move(guest, [7, 7], [4, 7]);
-  await host.getByText('第 2 手').waitFor();
-  step('观战者退出，双方换边再战，棋盘和回合已重置');
-  await button(host, '认输').click();
+  assert.equal(await button(host, '停止托管').count(), 0);
+  for (const page of [guest, host]) {
+    if (await button(page, '红方在下').count()) await button(page, '红方在下').click();
+  }
+  step('双方换边再战，棋盘、AI 和回合已重置');
+
+  // A legal double-cannon mate. No test-only board or WebSocket shortcuts.
+  const sequence = ['7747', '0304', '4743', '8384', '1715', '2324', '1545'];
+  for (const [i, ply] of sequence.entries()) {
+    if (i === sequence.length - 1) {
+      await button(watcher, '菜单').click();
+      await button(watcher, '复制邀请链接').waitFor();
+    }
+    const [x, y, u, v] = [...ply].map(Number);
+    const player = i % 2 ? host : guest;
+    await player.getByText('轮到你走').waitFor();
+    await move(player, [x, y], [u, v]);
+    if (i === 2) await Promise.all(pages.map(page => heard(page, 'capture')));
+  }
+  await Promise.all(pages.map(async page => {
+    const notice = page.getByRole('img', { name: '绝杀' }).first();
+    const result = button(page, '返回大厅');
+    await notice.waitFor();
+    const begin = Date.now();
+    assert.equal(await result.count(), 0);
+    await heard(page, 'checkmate');
+    await page.waitForTimeout(500);
+    assert.equal(await result.count(), 0);
+    if (page === host) await page.screenshot({ path: resolve(outDir, 'rooms-mate-effect.png') });
+    await result.waitFor();
+    assert.ok(Date.now() - begin >= 1200, 'the result appeared before the mate animation completed');
+    assert.equal(await notice.count(), 0);
+    await page.getByText(page === host ? '负' : page === guest ? '胜' : '红方胜', { exact: true }).waitFor();
+    assert.equal((await sounds(page)).filter(name => name === 'checkmate').length, 1);
+  }));
   await guest.getByText('棋谱已存入我的棋谱').waitFor();
+  await host.screenshot({ path: resolve(outDir, 'rooms-mate-result.png') });
+  step('七手重炮绝杀，双方和观众听到吃子与绝杀，动画完整播放后才出现结果');
+  await button(watcher, '查看每手用时').click();
+  await watcher.getByText('第 7 手', { exact: true }).waitFor();
+  assert.equal(await button(watcher, '复制邀请链接').count(), 0);
+  await button(watcher, '关闭').click();
+  await button(watcher, '查看结果').click();
+  await button(watcher, '返回大厅').click();
+  await watcher.getByText('你已离开房间').waitFor();
   await button(host, '返回大厅').click();
   for (const page of [host, guest]) {
     await page.getByText('房间已解散').waitFor();
@@ -252,6 +441,45 @@ try {
     assert.equal(await page.getByRole('button', { name: '创建房间' }).isEnabled(), true);
   }
   step('房主解散后双方返回大厅，可重新建房');
+  // Build a separate ordinary room with the fresh guest's default AI setting.
+  await guest.getByRole('button', { name: '创建房间' }).click();
+  await guest.getByLabel('在房间列表中显示').click();
+  await guest.getByText('创建并进入').click();
+  const privateTitle = guest.getByText(/^房间 \d{6}$/).first();
+  await privateTitle.waitFor();
+  const privateCode = (await privateTitle.textContent()).replace(/\D/g, '');
+  await guest.getByText(/房间未在大厅展示/).waitFor();
+  await button(host, '刷新房间列表').click();
+  await host.getByText('暂无符合条件的公开房间').waitFor();
+  await host.getByLabel('房间号').fill(privateCode);
+  await button(host, '查询').click();
+  await button(host, '申请执子').click();
+  await button(guest, '同意').click();
+  await button(host, '准备').click();
+  await button(guest, '准备').click();
+  await button(guest, '开始对局').click();
+  await host.getByText('第 1 手').waitFor();
+  for (const page of [host, guest]) {
+    assert.equal(await button(page, 'AI 走一步').count(), 0);
+    assert.equal(await button(page, 'AI 托管').count(), 0);
+  }
+  await button(host, '认输').click();
+  await button(guest, '返回大厅').click();
+  await host.getByText('房间已解散').waitFor();
+  step('未公开的普通房间可按房号加入，双方均无 AI 入口');
+  if (archive) {
+    assert.deepEqual(archive.aiSteps, [4, 5, 6, 7]);
+    const replay = await red.context().newPage();
+    pages.push(replay);
+    await replay.goto(`${base}/records/online-${archive.gameId}`, { waitUntil: 'domcontentloaded' });
+    await replay.getByRole('button', { name: /^第 4 手，黑方，.*有注解/ }).click();
+    const tenths = Math.floor(archive.moveTimesMs[3] / 100);
+    await replay.getByText(`AI 走棋 · 用时 0:${String(Math.floor(tenths / 10)).padStart(2, '0')}.${tenths % 10}`).first().waitFor();
+    await replay.screenshot({ path: resolve(outDir, 'rooms-record.png') });
+    await replay.close();
+    pages.pop();
+    step('退出房间后在棋谱复盘核对 AI 标识和服务端单步耗时');
+  }
 } catch (error) {
   for (const [index, page] of pages.entries()) {
     console.log(index, await page.locator('body').innerText().catch(() => 'unavailable'));

@@ -103,7 +103,11 @@ export async function createService(options: ServiceOptions = {}): Promise<Servi
       res.writeHead(204, { ...cors, 'cache-control': 'no-store' });
       return res.end();
     }
-    if (req.method === 'GET' && path === '/health') return send(res, 200, { ok: true, protocolVersion, rulesVersion });
+    if (req.method === 'GET' && path === '/health') return send(res, 200, { ok: true, protocolVersion, rulesVersion, lobbyVersion: 1 });
+    if (req.method === 'GET' && path === '/rooms') {
+      return send(res, 200, hub.list(session(req, url), url.searchParams.get('role') ?? undefined,
+        url.searchParams.get('offset') ?? undefined));
+    }
     if (req.method === 'GET' && path === '/stats') {
       return send(res, 200, { activeRooms: rooms.size, activeGames: [...rooms.values()].filter(r => r.active).length,
         ...stats, interruptedOnOpen: store.interruptedOnOpen, uptimeMs: nowMs() });

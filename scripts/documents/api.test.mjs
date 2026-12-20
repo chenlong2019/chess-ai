@@ -14,9 +14,9 @@ const values = op => ({ ...initialDraft(op, randomUUID), ...Object.fromEntries(o
   number: '1', through: '17', code: '012345', username: 'player01', password: randomUUID(), currentPassword: randomUUID(), newPassword: randomUUID(), Authorization: 'x'.repeat(43) });
 const request = (name, overrides = {}) => prepare(byId.get(name), { ...values(byId.get(name)), ...overrides });
 
-test('published specification has 45 HTTP operations and the room upgrade, all bound to the application', () => {
+test('published specification has 46 HTTP operations and the room upgrade, all bound to the application', () => {
   checkPublic(spec);
-  assert.equal(all.length, 46);
+  assert.equal(all.length, 47);
   assert.equal(byId.size, all.length);
   assert.deepEqual(all.filter(o => o.method === 'WS').map(o => o.id), ['connectRoom']);
   assert.deepEqual(spec.servers, [{ url: '/api/v1' }]);

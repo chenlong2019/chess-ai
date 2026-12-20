@@ -49,11 +49,13 @@ export interface RoomSettings {
   hostColor: HostColor;
   allowSpectators: boolean;
   chatEnabled: boolean;
+  listed: boolean;
+  allowAI: boolean;
 }
 
 export const defaultSettings: RoomSettings = {
   totalMinutes: 10, stepSeconds: 60, overtimeSeconds: 10,
-  hostColor: 'random', allowSpectators: true, chatEnabled: true,
+  hostColor: 'random', allowSpectators: true, chatEnabled: true, listed: true, allowAI: false,
 };
 
 export const overtimeOptions = [0, 5, 10, 15, 30] as const;
@@ -69,6 +71,7 @@ export interface ClockView {
   running: boolean;
   remainingMs: Record<Color, number>;
   usedMs: Record<Color, number>;
+  stepElapsedMs: number;
   stepLeftMs: number;
   turnLeftMs: number;
   inOvertime: boolean;
@@ -117,6 +120,13 @@ export interface LookupView {
   spectatorSlots: number;
 }
 
+export interface RoomPage {
+  items: LookupView[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+
 export interface Activation extends LookupView {
   memberId: string;
   resumeToken: string;
@@ -140,6 +150,8 @@ export interface ArchivedGame {
   settings: RoomSettings;
   outcome: Outcome | null;
   usedMs: Record<Color, number>;
+  moveTimesMs?: (number | null)[];
+  aiSteps?: number[];
   step: number;
   hash: string;
   expiresAt: number | null;
@@ -160,6 +172,8 @@ export interface WireMove {
   prevHash: string;
   hash: string;
   requestId?: string;
+  elapsedMs?: number;
+  ai?: boolean;
 }
 
 export interface ChatLine {
@@ -195,7 +209,8 @@ export const reasonText = (reason: string) => ({
 
 export const settingsSummary = (settings: RoomSettings) =>
   `${settings.totalMinutes} 分钟 / 每手 ${settings.stepSeconds} 秒`
-  + (settings.overtimeSeconds ? ` / 加时 ${settings.overtimeSeconds} 秒` : '');
+  + (settings.overtimeSeconds ? ` / 加时 ${settings.overtimeSeconds} 秒` : '')
+  + (settings.allowAI ? ' · AI 测试' : '');
 
 /** 服务端与客户端共用的错误码文案；未收录的原样显示，便于排查。 */
 export const errorText = (code: string | undefined) => !code ? '' : ({
@@ -215,6 +230,8 @@ export const errorText = (code: string | undefined) => !code ? '' : ({
   HASH_MISMATCH: '两端局面不一致，已暂停',
   GAME_OVER: '对局已经结束',
   GAME_PAUSED: '对局暂停中',
+  AI_DISABLED: '本房间未启用 AI 测试',
+  AI_FAILED: 'AI 未能完成走棋，请手动走棋或重试',
   STORAGE_UNAVAILABLE: '服务端写入失败，请稍候',
   UNAUTHORIZED: '登录状态已过期，请重新进入',
   BAD_JSON: '请求格式有误',

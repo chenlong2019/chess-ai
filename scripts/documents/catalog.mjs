@@ -6,7 +6,7 @@ export const illustrations = {
 
 export const catalog = [
   ['使用指南', [
-    ['rooms', '联网对弈与房间', '创建房间、邀请棋友、申请观战与断线重连。', 'admin/docs/rooms.md', { until: '本机验证' }],
+    ['rooms', '联网对弈与房间', '查找房间、邀请棋友、拖动走棋、查看单步用时与 AI 托管。', 'admin/docs/rooms.md', { until: '本机验证' }],
     ['endgames', '本地残局库', '从一道练习开始，查看原谱、实战提示和同题测试。', 'docs/xiangqi-endgame-library.md', { until: '构建、复测与维护' }],
     ['console', '管理后台使用说明', '管理员登录、用户管理、任务控制以及操作记录。', 'docs/管理后台使用说明.md', { until: '实现和验证' }],
     ['scheduler-start', '调度平台接入指南', '提交第一个计算任务，接入执行器并了解资源限制。', 'admin/docs/scheduler.md', { until: '排查顺序' }],

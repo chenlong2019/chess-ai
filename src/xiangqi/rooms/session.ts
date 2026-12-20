@@ -12,7 +12,7 @@
 import type { GridPoint } from '../types';
 import {
   appendRoomMove, applyRoomMove, claimAfterMove, hashOf, initialRoomHash, initialRoomBoard,
-  legalTargets, MoveError, replayRoomMoves, type RoomBoard,
+  legalTargets, moveFeedback, MoveError, replayRoomMoves, type RoomBoard,
 } from './board';
 import { asFlag, asList, asNumber, asRecord, asText, browserSocket, decodeMessage, openSocket, openState, type SocketFactory } from './client';
 import {
@@ -59,6 +59,9 @@ export interface RoomSnapshot {
   board: RoomBoard;
   initialText: string;
   lastMove: { from: Point; to: Point } | null;
+  feedback: ReturnType<typeof moveFeedback> | null;
+  submitting: boolean;
+  aiMode: 'once' | 'auto' | null;
   chat: ChatLine[];
   archive: ArchivedGame | null;
   /** 一次性提示（房间解散、被移出、对手掉线等）。 */
@@ -75,7 +78,7 @@ const blank = (): RoomSnapshot => ({
   connection: 'idle', stage: 'idle', phase: 'idle', origin: '', code: '', roomId: '', invite: '', inviteUrl: '',
   me: null, recoverable: null, memberId: '', role: null, side: null, host: false, members: [], applications: [], revision: 1,
   settings: defaultSettings, players: null, game: null, board: initialRoomBoard(), initialText: initialBoard,
-  lastMove: null, chat: [], archive: null, notice: '', error: '', receivedAt: 0, unread: 0, countdownMs: 0,
+  lastMove: null, feedback: null, submitting: false, aiMode: null, chat: [], archive: null, notice: '', error: '', receivedAt: 0, unread: 0, countdownMs: 0,
 });
 
 /** 某个手数上的校验值：0 手取初始局面，其余取该手 COMMIT 里带的 hash。 */
@@ -141,12 +144,23 @@ export class RoomSession {
       if (this.snapshot[key] !== change[key]) { changed = true; break; }
     }
     if (!changed) return;
-    this.snapshot = { ...this.snapshot, ...change };
+    const next = { ...this.snapshot, ...change };
+    if (next.connection !== 'online' || next.role !== 'player' || !next.settings.allowAI || next.error ||
+        next.game?.phase !== 'playing' || next.game.gameId !== this.snapshot.game?.gameId ||
+        (next.aiMode === 'once' && (next.submitting || next.side !== next.board.turn))) next.aiMode = null;
+    this.snapshot = next;
     for (const listener of this.listeners) listener();
   }
 
   dismissError() { this.patch({ error: '' }); }
   dismissNotice() { this.patch({ notice: '' }); }
+
+  setAI(aiMode: RoomSnapshot['aiMode']) {
+    if (aiMode === 'once' && !this.myTurn) return;
+    this.patch({ aiMode, error: '' });
+  }
+
+  aiFailed() { this.patch({ error: 'AI_FAILED' }); }
 
   // ---------------------------------------------------------------- 进入
 
@@ -462,7 +476,7 @@ export class RoomSession {
     if (!game && this.snapshot.game) {
       this.readToken = '';
       this.rememberGame(undefined);
-      this.patch({ players: null, archive: null, board: initialRoomBoard(), lastMove: null });
+      this.patch({ players: null, archive: null, board: initialRoomBoard(), lastMove: null, feedback: null, submitting: false });
     }
     this.patch({
       connection: 'online', stage: 'room',
@@ -500,6 +514,8 @@ export class RoomSession {
       hostColor: (asText(raw.hostColor) as RoomSettings['hostColor']) || this.snapshot.settings.hostColor,
       allowSpectators: raw.allowSpectators === undefined ? this.snapshot.settings.allowSpectators : asFlag(raw.allowSpectators),
       chatEnabled: raw.chatEnabled === undefined ? this.snapshot.settings.chatEnabled : asFlag(raw.chatEnabled),
+      listed: asFlag(raw.listed),
+      allowAI: asFlag(raw.allowAI),
     };
   }
 
@@ -576,7 +592,7 @@ export class RoomSession {
     this.rememberGame(game.gameId);
     this.archived = false;
     this.patch({
-      phase: game.phase, game, players, initialText: text, board: this.boardFrom(text), lastMove: null,
+      phase: game.phase, game, players, initialText: text, board: this.boardFrom(text), lastMove: null, feedback: null, submitting: false,
       side: players ? (players.red.id === this.snapshot.memberId ? 'red' : players.black.id === this.snapshot.memberId ? 'black' : null) : this.snapshot.side,
       receivedAt: Date.now(), countdownMs: 0, chat: [], revision: asNumber(message.revision, this.snapshot.revision),
       settings: this.settings(message.settings),
@@ -595,12 +611,12 @@ export class RoomSession {
 
   private commit(message: Record<string, unknown>) {
     const move = this.wireMove(message);
-    if (!move || move.step <= this.snapshot.board.moves.length) return; // 广播与回执会重复送达
+    if (!move || message.gameId !== this.snapshot.game?.gameId || move.step <= this.snapshot.board.moves.length) return; // 广播与回执会重复送达
     try {
       const { board } = appendRoomMove(this.snapshot.board, move);
       const game = this.gameView({ ...this.snapshot.game, ...message });
       this.patch({
-        board, lastMove: { from: move.from, to: move.to }, game, phase: game.phase, receivedAt: Date.now(),
+        board, lastMove: { from: move.from, to: move.to }, feedback: moveFeedback(board), game, phase: game.phase, receivedAt: Date.now(),
       });
       if (game.phase === 'confirming') void this.confirm();
     } catch (error) {
@@ -625,7 +641,9 @@ export class RoomSession {
     const game = this.gameView({ ...this.snapshot.game, ...message });
     this.rememberGame(game.gameId);
     this.patch({
-      board, game, phase: game.phase, players, receivedAt: Date.now(),
+      board, game, phase: game.phase, players, receivedAt: Date.now(), settings: this.settings(message.settings),
+      feedback: game.gameId === this.snapshot.game?.gameId && game.step === this.snapshot.game.step &&
+        game.hash === this.snapshot.game.hash ? this.snapshot.feedback : null,
       side: players ? (players.red.id === this.snapshot.memberId ? 'red' : players.black.id === this.snapshot.memberId ? 'black' : this.snapshot.side) : this.snapshot.side,
       ...(moves.length ? { lastMove: { from: moves[moves.length - 1].from, to: moves[moves.length - 1].to } } : {}),
     });
@@ -738,6 +756,8 @@ export class RoomSession {
         red: asNumber(used.red, fallback?.usedMs.red ?? 0),
         black: asNumber(used.black, fallback?.usedMs.black ?? 0),
       },
+      stepElapsedMs: asNumber(raw.stepElapsedMs, raw.stepLeftMs === undefined ? fallback?.stepElapsedMs ?? 0
+        : Math.max(0, this.snapshot.settings.stepSeconds * 1000 - asNumber(raw.stepLeftMs))),
       stepLeftMs: asNumber(raw.stepLeftMs, fallback?.stepLeftMs ?? 0),
       turnLeftMs: asNumber(raw.turnLeftMs, fallback?.turnLeftMs ?? 0),
       inOvertime: raw.inOvertime === undefined ? fallback?.inOvertime ?? false : asFlag(raw.inOvertime),
@@ -760,6 +780,8 @@ export class RoomSession {
     return {
       step, side: (asText(raw.side) as Color) || 'red', from, to,
       prevHash: asText(raw.prevHash), hash: asText(raw.hash),
+      ...(typeof raw.elapsedMs === 'number' && raw.elapsedMs >= 0 && { elapsedMs: raw.elapsedMs }),
+      ...(raw.ai === true && { ai: true }),
     };
   }
 
@@ -808,11 +830,15 @@ export class RoomSession {
   }
 
   /** 落子：本地先算好校验值与终局裁决，再交给服务端确认。 */
-  async move(from: GridPoint, to: GridPoint) {
+  async move(from: GridPoint, to: GridPoint, ai = false) {
     const { game, board, side } = this.snapshot;
-    if (!this.snapshotGuard() || !game || !side) return;
+    if (this.snapshot.submitting || !this.snapshotGuard() || !game || !side) return;
+    if (this.snapshot.connection !== 'online') return;
+    if (!ai && this.snapshot.aiMode) return;
+    if (ai && !this.snapshot.settings.allowAI) { this.patch({ error: 'AI_DISABLED' }); return; }
     if (game.phase !== 'playing') { this.patch({ error: game.phase === 'paused' ? 'GAME_PAUSED' : 'GAME_OVER' }); return; }
-    if (board.turn !== side) { this.patch({ error: 'NOT_YOUR_TURN' }); return; }
+    if (board.turn !== side || game.clock.turn !== side) { this.patch({ error: 'NOT_YOUR_TURN' }); return; }
+    if (game.step !== board.moves.length || game.hash !== hashAtStep(board, game.step)) { this.requestSync(); return; }
     let payload: Record<string, unknown>;
     try {
       const applied = applyRoomMove(board, side, [from.col, from.row], [to.col, to.row]);
@@ -821,13 +847,17 @@ export class RoomSession {
         type: 'MOVE', gameId: game.gameId, step: applied.move.step,
         from: [from.col, from.row], to: [to.col, to.row],
         prevHash: applied.move.prevHash, hash: applied.move.hash,
-        ...(claim ?? {}),
+        ...(ai && { ai }), ...(claim ?? {}),
       };
     } catch (error) {
       this.patch({ error: error instanceof MoveError ? error.code : 'ILLEGAL_MOVE' });
       return;
     }
-    await this.run(payload);
+    this.patch({ submitting: true, error: '' });
+    try { await this.run(payload); }
+    finally {
+      if (this.snapshot.game?.gameId === game.gameId) this.patch({ submitting: false });
+    }
   }
 
   targets(from: GridPoint) { return legalTargets(this.snapshot.board, from); }
@@ -904,8 +934,10 @@ export class RoomSession {
 
   /** 供界面判断：现在轮到我落子吗。 */
   get myTurn() {
-    const { game, side, role } = this.snapshot;
-    return !!game && role === 'player' && game.phase === 'playing' && side !== null && game.clock.turn === side;
+    const { game, side, role, board, connection, submitting } = this.snapshot;
+    return !this.disposed && !submitting && connection === 'online' && !!game && role === 'player' &&
+      game.phase === 'playing' && side !== null && game.clock.turn === side && board.turn === side &&
+      game.step === board.moves.length && game.hash === hashAtStep(board, game.step);
   }
 
   get title() {
@@ -924,7 +956,8 @@ function asPhase(value: unknown, fallback: Phase): Phase {
 export const emptyRoomSnapshot: RoomSnapshot = blank();
 
 export interface ClockLeft {
-  /** 本手剩余（min(每手时限, 剩余总时 + 加时)）。 */
+  elapsed: number;
+  /** 距离设定的每手时限还有多久，实际可用时间以 turn 为准。 */
   step: number;
   /** 本手到底还剩多少（含加时），到 0 判负。 */
   turn: number;
@@ -935,18 +968,25 @@ export interface ClockLeft {
 
 /** 把服务端某一时刻的时钟换算成「现在」的读数。 */
 export function clockLeft(game: GameView | null, receivedAt: number, now: number): ClockLeft {
-  if (!game) return { step: 0, turn: 0, red: 0, black: 0, running: false };
+  if (!game) return { elapsed: 0, step: 0, turn: 0, red: 0, black: 0, running: false };
   const { clock } = game;
-  const drift = clock.running && receivedAt ? Math.max(0, now - receivedAt) : 0;
+  // If the timeout notification is delayed, the bank still stops at the server deadline.
+  const drift = clock.running && receivedAt ? Math.min(clock.turnLeftMs, Math.max(0, now - receivedAt)) : 0;
   const cut = (value: number) => Math.max(0, value - drift);
   return {
-    step: clock.running ? cut(clock.stepLeftMs) : Math.max(0, clock.stepLeftMs),
-    turn: clock.running ? cut(clock.turnLeftMs) : Math.max(0, clock.turnLeftMs),
+    elapsed: clock.stepElapsedMs + drift,
+    step: cut(clock.stepLeftMs),
+    turn: cut(clock.turnLeftMs),
     red: clock.turn === 'red' ? cut(clock.remainingMs.red) : clock.remainingMs.red,
     black: clock.turn === 'black' ? cut(clock.remainingMs.black) : clock.remainingMs.black,
     running: clock.running,
   };
 }
+
+export const formatElapsed = (ms: number) => {
+  const tenths = Math.floor(Math.max(0, ms) / 100);
+  return `${Math.floor(tenths / 600)}:${String(Math.floor(tenths / 10) % 60).padStart(2, '0')}.${tenths % 10}`;
+};
 
 export const formatClock = (ms: number) => {
   const total = Math.max(0, Math.ceil(ms / 1000));

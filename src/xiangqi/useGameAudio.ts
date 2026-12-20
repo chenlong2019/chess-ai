@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { useAudioPlayer } from 'expo-audio';
 
 export type MoveSound = 'move' | 'capture' | 'check' | 'mustRespond';
+export const SoundEffectsContext = createContext(true);
 
 export function useGameAudio(music: boolean, effects: boolean, sound: { kind: MoveSound } | undefined, mate: boolean) {
   const background = useAudioPlayer(music ? require('../../assets/xiangqi/audio/yangguan-sandie.mp3') : null);

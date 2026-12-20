@@ -75,7 +75,8 @@ test('HTTP + WSS: guest, create, lookup, join, start, commit and read-only recor
   assert.equal((await health.json() as Fields).protocolVersion, 1);
   assert.equal((await api(service, '/rooms', {}, '')).status, 401);
 
-  const created = await api(service, '/rooms', { requestId: 'c1', settings: { hostColor: 'red' } }, hostToken);
+  assert.equal((await fetch(`${service.origin}/rooms`)).status, 401);
+  const created = await api(service, '/rooms', { requestId: 'c1', settings: { hostColor: 'red', listed: true } }, hostToken);
   assert.equal(created.status, 200);
   const { roomId, code, invitation, inviteUrl, resumeToken } = created.data;
   assert.match(code as string, /^\d{6}$/);
@@ -102,6 +103,8 @@ test('HTTP + WSS: guest, create, lookup, join, start, commit and read-only recor
   host.send({ type: 'JOIN', roomId, role: 'player', protocolVersion: 1, rulesVersion: 1 });
   guest.send({ type: 'JOIN', roomId, role: 'player', protocolVersion: 1, rulesVersion: 1 });
   assert.equal((await host.wait('JOINED')).role, 'player');
+  const list = await fetch(`${service.origin}/rooms?role=player&offset=0`, { headers: { authorization: `Bearer ${guestToken}` } });
+  assert.deepEqual((await list.json() as Fields).items, [lookup.data]);
   const application = await host.wait('APPLICATION');
   assert.equal((await guest.wait('PENDING')).applicationId, application.applicationId);
 
