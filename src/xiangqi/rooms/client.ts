@@ -10,22 +10,22 @@ export interface SocketLike {
   send(data: string): void;
   close(code?: number, reason?: string): void;
   onopen: (() => void) | null;
-  onclose: (() => void) | null;
+  onclose: ((event?: { code: number }) => void) | null;
   onerror: (() => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
 }
 
-export type SocketFactory = (url: string) => SocketLike;
+export type SocketFactory = (url: string, protocols?: string[]) => SocketLike;
 
 export const openState = 1;
 
-export const browserSocket: SocketFactory = url => new WebSocket(url) as unknown as SocketLike;
+export const browserSocket: SocketFactory = (url, protocols) => new WebSocket(url, protocols) as unknown as SocketLike;
 
 /** 连接阶段失败要比 fetch 更容易超时，单独给 6 秒上限。 */
-export function openSocket(factory: SocketFactory, url: string, timeoutMs = 6000) {
+export function openSocket(factory: SocketFactory, { url, protocols }: { url: string; protocols?: string[] }, timeoutMs = 6000) {
   return new Promise<SocketLike>((resolve, reject) => {
     let socket: SocketLike;
-    try { socket = factory(url); }
+    try { socket = factory(url, protocols); }
     catch { reject(new Error('NETWORK')); return; }
     let settled = false;
     const timer = setTimeout(() => {

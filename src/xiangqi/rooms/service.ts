@@ -1,14 +1,8 @@
-/**
- * 房间服务的 REST 客户端与地址解析。
- *
- * 服务跑在局域网某台机器上（services/rooms），App 只需要知道 origin：
- *   - Web：默认取页面主机名 + :8083，浏览器里换机器访问会自动跟着变
- *   - 真机：默认取 Expo 开发服务器的主机名 + :8083（同一个开发机）
- * 都允许在界面上手填覆盖，覆盖值存在 AsyncStorage。
- */
+/** 公网只访问游戏后台；手填地址、访客身份及本地席位仅供局域网使用。 */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import { cloudOrigin } from '../cloudApi';
 import {
   protocolVersion, rulesVersion, type Activation, type ArchivedGame, type GuestSession,
   type LookupView, type RoomSettings,
@@ -17,7 +11,7 @@ import {
 export const defaultPort = 8083;
 const originKey = 'xiangqi.rooms.origin';
 const guestKey = (origin: string) => `xiangqi.rooms.guest.${origin}`;
-const memberKey = 'xiangqi.rooms.member';
+const memberKey = (origin: string) => `xiangqi.rooms.member.${origin}`;
 const settingsKey = 'xiangqi.rooms.settings';
 
 export class RoomsError extends Error {
@@ -49,7 +43,8 @@ export function normalizeOrigin(input: string) {
   const withScheme = /^[a-z]+:\/\//i.test(text) ? text : `http://${text}`;
   try {
     const url = new URL(withScheme);
-    if (!url.port && (url.protocol === 'http:' || url.protocol === 'ws:')) url.port = String(defaultPort);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/') return '';
+    if (!url.port && url.protocol === 'http:') url.port = String(defaultPort);
     return url.origin;
   } catch { return ''; }
 }
@@ -76,20 +71,22 @@ export async function readGuest(origin: string): Promise<GuestSession | null> {
 export const saveGuest = (origin: string, session: GuestSession) =>
   AsyncStorage.setItem(guestKey(origin), JSON.stringify(session)).catch(() => {});
 
-/** 断线/切后台后重新进入房间所需的凭证，只在 30 秒保护期内有效。 */
+/** 公网席位通过已登录的 /session 恢复，无需落盘。 */
 export interface StoredSeat {
   origin: string; roomId: string; code: string; memberId: string;
-  resumeToken: string; savedAt: number; gameId?: string;
+  resumeToken: string; savedAt: number; gameId?: string; invite?: string;
 }
 
-export async function readSeat(): Promise<StoredSeat | null> {
-  const raw = await AsyncStorage.getItem(memberKey).catch(() => null);
+async function readSeat(origin: string, memberId: string): Promise<StoredSeat | null> {
+  const raw = await AsyncStorage.getItem(memberKey(origin)).catch(() => null);
   if (!raw) return null;
-  try { return JSON.parse(raw) as StoredSeat; } catch { return null; }
+  try {
+    const seat = JSON.parse(raw) as StoredSeat;
+    return seat.origin === origin && seat.memberId === memberId ? seat : null;
+  } catch { return null; }
 }
 
-export const saveSeat = (seat: StoredSeat) => AsyncStorage.setItem(memberKey, JSON.stringify(seat)).catch(() => {});
-export const clearSeat = () => AsyncStorage.removeItem(memberKey).catch(() => {});
+export type RoomIdentity = Pick<GuestSession, 'guestId' | 'nickname'> & { seat?: StoredSeat | null };
 
 export async function readSettings(fallback: RoomSettings): Promise<RoomSettings> {
   const raw = await AsyncStorage.getItem(settingsKey).catch(() => null);
@@ -107,69 +104,97 @@ interface RequestOptions { token?: string; timeoutMs?: number; signal?: AbortSig
 
 export class RoomsService {
   readonly origin: string;
+  readonly lan: boolean;
+  private scope?: string;
+  private guestToken?: string;
 
-  constructor(origin: string) {
-    this.origin = normalizeOrigin(origin) || origin;
+  constructor(lanOrigin?: string) {
+    this.lan = lanOrigin !== undefined;
+    this.origin = lanOrigin ?? (Platform.OS === 'web' && typeof location !== 'undefined' ? location.origin : cloudOrigin);
   }
 
-  get wsOrigin() {
-    return this.origin.replace(/^http/i, 'ws');
+  saveSeat(seat: StoredSeat | null) {
+    if (!this.lan) return;
+    const key = memberKey(this.origin);
+    return (seat ? AsyncStorage.setItem(key, JSON.stringify(seat)) : AsyncStorage.removeItem(key)).catch(() => {});
   }
 
-  playUrl(token: string) {
-    return `${this.wsOrigin}/play?token=${encodeURIComponent(token)}`;
+  async socket(signal?: AbortSignal) {
+    const ws = this.origin.replace(/^http/i, 'ws');
+    if (this.lan) return { url: `${ws}/play?token=${encodeURIComponent(this.guestToken ?? '')}` };
+    const { ticket, devPort } = await this.call<{ ticket: string; devPort?: number }>('/tickets', { method: 'POST', body: {}, signal });
+    if (!/^[\w-]{43}$/.test(ticket)) throw new RoomsError('BAD_JSON');
+    const direct = __DEV__ && Platform.OS === 'web' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(this.origin)
+      && devPort && Number.isInteger(devPort) && devPort > 0 && devPort <= 65535;
+    const socketOrigin = direct ? `ws://127.0.0.1:${devPort}` : ws;
+    return { url: `${socketOrigin}/api/v1/rooms/play`, protocols: ['xq-rooms-v1', ticket] };
   }
 
   private async call<T>(path: string, init: { method: 'GET' | 'POST'; body?: unknown } & RequestOptions): Promise<T> {
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (init.signal?.aborted) throw new RoomsError('CLOSED');
+    init.signal?.addEventListener('abort', abort);
     const timer = setTimeout(() => controller.abort(), init.timeoutMs ?? 8000);
     let response: Response;
     try {
-      response = await fetch(`${this.origin}${path}`, {
+      const token = init.token ?? this.guestToken;
+      response = await fetch(`${this.origin}${this.lan ? '' : '/api/v1/rooms'}${path}`, {
         method: init.method,
+        credentials: this.lan ? 'omit' : 'include',
+        redirect: 'error',
         headers: {
           'content-type': 'application/json',
-          ...(init.token ? { authorization: `Bearer ${init.token}` } : {}),
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+          ...(!this.lan && { 'X-XQ-Client': 'web' }),
+          ...(!this.lan && Platform.OS !== 'web' && { Origin: this.origin }),
+          ...(this.scope && { 'X-XQ-Scope': this.scope }),
         },
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
-        signal: init.signal ?? controller.signal,
+        signal: controller.signal,
       });
     } catch {
       throw new RoomsError('NETWORK');
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); init.signal?.removeEventListener('abort', abort); }
     const text = await response.text();
     let data: unknown = undefined;
     try { data = text ? JSON.parse(text) : undefined; } catch { data = undefined; }
     if (!response.ok) {
-      const code = (data as { error?: string } | undefined)?.error ?? 'NETWORK';
+      const body = data as { code?: string; error?: string } | undefined;
+      const code = body?.code ?? body?.error ?? 'NETWORK';
       throw new RoomsError(code, response.status);
     }
+    if (!data || typeof data !== 'object') throw new RoomsError('NO_SERVICE');
     return data as T;
   }
 
-  health() {
-    return this.call<{ ok: boolean; protocolVersion: number; rulesVersion: number }>('/health', { method: 'GET', timeoutMs: 4000 });
-  }
-
-  /** 会话 token 是 15 分钟滑动有效期；过期的凭证直接丢弃重新签一个。 */
-  async guest(nickname?: string, reuse?: GuestSession | null) {
-    if (reuse && reuse.expiresAt > Date.now() + 60_000) return reuse;
-    const session = await this.call<GuestSession & { protocolVersion: number; rulesVersion: number }>('/guests', {
-      method: 'POST', body: nickname ? { nickname } : {},
-    });
-    if (session.protocolVersion !== protocolVersion || session.rulesVersion !== rulesVersion) {
-      throw new RoomsError('VERSION_MISMATCH');
+  async identity(signal?: AbortSignal): Promise<RoomIdentity> {
+    type Version = { protocolVersion: number; rulesVersion: number };
+    if (!this.lan) {
+      const user = await this.call<RoomIdentity & Version & { scope: string }>('/session', { method: 'GET', signal });
+      if (user.protocolVersion !== protocolVersion || user.rulesVersion !== rulesVersion) throw new RoomsError('VERSION_MISMATCH');
+      if (!user.scope || !user.guestId || !user.nickname) throw new RoomsError('BAD_JSON');
+      this.scope = user.scope;
+      return { guestId: user.guestId, nickname: user.nickname,
+        seat: user.seat && { ...user.seat, origin: this.origin, savedAt: Date.now() } };
     }
-    await saveGuest(this.origin, session);
-    return session;
+    const health = await this.call<Version>('/health', { method: 'GET', timeoutMs: 4000, signal });
+    if (health.protocolVersion !== protocolVersion || health.rulesVersion !== rulesVersion) throw new RoomsError('VERSION_MISMATCH');
+    let guest = await readGuest(this.origin);
+    if (!guest) {
+      guest = await this.call<GuestSession>('/guests', { method: 'POST', body: {}, signal });
+      await saveGuest(this.origin, guest);
+    }
+    this.guestToken = guest.token;
+    return { guestId: guest.guestId, nickname: guest.nickname, seat: await readSeat(this.origin, guest.guestId) };
   }
 
-  createRoom(token: string, settings: RoomSettings, id = requestId()) {
-    return this.call<Activation>('/rooms', { method: 'POST', token, body: { settings, requestId: id } });
+  createRoom(settings: RoomSettings, id = requestId()) {
+    return this.call<Activation>(this.lan ? '/rooms' : '', { method: 'POST', body: { settings, requestId: id } });
   }
 
-  lookup(token: string, query: { code?: string } | { roomId: string; invite: string; code?: string }) {
-    return this.call<LookupView>('/rooms/lookup', { method: 'POST', token, body: { mode: 'online', ...query } });
+  lookup(query: { code?: string } | { roomId: string; invite: string; code?: string }) {
+    return this.call<LookupView>(this.lan ? '/rooms/lookup' : '/lookup', { method: 'POST', body: { mode: 'online', ...query } });
   }
 
   archive(gameId: string, readToken: string) {

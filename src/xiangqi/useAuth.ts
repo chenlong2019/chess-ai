@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { setRecordLibraryScope } from './recordLibrary';
+import { roomDestination } from './rooms/protocol';
 
 type AuthState = 'checking' | 'authenticated' | 'guest';
 type Caps = {authenticated?: boolean; scope?: string};
@@ -11,17 +12,23 @@ export function useAuthGate(path: string, enabled = true) {
   useEffect(()=>{
     if (Platform.OS !== 'web' || !enabled) return;
     let alive = true;
+    function login() {
+      if (!alive) return;
+      setRecordLibraryScope(null);
+      setState('guest');
+      const next = (path === '/rooms' || path === '/rooms/online') && typeof location !== 'undefined'
+        ? roomDestination(Object.fromEntries(new URLSearchParams(location.search))) : path;
+      router.replace(`/login?next=${encodeURIComponent(next)}` as never);
+    }
     void import('./arenaRemote.web').then(({request})=>request<Caps>('/capabilities'))
       .then(({data})=>{
         if(!alive) return;
-        setRecordLibraryScope(data?.authenticated ? data.scope ?? null : null);
-        setState(data?.authenticated ? 'authenticated' : 'guest');
+        if (!data?.authenticated) return login();
+        setRecordLibraryScope(data.scope ?? null);
+        setState('authenticated');
       })
-      .catch(()=>{if(alive){setRecordLibraryScope(null);setState('guest');}});
+      .catch(login);
     return ()=>{alive=false;};
   },[path,enabled]);
-  useEffect(()=>{
-    if (enabled && state==='guest') router.replace(`/login?next=${encodeURIComponent(path)}` as never);
-  },[enabled,state,path]);
   return state;
 }

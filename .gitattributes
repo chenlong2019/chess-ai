@@ -11,6 +11,7 @@
 /scripts/pikafish-protocol.mjs text eol=lf
 /scripts/search-priority.mjs text eol=lf
 /scripts/selfplay-library.mjs text eol=lf
+/services/rooms/src/*.ts text eol=lf
 /src/xiangqi/analysisJobs.ts text eol=crlf
 /src/xiangqi/core/arena.ts text eol=crlf
 /src/xiangqi/core/cpp.ts text eol=lf

@@ -9,15 +9,16 @@
  *   npm run rooms:serve           # 另一个终端（默认 8083）
  *   npm run web:lan               # 另一个终端（默认 8081）
  *   node scripts/verify-rooms.mjs http://localhost:8081
- *   ROOMS_ORIGIN=http://localhost:8083 node scripts/verify-rooms.mjs http://localhost:8081
- *
- * 说明：Web 端默认把房间服务地址猜成 <当前主机>:8083，所以两边端口要保持默认。
+ *   或在 chess-admin 执行 npm run test:rooms-web，以隔离的游戏账号测试公网房间。
  */
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import assert from 'node:assert/strict';
 
 const url = process.argv.slice(2).find(arg => /^https?:\/\//.test(arg)) ?? 'http://localhost:8081';
+const password = process.env.ROOMS_TEST_PASSWORD;
+if (password) assert.equal(new URL(url).hostname, '127.0.0.1');
 const outDir = resolve(process.env.VERIFY_OUT ?? 'screenshots');
 mkdirSync(outDir, { recursive: true });
 
@@ -30,6 +31,7 @@ const browser = await chromium.launch({
 });
 
 const problems = [];
+const pages = [];
 const steps = [];
 function step(text) {
   steps.push(text);
@@ -37,8 +39,22 @@ function step(text) {
 }
 
 async function newPage(label) {
-  const context = await browser.newContext({ viewport: { width: 1000, height: 1100 }, deviceScaleFactor: 1 });
+  const viewport = label === 'guest' ? { width: 390, height: 844 } : { width: 1000, height: 1100 };
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+  await context.addInitScript(addr => localStorage.setItem('xiangqi.rooms.origin', addr),
+    password ? 'http://127.0.0.1:8083' : process.env.ROOMS_ORIGIN || `${new URL(url).protocol}//${new URL(url).hostname}:8083`);
   const page = await context.newPage();
+  pages.push(page);
+  page.setDefaultTimeout(process.env.ROOMS_DEV_PORT ? 45000 : 12000);
+  if (password) {
+    page.on('request', req => { if (new URL(req.url()).port === '8083') problems.push('cloud accessed LAN'); });
+    page.on('websocket', ws => {
+      const addr = new URL(ws.url());
+      if (process.env.ROOMS_DEV_PORT && addr.port === new URL(url).port && ['/hot', '/message', '/events'].includes(addr.pathname)) return;
+      if (addr.pathname !== '/api/v1/rooms/play' || addr.search) problems.push('unexpected socket URL');
+      if (addr.port !== (process.env.ROOMS_DEV_PORT || new URL(url).port)) problems.push('unexpected socket port');
+    });
+  }
   page.on('pageerror', error => problems.push(`[${label}] pageerror ${error.message}`));
   page.on('console', msg => {
     const text = msg.text();
@@ -51,10 +67,22 @@ async function newPage(label) {
 
 const base = url.replace(/\/$/, '');
 
+async function login(page, username) {
+  await page.locator('input[name=username]').fill(username);
+  await page.locator('input[name=password]').fill(password);
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+}
+
 async function open(label) {
   const page = await newPage(label);
-  await page.goto(`${base}/rooms`, { waitUntil: 'domcontentloaded' });
-  await page.getByText('服务已连接').waitFor({ timeout: 90_000 });
+  await page.goto(`${base}/rooms${password ? '' : '/lan'}`, { waitUntil: 'domcontentloaded' });
+  if (password) await login(page, label === 'host' ? 'alice' : 'bob');
+  await page.getByText('服务已连接').waitFor({ timeout: 25_000 });
+  if (password) {
+    await page.getByText(label === 'host' ? '溪边弈客' : '云中棋友').waitFor();
+    assert.equal(await page.getByRole('button', { name: '地址' }).count(), 0);
+    await page.screenshot({ path: resolve(outDir, `rooms-${label}-lobby.png`) });
+  }
   return page;
 }
 
@@ -88,7 +116,10 @@ try {
 
   // ---- 建房
   await host.getByRole('button', { name: '创建房间' }).click();
+  await host.getByText('红方', { exact: true }).click();
+  const activation = password && host.waitForResponse(res => new URL(res.url()).pathname === '/api/v1/rooms');
   await host.getByText('创建并进入').click();
+  const inviteUrl = activation && (await (await activation).json()).inviteUrl;
   const title = host.getByText(/^房间 \d{6}$/).first();
   await title.waitFor({ timeout: 20_000 });
   const code = (await title.textContent()).replace(/\D/g, '');
@@ -102,16 +133,35 @@ try {
   await guest.getByText('已提交申请').waitFor({ timeout: 10_000 });
   step('对手查到房间并申请执子');
 
+  await host.getByText('待处理的申请').waitFor();
+  await guest.getByRole('button', { name: '返回大厅' }).click();
+  await guest.getByText('已取消申请').waitFor();
+  await host.getByText('待处理的申请').waitFor({ state: 'hidden' });
+  await guest.getByRole('button', { name: '查询' }).click();
+  await guest.getByRole('button', { name: '申请执子' }).click();
+  await guest.getByText('已提交申请').waitFor();
+  step('撤回申请后房主列表同步更新，可以重新申请');
+
   // ---- 房主同意
   await host.getByText('待处理的申请').waitFor({ timeout: 10_000 });
   await host.getByRole('button', { name: '同意' }).click();
   await guest.getByRole('button', { name: '准备' }).waitFor({ timeout: 10_000 });
   step('房主同意，对手进入棋手席位');
 
+  const button = (page, name) => page.getByRole('button', { name, exact: true });
+  const start = async () => {
+    await button(guest, '准备').click();
+    await button(host, '准备').click();
+    await button(host, '开始对局').click();
+  };
+  await start();
+  await button(guest, '取消开局').click();
+  await host.getByText(/开局已取消/).waitFor();
+  await button(guest, '准备').waitFor();
+  step('开局倒计时可以取消，双方回到未准备状态');
+
   // ---- 双方准备 + 开局
-  await guest.getByRole('button', { name: '准备' }).click();
-  await host.getByRole('button', { name: '准备' }).click();
-  await host.getByRole('button', { name: '开始对局' }).click();
+  await start();
   await host.locator('canvas').first().waitFor({ timeout: 25_000 });
   await guest.locator('canvas').first().waitFor({ timeout: 25_000 });
 
@@ -136,6 +186,15 @@ try {
   await move(black, [7, 0], [6, 2]);
   await red.getByText('第 3 手').waitFor({ timeout: 15_000 });
   step('黑方落子，红方同步到第 3 手（两端校验值一致，未出现暂停）');
+  if (password) {
+    await guest.reload();
+    await guest.getByText(`回到房间 ${code}`).click();
+    await guest.getByText('第 3 手').waitFor();
+    await host.getByText('轮到你走').waitFor();
+    await move(host, [1, 9], [2, 7]);
+    await guest.getByText('第 4 手').waitFor();
+    step('刷新后按游戏账号恢复席位和局面');
+  }
 
   await host.screenshot({ path: resolve(outDir, 'rooms-host.png'), fullPage: true });
   await guest.screenshot({ path: resolve(outDir, 'rooms-guest.png'), fullPage: true });
@@ -152,23 +211,52 @@ try {
 
   // ---- 观战：用房间号直达 /rooms/online
   const watcher = await newPage('watcher');
-  await watcher.goto(`${base}/rooms/online?code=${code}`, { waitUntil: 'domcontentloaded' });
-  await watcher.getByText('已提交申请').waitFor({ timeout: 60_000 });
+  await watcher.goto(inviteUrl || `${base}/rooms/lan?code=${code}`, { waitUntil: 'domcontentloaded' });
+  if (password) {
+    await login(watcher, 'viewer');
+    await watcher.waitForURL(/\/rooms\/online\?/);
+    assert.equal(new URL(watcher.url()).searchParams.get('invite'), new URL(inviteUrl).searchParams.get('invite'));
+  }
+  await watcher.getByText('已提交申请').waitFor({ timeout: 15000 });
   await host.getByText('待处理的申请').waitFor({ timeout: 10_000 });
   await host.getByRole('button', { name: '同意' }).click();
   await watcher.locator('canvas').first().waitFor({ timeout: 15_000 });
-  await watcher.getByText('第 3 手').waitFor({ timeout: 15_000 });
+  await watcher.getByText(password ? '第 4 手' : '第 3 手').waitFor({ timeout: 15_000 });
   await watcher.screenshot({ path: resolve(outDir, 'rooms-watcher.png'), fullPage: true });
-  step('观战者用房间号直达，并同步到当前局面（第 3 手）');
+  step('观战者从邀请进入并同步到当前局面');
 
   // ---- 认输结算
   await black.getByRole('button', { name: '认输' }).click();
   await black.getByText(/^(胜|负|和棋|对局中断)$/).first().waitFor({ timeout: 15_000 });
   await red.getByText('对局结束').first().waitFor({ timeout: 15_000 });
-  await red.waitForTimeout(1500);
+  await red.getByText('棋谱已存入我的棋谱').waitFor();
   await red.screenshot({ path: resolve(outDir, 'rooms-result.png'), fullPage: true });
   step('认输后双方都收到结算');
+  await button(watcher, '返回大厅').click();
+  await watcher.getByText('你已离开房间').waitFor();
+  await button(red, '再来一局').click();
+  await button(red, '等待对手').waitFor();
+  await button(black, '再来一局').click();
+  await start();
+  await guest.getByText('轮到你走').waitFor();
+  await host.getByText('等待对手落子').waitFor();
+  await move(guest, [7, 7], [4, 7]);
+  await host.getByText('第 2 手').waitFor();
+  step('观战者退出，双方换边再战，棋盘和回合已重置');
+  await button(host, '认输').click();
+  await guest.getByText('棋谱已存入我的棋谱').waitFor();
+  await button(host, '返回大厅').click();
+  for (const page of [host, guest]) {
+    await page.getByText('房间已解散').waitFor();
+    assert.equal(await page.getByText(/回到房间/).count(), 0);
+    assert.equal(await page.getByRole('button', { name: '创建房间' }).isEnabled(), true);
+  }
+  step('房主解散后双方返回大厅，可重新建房');
 } catch (error) {
+  for (const [index, page] of pages.entries()) {
+    console.log(index, await page.locator('body').innerText().catch(() => 'unavailable'));
+    await page.screenshot({ path: resolve(outDir, `failed-${index}.png`) }).catch(() => {});
+  }
   problems.push(`流程失败：${error instanceof Error ? error.message : String(error)}`);
   console.error(error);
 } finally {

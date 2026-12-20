@@ -16,11 +16,11 @@ import {
 } from './board';
 import { asFlag, asList, asNumber, asRecord, asText, browserSocket, decodeMessage, openSocket, openState, type SocketFactory } from './client';
 import {
-  defaultSettings, initialBoard, opposite, type Activation, type ArchivedGame, type ChatLine, type ClockView,
+  defaultSettings, initialBoard, opposite, protocolVersion, rulesVersion, type Activation, type ArchivedGame, type ChatLine, type ClockView,
   type Color, type GameView, type LookupView, type MemberView, type Outcome, type Phase, type PlayerInfo,
   type RoomSettings, type Role, type Point, type Score, type WireMove,
 } from './protocol';
-import { clearSeat, requestId, RoomsError, saveSeat, type RoomsService, type StoredSeat } from './service';
+import { requestId, RoomsError, type RoomIdentity, type RoomsService, type StoredSeat } from './service';
 import { decodeSetup, encode } from '../setup';
 
 export type Connection = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'replaced' | 'closed';
@@ -45,6 +45,7 @@ export interface RoomSnapshot {
   invite: string;
   inviteUrl: string;
   me: PlayerInfo | null;
+  recoverable: StoredSeat | null;
   memberId: string;
   role: Role | null;
   side: Color | null;
@@ -72,7 +73,7 @@ export interface RoomSnapshot {
 
 const blank = (): RoomSnapshot => ({
   connection: 'idle', stage: 'idle', phase: 'idle', origin: '', code: '', roomId: '', invite: '', inviteUrl: '',
-  me: null, memberId: '', role: null, side: null, host: false, members: [], applications: [], revision: 1,
+  me: null, recoverable: null, memberId: '', role: null, side: null, host: false, members: [], applications: [], revision: 1,
   settings: defaultSettings, players: null, game: null, board: initialRoomBoard(), initialText: initialBoard,
   lastMove: null, chat: [], archive: null, notice: '', error: '', receivedAt: 0, unread: 0, countdownMs: 0,
 });
@@ -102,8 +103,10 @@ export class RoomSession {
   private pending = new Map<string, Pending>();
   private snapshot: RoomSnapshot = blank();
   private resumeToken = '';
-  private guestToken = '';
+  private opening = 0;
+  private joining?: { roomId: string; role: Role };
   private readToken = '';
+  private setupId = '';
   private nickname = '';
   private seat?: StoredSeat;
   private attempts = 0;
@@ -115,12 +118,12 @@ export class RoomSession {
   /** 切到后台时主动挂起，回到前台再恢复，避免前后台切换被当成掉线。 */
   private paused = false;
 
-  constructor(service: RoomsService, guest: { token: string; nickname: string; guestId: string }, options: RoomSessionOptions = {}) {
+  constructor(service: RoomsService, guest: RoomIdentity, options: RoomSessionOptions = {}) {
     this.service = service;
     this.options = options;
-    this.guestToken = guest.token;
     this.nickname = guest.nickname;
-    this.snapshot = { ...blank(), origin: service.origin, me: { id: guest.guestId, nickname: guest.nickname }, settings: defaultSettings };
+    this.snapshot = { ...blank(), origin: service.origin, recoverable: guest.seat ?? null,
+      me: { id: guest.guestId, nickname: guest.nickname }, settings: defaultSettings };
   }
 
   // ---------------------------------------------------------------- 订阅
@@ -151,7 +154,8 @@ export class RoomSession {
   async create(settings: RoomSettings) {
     this.patch({ connection: 'connecting', error: '' });
     try {
-      const activation = await this.service.createRoom(this.guestToken, settings);
+      const activation = await this.service.createRoom(settings);
+      if (this.disposed) return;
       this.applyActivation(activation);
       await this.open(false);
     } catch (error) { this.fail(error); }
@@ -163,15 +167,18 @@ export class RoomSession {
       connection: 'connecting', error: '', stage: 'room', roomId: lookup.roomId, code: lookup.code,
       settings: lookup.settings, revision: lookup.revision, invite: '',
     });
-    await this.open(false, { roomId: lookup.roomId, role });
+    this.joining = { roomId: lookup.roomId, role };
+    await this.open(false);
   }
 
   /** 断线重连或从后台回来时恢复席位。 */
   async resume(seat: StoredSeat) {
+    if (seat.origin !== this.service.origin || seat.memberId !== this.snapshot.me?.id) return this.fail(new RoomsError('BAD_RESUME'));
     this.seat = seat;
     this.resumeToken = seat.resumeToken;
     this.patch({
-      connection: 'connecting', error: '', roomId: seat.roomId, code: seat.code, memberId: seat.memberId,
+      stage: 'room', connection: 'connecting', error: '', roomId: seat.roomId, code: seat.code, memberId: seat.memberId,
+      invite: seat.invite ?? '',
     });
     await this.open(true);
   }
@@ -187,41 +194,55 @@ export class RoomSession {
       origin: this.service.origin, roomId: activation.roomId, code: activation.code,
       memberId: activation.memberId, resumeToken: activation.resumeToken, savedAt: Date.now(),
     };
-    void saveSeat(this.seat);
+    void this.service.saveSeat(this.seat);
   }
 
   // ---------------------------------------------------------------- 连接
 
-  private async open(resume: boolean, join?: { roomId: string; role: Role }) {
-    if (this.disposed) return;
+  private async open(resume: boolean) {
+    if (this.disposed || this.paused) return;
+    const opening = ++this.opening;
     this.clearRetry();
     let socket: ReturnType<typeof browserSocket>;
     try {
-      socket = await openSocket(this.options.factory ?? browserSocket, this.service.playUrl(this.guestToken));
+      const target = await this.service.socket();
+      if (opening !== this.opening) return;
+      socket = await openSocket(this.options.factory ?? browserSocket, target);
     } catch (error) {
+      if (opening !== this.opening) return;
+      if (error instanceof RoomsError && error.status === 401) return this.exit('AUTH_REQUIRED');
+      if (this.attempts >= 6 || (error instanceof RoomsError && error.status === 429)) return this.exit('NO_SERVICE');
       this.patch({ connection: 'reconnecting', error: (error as Error).message === 'TIMEOUT' ? 'TIMEOUT' : 'NETWORK' });
       this.scheduleRetry();
       return;
     }
-    if (this.disposed) { socket.close(); return; }
+    if (opening !== this.opening) { socket.close(); return; }
     this.socket = socket;
     socket.onopen = () => { /* openSocket 已经等到了 open */ };
-    socket.onmessage = event => { const message = decodeMessage(event.data); if (message) this.receive(message); };
+    socket.onmessage = event => {
+      if (socket !== this.socket) return;
+      const message = decodeMessage(event.data);
+      if (message) this.receive(message);
+    };
     socket.onerror = () => {};
-    socket.onclose = () => this.dropped(socket);
+    socket.onclose = event => {
+      if (event?.code === 4401) this.exit('AUTH_REQUIRED');
+      else this.dropped(socket);
+    };
+    this.lastMessageAt = Date.now();
     this.startWatchdog();
     this.patch({ connection: 'connecting' });
     if (resume) {
       this.post({
         type: 'RESUME', roomId: this.snapshot.roomId, resumeToken: this.resumeToken,
-        gameId: this.snapshot.game?.gameId, step: this.snapshot.board.moves.length,
+        gameId: this.snapshot.game?.gameId ?? this.seat?.gameId, step: this.snapshot.board.moves.length,
         hash: hashAtStep(this.snapshot.board, this.snapshot.board.moves.length),
-        protocolVersion: 1, rulesVersion: 1,
+        protocolVersion, rulesVersion,
       });
     } else {
       this.post({
-        type: 'JOIN', roomId: join?.roomId ?? this.snapshot.roomId, role: join?.role ?? 'player',
-        protocolVersion: 1, rulesVersion: 1,
+        type: 'JOIN', roomId: this.joining?.roomId ?? this.snapshot.roomId, role: this.joining?.role ?? 'player',
+        protocolVersion, rulesVersion,
       });
     }
   }
@@ -234,14 +255,17 @@ export class RoomSession {
     if (connection === 'replaced' || connection === 'closed' || this.disposed || this.paused) return;
     if (stage === 'idle') return;
     this.patch({ connection: 'reconnecting' });
-    if (this.resumeToken) this.scheduleRetry();
+    this.scheduleRetry();
   }
 
   /** 进入后台：告知服务端释放席位，并停掉重连，等用户回来。 */
   background() {
-    if (!this.socket) return;
+    if (this.snapshot.stage === 'idle' || this.paused) return;
     this.paused = true;
+    this.opening++;
+    this.clearRetry();
     this.post({ type: 'BACKGROUND', requestId: requestId() });
+    this.rejectAll(new RoomsError('CLOSED'));
     const socket = this.socket;
     this.socket = undefined;
     if (socket) { socket.onclose = null; try { socket.close(); } catch { /* 已关闭 */ } }
@@ -258,13 +282,14 @@ export class RoomSession {
   }
 
   private scheduleRetry() {
-    if (this.disposed || this.retryTimer) return;
+    if (this.disposed || this.paused || this.retryTimer) return;
+    if (this.attempts >= 6) return this.exit('NO_SERVICE');
     const delay = Math.min(6000, 500 * 2 ** Math.min(4, this.attempts++));
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
       if (this.disposed) return;
       if (this.resumeToken) void this.open(true);
-      else if (this.snapshot.stage === 'room') void this.open(false);
+      else if (this.snapshot.stage !== 'idle') void this.open(false);
     }, delay);
   }
 
@@ -276,8 +301,9 @@ export class RoomSession {
     if (this.watchdog) return;
     this.watchdog = setInterval(() => {
       const { game, connection } = this.snapshot;
+      if (connection === 'connecting' && Date.now() - this.lastMessageAt > 8000) this.socket?.close();
       if (connection !== 'online' || !game) return;
-      // 服务端每 2 秒 ping，但对局进行中我们自己发一次 SYNC 当存活探测：
+      // 对局进行中，在服务端心跳之外发一次 SYNC 当存活探测：
       // 既确认连接，又能把漏掉的手数补齐。
       if (Date.now() - this.lastMessageAt > 12_000) this.requestSync();
     }, 4000);
@@ -330,7 +356,7 @@ export class RoomSession {
     try { await this.command(message); }
     catch (error) {
       const code = error instanceof RoomsError ? error.code : 'NETWORK';
-      if (!quiet) this.patch({ error: code });
+      if (!quiet && code !== 'CLOSED') this.patch({ error: code });
     }
   }
 
@@ -348,13 +374,14 @@ export class RoomSession {
     switch (type) {
       case 'ERROR': {
         const code = asText(message.code);
-        // 会话过期需要用新客人身份重连；其它错误交给上层提示。
-        if (code === 'UNAUTHORIZED') this.patch({ connection: 'closed', error: code });
+        if (this.snapshot.connection === 'connecting' || code === 'UNAUTHORIZED') this.exit(code);
         return;
       }
       case 'JOINED': return this.joined(message);
       case 'PENDING': return this.pendingApplication(message);
       case 'APPLICATION': return this.application(message);
+      case 'APPLICATION_CLOSED':
+        return this.patch({ applications: this.snapshot.applications.filter(item => item.applicationId !== message.applicationId) });
       case 'REJECTED': return this.rejected(message);
       case 'PRESENCE': return this.presence(message);
       case 'CHAT': return this.chat(message);
@@ -381,7 +408,7 @@ export class RoomSession {
     if (asText(message.resumeToken)) this.resumeToken = asText(message.resumeToken);
     if (asText(message.readToken)) this.readToken = asText(message.readToken);
     this.patch({
-      connection: 'online', stage: 'room', memberId: asText(message.memberId) || this.snapshot.memberId,
+      connection: 'online', error: '', stage: 'room', memberId: asText(message.memberId) || this.snapshot.memberId,
       role: (asText(message.role) as Role) || this.snapshot.role,
       roomId: asText(message.roomId) || this.snapshot.roomId,
     });
@@ -389,13 +416,19 @@ export class RoomSession {
       this.seat = {
         origin: this.service.origin, roomId: this.snapshot.roomId, code: this.snapshot.code,
         memberId: this.snapshot.memberId, resumeToken: this.resumeToken, savedAt: Date.now(),
+        invite: this.snapshot.invite, gameId: this.seat?.gameId,
       };
-      void saveSeat(this.seat);
+      void this.service.saveSeat(this.seat);
     }
   }
 
   private pendingApplication(message: Record<string, unknown>) {
-    this.patch({ stage: 'pending', role: (asText(message.role) as Role) || null, connection: 'online' });
+    this.attempts = 0;
+    if (this.snapshot.memberId && this.snapshot.role === 'spectator') {
+      this.patch({ notice: '已申请执子，等待房主确认' });
+      return;
+    }
+    this.patch({ stage: 'pending', error: '', role: (asText(message.role) as Role) || null, connection: 'online' });
   }
 
   private application(message: Record<string, unknown>) {
@@ -409,8 +442,10 @@ export class RoomSession {
 
   private rejected(message: Record<string, unknown>) {
     const reason = asText(message.reason);
-    this.patch({ error: reason === 'declined' ? 'JOIN_FAILED' : 'SEAT_TAKEN', stage: 'idle' });
-    this.patch({ notice: reason === 'declined' ? '房主拒绝了你的申请' : '申请未通过：席位已满或已关闭' });
+    const notice = reason === 'cancelled' ? '已取消申请' : reason === 'declined' ? '房主拒绝了你的申请'
+      : reason === 'expired' ? '申请已超时，请重新申请' : '申请未通过：席位已满或已关闭';
+    if (this.snapshot.memberId && this.snapshot.role === 'spectator') return this.patch({ notice });
+    this.patch({ stage: 'idle', error: '', notice });
     this.close();
   }
 
@@ -421,8 +456,14 @@ export class RoomSession {
       ready: asFlag(member.ready), muted: asFlag(member.muted), rematch: asFlag(member.rematch),
     }));
     const self = members.find(member => member.id === this.snapshot.memberId);
-    const game = message.game ? this.gameView(message.game) : this.snapshot.game;
     const roomPhase = asText(message.phase);
+    const settings = this.settings(message.settings);
+    const game = message.game ? this.gameView(message.game) : roomPhase === 'waiting' ? null : this.snapshot.game;
+    if (!game && this.snapshot.game) {
+      this.readToken = '';
+      this.rememberGame(undefined);
+      this.patch({ players: null, archive: null, board: initialRoomBoard(), lastMove: null });
+    }
     this.patch({
       connection: 'online', stage: 'room',
       phase: roomPhase === 'waiting' ? 'idle' : asPhase(roomPhase, this.snapshot.phase === 'idle' ? 'waiting' : this.snapshot.phase),
@@ -430,18 +471,23 @@ export class RoomSession {
       code: asText(message.code) || this.snapshot.code,
       members,
       revision: asNumber(message.revision, this.snapshot.revision),
-      settings: this.settings(message.settings),
+      settings,
       host: self?.host ?? this.snapshot.host,
       role: self?.role ?? this.snapshot.role,
-      side: this.sideOf(members),
+      side: this.sideOf(members, settings),
       game,
       receivedAt: game ? Date.now() : this.snapshot.receivedAt,
-      // 服务端不在批准/拒绝后单独通知房主，这里靠「申请人已是成员」和 60 秒有效期自行收敛。
+      // 兼容没有 APPLICATION_CLOSED 的旧局域网服务。
       applications: self?.host
         ? this.snapshot.applications.filter(item =>
-          Date.now() - item.at < 65_000 && !members.some(member => member.id === item.id))
+          Date.now() - item.at < 65_000 && !members.some(member => member.id === item.id && member.role === item.role))
         : [],
     });
+    // RESUME sends SYNC only to the returning peer. The other player must verify the same position too.
+    if (game?.phase === 'paused' && self?.role === 'player'
+      && members.filter(member => member.role === 'player' && member.connected).length === 2) {
+      this.requestSync();
+    }
   }
 
   private settings(value: unknown): RoomSettings {
@@ -457,7 +503,7 @@ export class RoomSession {
     };
   }
 
-  private sideOf(members: MemberView[]): Color | null {
+  private sideOf(members: MemberView[], settings: RoomSettings): Color | null {
     const players = this.snapshot.players;
     if (players) {
       if (players.red.id === this.snapshot.memberId) return 'red';
@@ -466,7 +512,7 @@ export class RoomSession {
     }
     const self = members.find(member => member.id === this.snapshot.memberId);
     if (self?.role !== 'player') return null;
-    const hostColor = this.snapshot.settings.hostColor;
+    const hostColor = settings.hostColor;
     if (hostColor === 'random') return null;
     return self.host ? hostColor : opposite(hostColor);
   }
@@ -485,10 +531,11 @@ export class RoomSession {
   }
 
   private starting(message: Record<string, unknown>, countdown: boolean) {
+    this.setupId = asText(message.gameId);
     const players = this.players(message.players);
     const text = asText(message.initialBoard) || initialBoard;
     this.patch({
-      phase: countdown ? 'countdown' : 'starting',
+      phase: countdown ? 'countdown' : 'starting', notice: '',
       players, revision: asNumber(message.revision, this.snapshot.revision),
       settings: this.settings(message.settings),
       countdownMs: countdown ? asNumber(message.countdownMs) : 0,
@@ -496,7 +543,7 @@ export class RoomSession {
       side: players ? (players.red.id === this.snapshot.memberId ? 'red' : players.black.id === this.snapshot.memberId ? 'black' : null) : this.snapshot.side,
     });
     // 双方各自确认同一初始局面（PRD §7 START_OK）；不一致时服务端会取消开局。
-    if (this.snapshot.role === 'player') {
+    if (!countdown && this.snapshot.role === 'player') {
       void this.run({
         type: 'START_OK', gameId: asText(message.gameId),
         hash: hashOf(encode(this.boardFrom(text).pieces), 'red'),
@@ -505,6 +552,7 @@ export class RoomSession {
   }
 
   private cancelled(message: Record<string, unknown>) {
+    this.setupId = '';
     const reason = asText(message.reason);
     this.patch({
       phase: 'waiting', game: null, players: null, board: this.boardFrom(this.snapshot.initialText),
@@ -513,11 +561,19 @@ export class RoomSession {
     });
   }
 
+  private rememberGame(gameId?: string) {
+    if (!this.seat || this.seat.gameId === gameId) return;
+    this.seat = { ...this.seat, gameId, savedAt: Date.now() };
+    void this.service.saveSeat(this.seat);
+  }
+
   private begin(message: Record<string, unknown>) {
+    this.setupId = '';
     const text = asText(message.initialBoard) || initialBoard;
     const players = this.players(message.players);
     if (asText(message.readToken)) this.readToken = asText(message.readToken);
     const game = this.gameView(message);
+    this.rememberGame(game.gameId);
     this.archived = false;
     this.patch({
       phase: game.phase, game, players, initialText: text, board: this.boardFrom(text), lastMove: null,
@@ -532,7 +588,7 @@ export class RoomSession {
     const game = this.gameView({ ...this.snapshot.game, ...message });
     this.patch({
       game, phase: game.phase, receivedAt: Date.now(),
-      notice: options.notice || this.snapshot.notice,
+      notice: options.notice ?? this.snapshot.notice,
     });
     if (options.archive) void this.fetchArchive();
   }
@@ -567,12 +623,14 @@ export class RoomSession {
     }
     const players = this.players(message.players) ?? this.snapshot.players;
     const game = this.gameView({ ...this.snapshot.game, ...message });
+    this.rememberGame(game.gameId);
     this.patch({
       board, game, phase: game.phase, players, receivedAt: Date.now(),
       side: players ? (players.red.id === this.snapshot.memberId ? 'red' : players.black.id === this.snapshot.memberId ? 'black' : this.snapshot.side) : this.snapshot.side,
       ...(moves.length ? { lastMove: { from: moves[moves.length - 1].from, to: moves[moves.length - 1].to } } : {}),
     });
     void this.confirm();
+    if (game.outcome) void this.fetchArchive();
   }
 
   /** 暂停/待确认时把本地校验值回给服务端，两端一致才恢复。 */
@@ -610,18 +668,31 @@ export class RoomSession {
   }
 
   private replaced() {
-    this.patch({ connection: 'replaced', notice: '房间已在另一处打开' });
+    this.exit('REPLACED');
+  }
+
+  private exit(error: string) {
+    this.patch({ stage: 'idle', connection: 'closed', error });
     this.close();
   }
 
   private close() {
+    this.opening++;
     this.stopWatchdog();
     this.clearRetry();
     const socket = this.socket;
     this.socket = undefined;
     if (socket) { socket.onclose = null; try { socket.close(); } catch { /* 已关闭 */ } }
     this.rejectAll(new RoomsError('CLOSED'));
-    if (this.snapshot.stage === 'idle') void clearSeat();
+    if (this.snapshot.stage === 'idle') {
+      if (this.seat && !this.disposed) void this.service.saveSeat(null);
+      this.seat = this.joining = undefined;
+      this.resumeToken = this.readToken = this.setupId = '';
+      this.archived = this.paused = false;
+      this.attempts = 0;
+      const { me, error, notice, origin } = this.snapshot;
+      this.patch({ ...blank(), me, error, notice, origin });
+    }
   }
 
   dispose() {
@@ -721,8 +792,7 @@ export class RoomSession {
     this.archived = true;
     try {
       const archive = await this.service.archive(game.gameId, this.readToken);
-      this.patch({ archive });
-      void clearSeat();
+      if (!this.disposed && this.snapshot.game?.gameId === game.gameId) this.patch({ archive });
     } catch (error) {
       this.archived = false;
       this.patch({ notice: `棋谱存档获取失败：${(error as RoomsError).code ?? 'NETWORK'}` });
@@ -769,7 +839,7 @@ export class RoomSession {
   start() { return this.run({ type: 'START', revision: this.snapshot.revision }); }
 
   cancelStart() {
-    const gameId = this.snapshot.game?.gameId;
+    const gameId = this.setupId;
     return gameId ? this.run({ type: 'CANCEL_START', gameId }) : Promise.resolve();
   }
 

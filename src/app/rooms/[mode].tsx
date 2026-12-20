@@ -1,9 +1,8 @@
 import { useLocalSearchParams } from 'expo-router';
-import { LanIntro } from '../../xiangqi/rooms/LanIntro';
 import { OnlinePlay } from '../../xiangqi/rooms/OnlinePlay';
 
-/** /rooms/online?roomId=…&code=…&invite=… 直达房间；/rooms/lan 为局域网过渡页。 */
+/** 两个入口独立创建会话，切换时不复用上个服务的身份。 */
 export default function RoomRoute() {
   const { mode } = useLocalSearchParams<{ mode?: string }>();
-  return mode === 'lan' ? <LanIntro/> : <OnlinePlay/>;
+  return <OnlinePlay key={mode} lan={mode === 'lan'}/>;
 }

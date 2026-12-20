@@ -8,6 +8,19 @@
 
 export const protocolVersion = 1;
 export const rulesVersion = 1;
+
+/** Only carry room fields through login; never take a server address or redirect from an invite. */
+export function roomDestination(params: { roomId?: string; code?: string; invite?: string }, lan = false) {
+  const query = new URLSearchParams();
+  if (typeof params.code === 'string' && /^\d{6}$/.test(params.code)) query.set('code', params.code);
+  if (typeof params.roomId === 'string' && /^[a-f0-9-]{36}$/i.test(params.roomId)
+    && typeof params.invite === 'string' && /^[\w-]{43}$/.test(params.invite)) {
+    query.set('roomId', params.roomId);
+    query.set('invite', params.invite);
+  }
+  const suffix = query.toString();
+  return (lan ? '/rooms/lan' : suffix ? '/rooms/online' : '/rooms') + (suffix ? `?${suffix}` : '');
+}
 /** 与服务端 initialBoard 完全一致；行 0 为黑方底线。 */
 export const initialBoard =
   '89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321';
@@ -186,7 +199,11 @@ export const settingsSummary = (settings: RoomSettings) =>
 
 /** 服务端与客户端共用的错误码文案；未收录的原样显示，便于排查。 */
 export const errorText = (code: string | undefined) => !code ? '' : ({
-  NETWORK: '连不上房间服务，请检查局域网与服务地址',
+  NETWORK: '无法连接房间服务，请检查网络后重试',
+  AUTH_REQUIRED: '请先登录游戏账号',
+  UNAVAILABLE: '联网对弈暂不可用，请稍后重试',
+  DEV_PROXY_UNAVAILABLE: '本地后台未连接',
+  HTTP_ERROR: '当前后台未提供联网对弈服务',
   TIMEOUT: '服务没有响应，请稍后重试',
   DISCONNECTED: '连接已断开',
   CLOSED: '连接已关闭',
@@ -228,7 +245,7 @@ export const errorText = (code: string | undefined) => !code ? '' : ({
   JOIN_REQUIRED: '请先加入房间',
   VERSION_MISMATCH: '客户端协议版本不一致',
   RULES_MISMATCH: '双方棋规版本不一致',
-  ALREADY_IN_ROOM: '你已经在这个房间里',
+  ALREADY_IN_ROOM: '请先退出当前房间再加入其他房间',
   ALREADY_JOINED: '该席位已被占用',
   ALREADY_PENDING: '申请已提交，等待房主确认',
   ALREADY_SEATED: '你已经是棋手',

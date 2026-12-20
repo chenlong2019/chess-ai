@@ -9,16 +9,16 @@ import {
   emptyRoomSnapshot, RoomSession, type RoomSnapshot,
 } from './session';
 import {
-  guessOrigin, normalizeOrigin, readGuest, readOrigin, RoomsError, RoomsService, saveOrigin,
-  type StoredSeat,
+  guessOrigin, normalizeOrigin, readOrigin, RoomsError, RoomsService, saveOrigin,
+  type RoomIdentity, type StoredSeat,
 } from './service';
-import type { ArchivedGame, GuestSession } from './protocol';
+import type { ArchivedGame } from './protocol';
 
 export type ServiceStatus = 'loading' | 'ready' | 'error';
 
 export interface RoomsHandle {
   service: RoomsService;
-  guest: GuestSession | null;
+  guest: RoomIdentity | null;
   origin: string;
   status: ServiceStatus;
   error: string;
@@ -26,49 +26,61 @@ export interface RoomsHandle {
   connect: (input?: string) => Promise<boolean>;
 }
 
-/**
- * 服务地址 + 客人身份。地址默认跟着当前访问的主机走，也可手填覆盖；
- * 客人身份按地址分别缓存（服务端会话只存在于单台机器内存里）。
- */
-export function useRoomsService(): RoomsHandle {
-  const [origin, setOrigin] = useState(() => guessOrigin());
-  const [guest, setGuest] = useState<GuestSession | null>(null);
+export function useRoomsService(lan: boolean): RoomsHandle {
+  const [service, setService] = useState(() => new RoomsService(lan ? guessOrigin() : undefined));
+  const [guest, setGuest] = useState<RoomIdentity | null>(null);
   const [status, setStatus] = useState<ServiceStatus>('loading');
   const [error, setError] = useState('');
-  const originRef = useRef(origin);
-  useEffect(() => { originRef.current = origin; }, [origin]);
-  const service = useMemo(() => new RoomsService(origin), [origin]);
+  const attempt = useRef<AbortController | null>(null);
+  const address = useRef('');
 
-  const connect = useCallback(async (input?: string) => {
-    const target = input === undefined || input === '' ? originRef.current : normalizeOrigin(input);
-    if (!target) { setError('BAD_REQUEST'); setStatus('error'); return false; }
-    const next = new RoomsService(target);
-    setStatus('loading');
-    setError('');
+  const load = useCallback(async (input?: string) => {
+    attempt.current?.abort();
+    const controller = new AbortController();
+    attempt.current = controller;
     try {
-      await next.health();
-      const session = await next.guest(undefined, await readGuest(next.origin));
-      await saveOrigin(next.origin);
-      setOrigin(next.origin);
+      if (lan) {
+        const target = input !== undefined ? normalizeOrigin(input) : address.current || await readOrigin();
+        if (controller.signal.aborted) return false;
+        if (!target) throw new RoomsError('BAD_REQUEST');
+        address.current = target;
+      }
+      const next = new RoomsService(lan ? address.current : undefined);
+      const session = await next.identity(controller.signal);
+      if (controller.signal.aborted) return false;
+      setService(next);
+      if (lan) void saveOrigin(next.origin);
       setGuest(session);
       setStatus('ready');
       return true;
     } catch (failure) {
+      if (controller.signal.aborted) return false;
+      if (lan && address.current) setService(new RoomsService(address.current));
       setError(failure instanceof RoomsError ? failure.code : 'NETWORK');
       setStatus('error');
       return false;
     }
-  }, []);
+  }, [lan]);
 
-  useEffect(() => { void readOrigin().then(saved => connect(saved)); }, [connect]);
+  useEffect(() => {
+    void load();
+    return () => { attempt.current?.abort(); };
+  }, [load]);
 
-  return { service, guest, origin, status, error, connect };
+  const connect = (input?: string) => {
+    setStatus('loading');
+    setError('');
+    setGuest(null);
+    return load(input);
+  };
+
+  return { service, guest, origin: service.origin, status, error, connect };
 }
 
 const noopSubscribe = () => () => {};
 
 /** 一个房间界面对应一个会话；组件卸载即释放连接。 */
-export function useRoomSession(service: RoomsService | null, guest: GuestSession | null) {
+export function useRoomSession(service: RoomsService | null, guest: RoomIdentity | null) {
   const session = useMemo(
     () => (service && guest ? new RoomSession(service, guest) : null),
     [service, guest],

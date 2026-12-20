@@ -167,7 +167,8 @@ function useSession() {
 export function GameLayout() {
   const path=usePathname();
   // The web console has a separate login. Native access follows the signed-in account.
-  const publicRoute=path==='/login' || path==='/register' || (Platform.OS==='web' && path==='/admin');
+  const publicRoute=path==='/login' || path==='/register' || path==='/rooms/lan' ||
+    (Platform.OS==='web' && path==='/admin');
   const auth=useAuthGate(path,!publicRoute);
   const [dialog,setDialog]=useState<Session['dialog']>(null);
   const [hold,setHold]=useState(false);
@@ -568,9 +569,9 @@ export function HomeScreen() {
       </Pressable>
       <View style={[entryStyles.group,columns && {flex:1,justifyContent:'center'},{backgroundColor:colors.surface}]}>
         <EntryRow title="残局库" icon="book" detail="残局练习、AI 实战与棋力测试" onPress={()=>router.push('/endgames')} divider/>
-        <EntryRow title="联网对弈" icon="users" detail="同一局域网两台设备，用房间号或邀请链接对弈"
+        <EntryRow title="联网对弈" icon="users" detail="登录游戏账号，用房间号或邀请链接对弈"
           onPress={()=>router.push('/rooms')} divider/>
-        <EntryRow title="局域网对弈" icon="target" detail="同一 WiFi 自动发现（即将开放）"
+        <EntryRow title="局域网对弈" icon="target" detail="连接同一局域网内的房间服务"
           onPress={()=>router.push('/rooms/lan')} divider/>
         <EntryRow title="双人对弈" icon="users" detail={resumeLocal?'继续上一局 · 第 '+game.length+' 手':'两位玩家在同一设备轮流走棋'}
           onPress={()=>entry.choose({mode:'local'},true)} divider/>

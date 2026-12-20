@@ -9,8 +9,11 @@ import {
 export interface Guest {
   id: string;
   nickname: string;
+  /** Private account scope for archives. Never part of the public profile. */
+  readerScope?: string;
   room?: Room;
 }
+export const readerKey = (guest: Guest, token: string) => guest.readerScope ? `${guest.readerScope}:${token}` : token;
 export interface Peer {
   guest: Guest;
   send: (data: Fields) => void;
@@ -104,6 +107,15 @@ export class Room {
     };
   }
 
+  seatFor(guest: Guest) {
+    const member = this.members.get(guest.id);
+    if (this.closed || member?.guest !== guest) return;
+    return {
+      roomId: this.roomId, code: this.code, memberId: guest.id, resumeToken: member.resumeToken,
+      gameId: this.game?.header.gameId, ...(guest === this.host ? { invite: this.invite } : {}),
+    };
+  }
+
   private broadcast(data: Fields) {
     for (const m of this.members.values()) m.peer?.send(data);
   }
@@ -127,7 +139,7 @@ export class Room {
     };
     if (this.game) {
       member.readToken = secret();
-      this.store.grant(this.game.header.gameId, member.readToken);
+      this.store.grant(this.game.header.gameId, readerKey(guest, member.readToken));
     }
     guest.room = this;
     this.members.set(guest.id, member);
@@ -175,6 +187,7 @@ export class Room {
 
   private reject(app: Application, reason: string) {
     this.applications.delete(app.applicationId);
+    this.members.get(this.host.id)?.peer?.send({ type: 'APPLICATION_CLOSED', applicationId: app.applicationId });
     const { guest } = app.peer;
     if (!this.members.has(guest.id)) guest.room = undefined;
     app.peer.send({ type: 'REJECTED', applicationId: app.applicationId, reason });
@@ -316,7 +329,7 @@ export class Room {
     const members = [...this.members.values()];
     const tokens = members.map(() => secret());
     try {
-      this.game = new Game(this.store, header, tokens, at, {
+      this.game = new Game(this.store, header, members.map((m, i) => readerKey(m.guest, tokens[i])), at, {
         broadcast: message => this.broadcast(message),
         connected: side => !!this.members.get(header.players[side].id)?.peer,
         mismatch: () => this.stats.mismatches++,
