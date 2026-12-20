@@ -36,12 +36,21 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "ajv": "8",
+    "ajv-formats": "3",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~58.0.4",
+    "js-yaml": "4.3.2",
+    "marked": "^18.4.2",
     "playwright-core": "^1.64.1",
     "typescript": "~6.0.3"
   },
   "scripts": {
+    "docs:sync": "node scripts/documents/build.mjs --write",
+    "docs:check": "node scripts/documents/build.mjs --check",
+    "docs:test": "node --test scripts/documents/*.test.mjs",
+    "verify:docs": "node scripts/verify-documents.mjs",
+    "verify:api": "node scripts/verify-api.mjs",
     "tablebase:build": "node scripts/build-tablebase.mjs",
     "tablebase:study": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-tablebase-study.mjs",
     "tablebase:benchmark": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/benchmark-tablebase.mjs",

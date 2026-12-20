@@ -2,6 +2,12 @@ import Svg, { Path } from 'react-native-svg';
 import { Platform } from 'react-native';
 
 const paths = {
+  bookmark: 'M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z',
+  saved: 'M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1zM9 10l2 2 4-4',
+  copy: 'M10 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1',
+  close: 'M6 6l12 12M18 6 6 18',
+  code: 'm7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16',
+  top: 'M5 4h14M12 21V8m-6 6 6-6 6 6',
   home: 'M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z',
   book: 'M12 6c-2-2-6-2.5-9-1.5V20c3-1 7-.5 9 1 2-1.5 6-2 9-1V4.5C18 3.5 14 4 12 6zm0 0v15',
   folder: 'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',

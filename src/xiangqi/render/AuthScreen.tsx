@@ -176,7 +176,10 @@ export function AuthScreen({ mode = 'login' }: { mode?: 'login' | 'register' }) 
         <AppIcon name="back" color={colors.accent} size={19}/><Text style={{ color: colors.accent }}>返回</Text>
       </Pressable>
       <Text style={[styles.navTitle, { color: colors.text }]}>{isRegister ? '注册账号' : '登录账号'}</Text>
-      <View style={styles.navButton}/>
+      <Pressable accessibilityRole="button" accessibilityLabel="文档中心" style={styles.navButton}
+        disabled={busy || !!redirect} onPress={() => router.push('/docs')}>
+        <AppIcon name="book" color={colors.accent} size={18}/><Text style={{ color: colors.accent }}>文档</Text>
+      </Pressable>
     </View>
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>

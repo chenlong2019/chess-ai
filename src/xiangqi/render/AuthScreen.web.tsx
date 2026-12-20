@@ -144,6 +144,9 @@ export function AuthScreen({mode='login'}:{mode?:'login'|'register'}) {
             onClick={()=>router.push(`/register?next=${encodeURIComponent(destination)}` as never)}>还没有账号？去注册</button>
             : <button type="button" onClick={()=>router.push(`/login?next=${encodeURIComponent(destination)}` as never)}>已有账号？去登录</button>}
         </form>}
+        <button type="button" disabled={busy} onClick={()=>router.push('/docs')}>
+          <AppIcon name="book" size={18} color="currentColor"/>文档中心
+        </button>
       </section>
     </div>
     {toast && <div className={`ar-toast ar-toast-${toast.type}`} role={toast.type==='error'?'alert':'status'}

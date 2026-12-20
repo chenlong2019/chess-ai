@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import {
   adminRequest,
   jobStates,
@@ -85,6 +85,10 @@ function Console({ admin, expired }: { admin: Admin; expired: (message?: string)
               {sections[key].name}
             </button>
           ))}
+          <button onClick={() => router.push('/docs')} aria-label="文档中心">
+            <Icon name="book" size={19} />
+            文档中心
+          </button>
         </nav>
         <div className="ac-identity">
           <div>

@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -407,6 +408,7 @@ export function Workspace({
             <Action label="下一页" disabled={loading || page >= pages} press={() => go(page + 1)} />
           </View>
         )}
+        <Action label="文档中心" icon="book" disabled={m.busy} press={() => router.push('/docs')} />
       </ScrollView>
       <View style={[s.row, styles.account, { borderTopColor: c.separator }]}>
         <View style={s.flex}>

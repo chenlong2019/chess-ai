@@ -168,7 +168,7 @@ export function GameLayout() {
   const path=usePathname();
   // The web console has a separate login. Native access follows the signed-in account.
   const publicRoute=path==='/login' || path==='/register' || path==='/rooms/lan' ||
-    (Platform.OS==='web' && path==='/admin');
+    path==='/docs' || path.startsWith('/docs/') || (Platform.OS==='web' && path==='/admin');
   const auth=useAuthGate(path,!publicRoute);
   const [dialog,setDialog]=useState<Session['dialog']>(null);
   const [hold,setHold]=useState(false);
@@ -739,6 +739,7 @@ export function ProfileScreen(){
     <View style={styles.infoRow}><Text>胜率</Text><Text style={styles.status}>{total?Math.round(counts[0]*100/total):0}%</Text></View>
     <View style={styles.infoRow}><Text>最长连胜</Text><Text style={styles.status}>{longest} 局</Text></View></View>
     {!!error && <Text>{error}</Text>}<Button label="偏好设置" onPress={()=>router.push('/preferences')}/>
+    <Button label="文档中心" onPress={()=>router.push('/docs')}/>
     <Text style={styles.recordDate}>中国象棋 · V1.0</Text>
     {account && <Pressable accessibilityRole="button" accessibilityLabel="退出登录" disabled={accountBusy}
       accessibilityState={{disabled:accountBusy}} onPress={()=>void logoutAccount()}

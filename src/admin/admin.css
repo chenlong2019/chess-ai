@@ -53,6 +53,7 @@
 .ac-login form { display:grid; gap:19px; margin-top:32px; }
 .ac-login .ac-input input { min-height:46px; }
 .ac-login .ac-primary { min-height:48px; margin-top:6px; font-size:16px; }
+.ac-links { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
 .ac-root .ac-return { margin-top:18px; margin-left:-8px; font-size:13px; }
 .ac-first { max-width:452px; padding:30px; }
 .ac-first>.ac-brand { border-bottom:1px solid var(--line); padding-bottom:20px; margin-bottom:22px; }
@@ -187,6 +188,10 @@
   .ac-root dialog { padding:21px; }
   .ac-op-actions button { min-height:44px; }
   .ac-root .ac-target code { word-break:break-all; }
+}
+@media (max-width:450px) {
+  .ac-rail nav button { padding-inline:2px; gap:2px; }
+  .ac-rail nav button svg { display:none; }
 }
 @media (max-width:370px) {
   .ac-gate { padding:12px; }

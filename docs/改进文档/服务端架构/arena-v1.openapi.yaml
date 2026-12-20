@@ -1,0 +1,505 @@
+openapi: 3.1.0
+info:
+  title: 中国象棋 · 云端 AI 对弈
+  version: 1.0.0-draft
+  description: |
+    V1 联调草案。只描述拟新增的同源接口。原有引擎、只读棋谱和局域网房间协议保持独立。
+    私人数据按当前登录账号隔离。写操作需要校验 Origin 和 X-XQ-Client。
+    批次进度由服务端推进。网页断开不会暂停任务。
+servers:
+  - url: /api/v1
+security:
+  - sessionCookie: []
+tags:
+  - name: 会话
+  - name: 批次
+  - name: 观战
+paths:
+  /capabilities:
+    get:
+      tags: [会话]
+      operationId: getArenaCapabilities
+      summary: 获取功能开关、当前登录状态和云端资源上限
+      security:
+        - {}
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 未启用或依赖不可用时返回受限能力。此响应禁止共享缓存。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Capabilities' }
+              example: { enabled: true, authenticated: true, acceptNew: true, maxThreads: { cpp: 2, pikafish: 2 } }
+        default: { $ref: '#/components/responses/Error' }
+  /session:
+    post:
+      tags: [会话]
+      operationId: createSession
+      summary: 登录预置试用账号
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/Client' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password]
+              properties:
+                username: { type: string, minLength: 1, maxLength: 100 }
+                password: { type: string, format: password, writeOnly: true, minLength: 1, maxLength: 256 }
+      responses:
+        '204':
+          description: 登录成功，轮换旧会话
+          headers:
+            Set-Cookie:
+              description: __Host-xq_session，Secure、HttpOnly、SameSite=Strict、Path=/，不设置 Domain
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Backoff' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [会话]
+      operationId: deleteSession
+      summary: 注销当前会话
+      parameters:
+        - { $ref: '#/components/parameters/Client' }
+      responses:
+        '204':
+          description: 会话已撤销并清除 Cookie。已创建的云任务继续运行。
+          headers:
+            Set-Cookie:
+              description: 以相同作用域清除 __Host-xq_session
+              schema: { type: string }
+        default: { $ref: '#/components/responses/Error' }
+  /arena/batches:
+    post:
+      tags: [批次]
+      operationId: createBatch
+      summary: 创建一个串行执行的云端批次
+      parameters:
+        - { $ref: '#/components/parameters/Client' }
+        - { $ref: '#/components/parameters/Idempotency' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Config' }
+            example:
+              A: { engine: cpp, threads: 2, timeMs: 1000 }
+              B: { engine: pikafish, threads: 2, timeMs: 1000 }
+              judge: { engine: pikafish, threads: 2, timeMs: 300 }
+              games: 1
+              maxPlies: 8
+              alternate: true
+      responses:
+        '201':
+          description: 批次已创建，重放相同命令返回原回执
+          headers:
+            Location:
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Batch' }
+              example:
+                id: 4b8b1294-5f88-4335-b9ae-48b88e8e4711
+                createdAt: '2026-12-18T05:00:00Z'
+                status: queued
+                revision: 0
+                controlVersion: 0
+                currentNumber: 1
+                config:
+                  A: { engine: cpp, threads: 2, timeMs: 1000 }
+                  B: { engine: pikafish, threads: 2, timeMs: 1000 }
+                  judge: { engine: pikafish, threads: 2, timeMs: 300 }
+                  games: 1
+                  maxPlies: 8
+                  alternate: true
+                standings: { A: 0, B: 0, draws: 0, completed: 0 }
+                rulesVersion: arena-1
+                gradeVersion: trend-1
+                error: null
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Backoff' }
+        '503': { $ref: '#/components/responses/Backoff' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      tags: [批次]
+      operationId: listBatches
+      summary: 按创建时间和 ID 倒序分页查询本账号的批次
+      parameters:
+        - name: cursor
+          in: query
+          description: 上一页返回的不透明游标。第一页不传。
+          schema: { type: string, minLength: 1, maxLength: 512 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: 仅含批次摘要
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Batch' } }
+                  nextCursor: { type: [string, 'null'] }
+        default: { $ref: '#/components/responses/Error' }
+  /arena/batches/{batchId}:
+    parameters:
+      - { $ref: '#/components/parameters/BatchId' }
+    get:
+      tags: [观战]
+      operationId: getBatch
+      summary: 读取同一版本的批次与已开始对局摘要
+      parameters:
+        - name: If-None-Match
+          in: header
+          schema: { type: string }
+      responses:
+        '200':
+          description: games 按局号升序排列。客户端根据 config 补出未开始的卡片。
+          headers:
+            ETag:
+              description: 由批次 ID 与 revision 生成，按账号鉴权后才比较
+              schema: { type: string }
+            Cache-Control:
+              schema: { type: string, example: 'private, no-cache' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [batch, games]
+                properties:
+                  batch: { $ref: '#/components/schemas/Batch' }
+                  games:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: '#/components/schemas/GameSummary' }
+        '304':
+          description: 当前账号有权读取且摘要未变化，无响应体
+          headers:
+            ETag:
+              schema: { type: string }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /arena/batches/{batchId}/actions:
+    parameters:
+      - { $ref: '#/components/parameters/BatchId' }
+    post:
+      tags: [批次]
+      operationId: controlBatch
+      summary: 暂停、继续、重试失败步骤或停止
+      parameters:
+        - { $ref: '#/components/parameters/Client' }
+        - { $ref: '#/components/parameters/Idempotency' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action, controlVersion]
+              properties:
+                action: { type: string, enum: [pause, resume, retry, stop] }
+                controlVersion: { $ref: '#/components/schemas/Counter' }
+            example: { action: pause, controlVersion: 0 }
+      responses:
+        '200':
+          description: 事务提交后的批次摘要。重放返回保存的回执，最新进度另行查询。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Batch' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/Backoff' }
+        '503': { $ref: '#/components/responses/Backoff' }
+        default: { $ref: '#/components/responses/Error' }
+  /arena/batches/{batchId}/games/{number}/steps:
+    parameters:
+      - { $ref: '#/components/parameters/BatchId' }
+      - name: number
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1, maximum: 100 }
+    get:
+      tags: [观战]
+      operationId: listGameSteps
+      summary: 读取该局的一段已提交步骤
+      description: |
+        返回 (after, through] 内按 seq 递增的结果。要求 0 ≤ after ≤ through ≤ lastSeq。
+        截止序号来自同一份批次快照。每一页沿用 through，读完后再取新摘要。
+      parameters:
+        - name: after
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 2001, default: 0 }
+        - name: through
+          in: query
+          required: true
+          schema: { type: integer, minimum: 0, maximum: 2001 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 256, default: 128 }
+      responses:
+        '200':
+          description: 固定上界内的已提交步骤，nextAfter 为空表示读完该快照。示例请求为 after=0、through=17、limit=2。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StepPage' }
+              example:
+                through: 17
+                nextAfter: 2
+                items:
+                  - seq: 1
+                    role: judge
+                    requestId: demo-01
+                    point:
+                      ply: 0
+                      engine: pikafish
+                      depth: 16
+                      redScore: 18
+                      workers: 2
+                      elapsedMs: 316
+                      nodes: 272160
+                      proven: false
+                      move: { from: { col: 1, row: 7 }, to: { col: 4, row: 7 }, name: 炮8平5 }
+                  - seq: 2
+                    role: A
+                    requestId: demo-02
+                    point:
+                      ply: 0
+                      engine: cpp
+                      depth: 9
+                      redScore: 58
+                      workers: 2
+                      elapsedMs: 1000
+                      nodes: 757958
+                      proven: false
+                      move: { from: { col: 1, row: 9 }, to: { col: 2, row: 7 }, name: 马8进7 }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-xq_session
+  parameters:
+    Client:
+      name: X-XQ-Client
+      in: header
+      required: true
+      description: 网页同源写请求标记，服务端还须校验 Origin
+      schema: { type: string, const: web }
+    Idempotency:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 每次新操作生成一个 UUID。同一请求的重试使用原键。
+      schema: { type: string, format: uuid }
+    BatchId:
+      name: batchId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Error:
+      description: 参数格式错误、未登录、来源受限、能力不符或内部错误。响应不得包含内部堆栈。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: 资源不存在、未开局或当前账号无权查看
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: 幂等键内容冲突、控制版本落后或当前状态不接受该命令
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Backoff:
+      description: 超出配额、资源繁忙或依赖暂不可用
+      headers:
+        Retry-After:
+          description: 建议等待的秒数
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: ENGINE_BUSY, message: 计算资源繁忙，请稍后重试, requestId: req-demo-01 }
+  schemas:
+    ApiError:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code: { type: string, pattern: '^[A-Z][A-Z0-9_]*$' }
+        message: { type: string }
+        requestId: { type: string, minLength: 1 }
+    Counter: { type: integer, minimum: 0 }
+    Engine: { type: string, enum: [cpp, pikafish] }
+    Seat: { type: string, enum: [A, B] }
+    Board:
+      type: string
+      description: 10 行十六进制棋子编码，第 0 行为黑方底线
+      pattern: '^[0-9a-e]{9}(/[0-9a-e]{9}){9}$'
+    Square:
+      type: object
+      required: [col, row]
+      properties:
+        col: { type: integer, minimum: 0, maximum: 8 }
+        row: { type: integer, minimum: 0, maximum: 9 }
+    Move:
+      type: object
+      required: [from, to, name]
+      properties:
+        from: { $ref: '#/components/schemas/Square' }
+        to: { $ref: '#/components/schemas/Square' }
+        name: { type: string }
+    Capabilities:
+      type: object
+      required: [enabled, authenticated, acceptNew, maxThreads]
+      properties:
+        enabled: { type: boolean }
+        authenticated: { type: boolean }
+        acceptNew: { type: boolean }
+        maxThreads:
+          type: object
+          description: 对应引擎的允许上限，0 表示暂不可用
+          required: [cpp, pikafish]
+          properties:
+            cpp: { type: integer, minimum: 0, maximum: 32 }
+            pikafish: { type: integer, minimum: 0, maximum: 32 }
+    Settings:
+      type: object
+      additionalProperties: false
+      required: [engine, threads, timeMs]
+      properties:
+        engine: { $ref: '#/components/schemas/Engine' }
+        threads:
+          type: integer
+          minimum: 1
+          maximum: 32
+          description: 还须满足 capabilities.maxThreads 中该引擎的实时上限
+        timeMs: { type: integer, minimum: 50, maximum: 60000 }
+    Config:
+      type: object
+      additionalProperties: false
+      required: [A, B, judge, games, maxPlies, alternate]
+      properties:
+        A: { $ref: '#/components/schemas/Settings' }
+        B: { $ref: '#/components/schemas/Settings' }
+        judge: { $ref: '#/components/schemas/Settings' }
+        games: { type: integer, minimum: 1, maximum: 100 }
+        maxPlies: { type: integer, minimum: 1, maximum: 1000 }
+        alternate: { type: boolean, description: 首局 A 执红，启用时偶数局 B 执红 }
+    Standings:
+      type: object
+      required: [A, B, draws, completed]
+      properties:
+        A: { $ref: '#/components/schemas/Counter' }
+        B: { $ref: '#/components/schemas/Counter' }
+        draws: { $ref: '#/components/schemas/Counter' }
+        completed: { $ref: '#/components/schemas/Counter' }
+    Batch:
+      type: object
+      required: [id, createdAt, status, revision, controlVersion, currentNumber, config, standings, rulesVersion, gradeVersion, error]
+      properties:
+        id: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        status: { type: string, enum: [queued, running, paused, failed, stopped, done] }
+        revision:
+          $ref: '#/components/schemas/Counter'
+          description: 任何摘要可见的变化均递增
+        controlVersion:
+          $ref: '#/components/schemas/Counter'
+          description: 用户控制、失败或完成时递增，常规落子与评估不递增
+        currentNumber: { type: integer, minimum: 1, maximum: 100, description: 当前或最后一局的局号 }
+        config: { $ref: '#/components/schemas/Config' }
+        standings: { $ref: '#/components/schemas/Standings' }
+        rulesVersion: { type: string }
+        gradeVersion: { type: string }
+        waitReason: { type: string }
+        error:
+          oneOf:
+            - { $ref: '#/components/schemas/ApiError' }
+            - { type: 'null' }
+    GameSummary:
+      type: object
+      description: V1 使用标准开局、红先、无预设开局。当前棋盘仅用于缩略图，回放由步骤重建。
+      required: [id, number, red, black, ply, lastSeq, board, turn, result, reason, lastMove, redScore, grade]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer, minimum: 1, maximum: 100 }
+        red: { $ref: '#/components/schemas/Seat' }
+        black: { $ref: '#/components/schemas/Seat' }
+        ply: { type: integer, minimum: 0, maximum: 1000 }
+        lastSeq: { type: integer, minimum: 0, maximum: 2001 }
+        board: { $ref: '#/components/schemas/Board' }
+        turn: { type: string, enum: [red, black] }
+        result: { type: string, enum: ['*', '1-0', '0-1', '1/2-1/2'] }
+        reason: { type: [string, 'null'] }
+        lastMove:
+          oneOf:
+            - { $ref: '#/components/schemas/Move' }
+            - { type: 'null' }
+        redScore: { type: [number, 'null'], description: 当前局面的评估分，待评估或无分时为 null }
+        grade: { enum: [官招, 优, 良, 中, 差, 错, 未评级, null] }
+    Point:
+      type: object
+      description: 以当前搜索前已走的手数编号。分数统一为红方视角，禁着表在 JSON 中使用键值对数组。
+      required: [ply, redScore, depth]
+      properties:
+        ply: { type: integer, minimum: 0, maximum: 1000 }
+        redScore: { type: [number, 'null'] }
+        depth: { $ref: '#/components/schemas/Counter' }
+        engine: { $ref: '#/components/schemas/Engine' }
+        move: { $ref: '#/components/schemas/Move' }
+        elapsedMs: { type: number, minimum: 0 }
+        nodes: { $ref: '#/components/schemas/Counter' }
+        workers: { $ref: '#/components/schemas/Counter' }
+        forced: { type: boolean }
+        proven: { type: boolean }
+        terminal: { type: string }
+        banned:
+          type: array
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            prefixItems:
+              - { type: integer, minimum: 0, maximum: 8099 }
+              - { type: string }
+    Step:
+      type: object
+      description: judge 的序号为 2 × ply + 1，选手序号为 2 × ply + 2。选手步骤必有 move。
+      required: [seq, role, requestId, point]
+      properties:
+        seq: { type: integer, minimum: 1, maximum: 2001 }
+        role: { type: string, enum: [A, B, judge] }
+        requestId: { type: string }
+        point: { $ref: '#/components/schemas/Point' }
+      allOf:
+        - if:
+            properties:
+              role: { enum: [A, B] }
+          then:
+            properties:
+              point: { type: object, required: [move] }
+    StepPage:
+      type: object
+      required: [through, nextAfter, items]
+      properties:
+        through: { type: integer, minimum: 0, maximum: 2001 }
+        nextAfter: { type: [integer, 'null'], minimum: 1, maximum: 2001 }
+        items:
+          type: array
+          maxItems: 256
+          items: { $ref: '#/components/schemas/Step' }

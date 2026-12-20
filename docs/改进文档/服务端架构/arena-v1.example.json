@@ -1,0 +1,662 @@
+{
+  "create": {
+    "A": {
+      "engine": "cpp",
+      "threads": 2,
+      "timeMs": 1000
+    },
+    "B": {
+      "engine": "pikafish",
+      "threads": 2,
+      "timeMs": 1000
+    },
+    "judge": {
+      "engine": "pikafish",
+      "threads": 2,
+      "timeMs": 300
+    },
+    "games": 1,
+    "maxPlies": 8,
+    "alternate": true
+  },
+  "snapshot": {
+    "batch": {
+      "id": "4b8b1294-5f88-4335-b9ae-48b88e8e4711",
+      "createdAt": "2026-12-18T05:00:00Z",
+      "status": "done",
+      "revision": 18,
+      "controlVersion": 1,
+      "currentNumber": 1,
+      "config": {
+        "A": {
+          "engine": "cpp",
+          "threads": 2,
+          "timeMs": 1000
+        },
+        "B": {
+          "engine": "pikafish",
+          "threads": 2,
+          "timeMs": 1000
+        },
+        "judge": {
+          "engine": "pikafish",
+          "threads": 2,
+          "timeMs": 300
+        },
+        "games": 1,
+        "maxPlies": 8,
+        "alternate": true
+      },
+      "standings": {
+        "A": 0,
+        "B": 0,
+        "draws": 1,
+        "completed": 1
+      },
+      "rulesVersion": "arena-1",
+      "gradeVersion": "trend-1",
+      "error": null
+    },
+    "games": [
+      {
+        "id": "650163d2-4445-4980-9275-89aa74e7072c",
+        "number": 1,
+        "red": "A",
+        "black": "B",
+        "ply": 8,
+        "lastSeq": 17,
+        "board": "80abcba08/000000000/0d90009d0/e000e000e/00e000e00/000000060/707070707/062000200/000040000/103054301",
+        "turn": "red",
+        "result": "1/2-1/2",
+        "reason": "和棋 · 达到 8 手上限",
+        "lastMove": {
+          "from": {
+            "col": 1,
+            "row": 0
+          },
+          "to": {
+            "col": 2,
+            "row": 2
+          },
+          "name": "马2进3"
+        },
+        "redScore": -44,
+        "grade": "官招"
+      }
+    ]
+  },
+  "pages": [
+    {
+      "query": {
+        "after": 0,
+        "through": 17,
+        "limit": 6
+      },
+      "response": {
+        "through": 17,
+        "nextAfter": 6,
+        "items": [
+          {
+            "seq": 1,
+            "role": "judge",
+            "requestId": "demo-01",
+            "point": {
+              "ply": 0,
+              "engine": "pikafish",
+              "depth": 16,
+              "redScore": 18,
+              "workers": 2,
+              "elapsedMs": 316,
+              "nodes": 272160,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 1,
+                  "row": 7
+                },
+                "to": {
+                  "col": 4,
+                  "row": 7
+                },
+                "name": "炮8平5"
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "role": "A",
+            "requestId": "demo-02",
+            "point": {
+              "ply": 0,
+              "engine": "cpp",
+              "depth": 9,
+              "redScore": 58,
+              "workers": 2,
+              "elapsedMs": 1000,
+              "nodes": 757958,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 1,
+                  "row": 9
+                },
+                "to": {
+                  "col": 2,
+                  "row": 7
+                },
+                "name": "马8进7"
+              }
+            }
+          },
+          {
+            "seq": 3,
+            "role": "judge",
+            "requestId": "demo-03",
+            "point": {
+              "ply": 1,
+              "engine": "pikafish",
+              "depth": 17,
+              "redScore": 8,
+              "workers": 2,
+              "elapsedMs": 304,
+              "nodes": 239296,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 2,
+                  "row": 3
+                },
+                "to": {
+                  "col": 2,
+                  "row": 4
+                },
+                "name": "卒3进1"
+              }
+            }
+          },
+          {
+            "seq": 4,
+            "role": "B",
+            "requestId": "demo-04",
+            "point": {
+              "ply": 1,
+              "engine": "pikafish",
+              "depth": 22,
+              "redScore": 5,
+              "workers": 2,
+              "elapsedMs": 1024,
+              "nodes": 870354,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 2,
+                  "row": 3
+                },
+                "to": {
+                  "col": 2,
+                  "row": 4
+                },
+                "name": "卒3进1"
+              }
+            }
+          },
+          {
+            "seq": 5,
+            "role": "judge",
+            "requestId": "demo-05",
+            "point": {
+              "ply": 2,
+              "engine": "pikafish",
+              "depth": 17,
+              "redScore": 1,
+              "workers": 2,
+              "elapsedMs": 301,
+              "nodes": 170322,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 7,
+                  "row": 7
+                },
+                "to": {
+                  "col": 4,
+                  "row": 7
+                },
+                "name": "炮2平5"
+              }
+            }
+          },
+          {
+            "seq": 6,
+            "role": "A",
+            "requestId": "demo-06",
+            "point": {
+              "ply": 2,
+              "engine": "cpp",
+              "depth": 8,
+              "redScore": 28,
+              "workers": 2,
+              "elapsedMs": 1000,
+              "nodes": 633514,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 7,
+                  "row": 9
+                },
+                "to": {
+                  "col": 6,
+                  "row": 7
+                },
+                "name": "马2进3"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "query": {
+        "after": 6,
+        "through": 17,
+        "limit": 6
+      },
+      "response": {
+        "through": 17,
+        "nextAfter": 12,
+        "items": [
+          {
+            "seq": 7,
+            "role": "judge",
+            "requestId": "demo-07",
+            "point": {
+              "ply": 3,
+              "engine": "pikafish",
+              "depth": 17,
+              "redScore": 2,
+              "workers": 2,
+              "elapsedMs": 301,
+              "nodes": 218767,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 1,
+                  "row": 0
+                },
+                "to": {
+                  "col": 2,
+                  "row": 2
+                },
+                "name": "马2进3"
+              }
+            }
+          },
+          {
+            "seq": 8,
+            "role": "B",
+            "requestId": "demo-08",
+            "point": {
+              "ply": 3,
+              "engine": "pikafish",
+              "depth": 21,
+              "redScore": -3,
+              "workers": 2,
+              "elapsedMs": 1001,
+              "nodes": 615069,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 6,
+                  "row": 3
+                },
+                "to": {
+                  "col": 6,
+                  "row": 4
+                },
+                "name": "卒7进1"
+              }
+            }
+          },
+          {
+            "seq": 9,
+            "role": "judge",
+            "requestId": "demo-09",
+            "point": {
+              "ply": 4,
+              "engine": "pikafish",
+              "depth": 18,
+              "redScore": 3,
+              "workers": 2,
+              "elapsedMs": 302,
+              "nodes": 191936,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 7,
+                  "row": 7
+                },
+                "to": {
+                  "col": 8,
+                  "row": 7
+                },
+                "name": "炮2平1"
+              }
+            }
+          },
+          {
+            "seq": 10,
+            "role": "A",
+            "requestId": "demo-10",
+            "point": {
+              "ply": 4,
+              "engine": "cpp",
+              "depth": 9,
+              "redScore": 92,
+              "workers": 2,
+              "elapsedMs": 1000,
+              "nodes": 718753,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 7,
+                  "row": 7
+                },
+                "to": {
+                  "col": 7,
+                  "row": 5
+                },
+                "name": "炮2进2"
+              }
+            }
+          },
+          {
+            "seq": 11,
+            "role": "judge",
+            "requestId": "demo-11",
+            "point": {
+              "ply": 5,
+              "engine": "pikafish",
+              "depth": 17,
+              "redScore": -35,
+              "workers": 2,
+              "elapsedMs": 303,
+              "nodes": 234555,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 7,
+                  "row": 0
+                },
+                "to": {
+                  "col": 6,
+                  "row": 2
+                },
+                "name": "马8进7"
+              }
+            }
+          },
+          {
+            "seq": 12,
+            "role": "B",
+            "requestId": "demo-12",
+            "point": {
+              "ply": 5,
+              "engine": "pikafish",
+              "depth": 19,
+              "redScore": -30,
+              "workers": 2,
+              "elapsedMs": 1002,
+              "nodes": 910742,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 7,
+                  "row": 0
+                },
+                "to": {
+                  "col": 6,
+                  "row": 2
+                },
+                "name": "马8进7"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "query": {
+        "after": 12,
+        "through": 17,
+        "limit": 6
+      },
+      "response": {
+        "through": 17,
+        "nextAfter": null,
+        "items": [
+          {
+            "seq": 13,
+            "role": "judge",
+            "requestId": "demo-13",
+            "point": {
+              "ply": 6,
+              "engine": "pikafish",
+              "depth": 18,
+              "redScore": -28,
+              "workers": 2,
+              "elapsedMs": 300,
+              "nodes": 292863,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 6,
+                  "row": 9
+                },
+                "to": {
+                  "col": 4,
+                  "row": 7
+                },
+                "name": "相3进5"
+              }
+            }
+          },
+          {
+            "seq": 14,
+            "role": "A",
+            "requestId": "demo-14",
+            "point": {
+              "ply": 6,
+              "engine": "cpp",
+              "depth": 8,
+              "redScore": 51,
+              "workers": 2,
+              "elapsedMs": 1000,
+              "nodes": 995598,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 3,
+                  "row": 9
+                },
+                "to": {
+                  "col": 4,
+                  "row": 8
+                },
+                "name": "仕6进5"
+              }
+            }
+          },
+          {
+            "seq": 15,
+            "role": "judge",
+            "requestId": "demo-15",
+            "point": {
+              "ply": 7,
+              "engine": "pikafish",
+              "depth": 17,
+              "redScore": -57,
+              "workers": 2,
+              "elapsedMs": 300,
+              "nodes": 230762,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 1,
+                  "row": 0
+                },
+                "to": {
+                  "col": 2,
+                  "row": 2
+                },
+                "name": "马2进3"
+              }
+            }
+          },
+          {
+            "seq": 16,
+            "role": "B",
+            "requestId": "demo-16",
+            "point": {
+              "ply": 7,
+              "engine": "pikafish",
+              "depth": 19,
+              "redScore": -52,
+              "workers": 2,
+              "elapsedMs": 1001,
+              "nodes": 991031,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 1,
+                  "row": 0
+                },
+                "to": {
+                  "col": 2,
+                  "row": 2
+                },
+                "name": "马2进3"
+              }
+            }
+          },
+          {
+            "seq": 17,
+            "role": "judge",
+            "requestId": "demo-17",
+            "point": {
+              "ply": 8,
+              "engine": "pikafish",
+              "depth": 18,
+              "redScore": -44,
+              "workers": 2,
+              "elapsedMs": 304,
+              "nodes": 239649,
+              "proven": false,
+              "move": {
+                "from": {
+                  "col": 7,
+                  "row": 5
+                },
+                "to": {
+                  "col": 0,
+                  "row": 5
+                },
+                "name": "炮2平9"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "record": {
+      "format": "xiangqi-record",
+      "version": 1,
+      "initialTurn": "red",
+      "selfplayOpening": null,
+      "moves": [
+        [
+          "red",
+          1,
+          9,
+          2,
+          7
+        ],
+        [
+          "black",
+          2,
+          3,
+          2,
+          4
+        ],
+        [
+          "red",
+          7,
+          9,
+          6,
+          7
+        ],
+        [
+          "black",
+          6,
+          3,
+          6,
+          4
+        ],
+        [
+          "red",
+          7,
+          7,
+          7,
+          5
+        ],
+        [
+          "black",
+          7,
+          0,
+          6,
+          2
+        ],
+        [
+          "red",
+          3,
+          9,
+          4,
+          8
+        ],
+        [
+          "black",
+          1,
+          0,
+          2,
+          2
+        ]
+      ],
+      "turn": "red",
+      "cursor": 8,
+      "result": "1/2-1/2"
+    },
+    "grades": {
+      "A": {
+        "total": 4,
+        "官招": 1,
+        "优": 1,
+        "良": 2,
+        "中": 0,
+        "差": 0,
+        "错": 0,
+        "未评级": 0
+      },
+      "B": {
+        "total": 4,
+        "官招": 3,
+        "优": 1,
+        "良": 0,
+        "中": 0,
+        "差": 0,
+        "错": 0,
+        "未评级": 0
+      }
+    }
+  }
+}

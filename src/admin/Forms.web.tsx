@@ -89,10 +89,16 @@ export function Login({ notice, enter }: { notice: string; enter: (admin: Admin)
               {busy ? '正在验证…' : '登录后台'}
             </button>
           </form>
-          <button className="ac-text ac-return" onClick={() => router.replace('/' as never)}>
-            <Icon name="back" size={15} />
-            返回象棋首页
-          </button>
+          <div className="ac-links">
+            <button className="ac-text ac-return" onClick={() => router.replace('/' as never)}>
+              <Icon name="back" size={15} />
+              返回象棋首页
+            </button>
+            <button className="ac-text ac-return" disabled={busy} onClick={() => router.push('/docs')}>
+              <Icon name="book" size={16} />
+              文档中心
+            </button>
+          </div>
         </section>
       </div>
     </main>
