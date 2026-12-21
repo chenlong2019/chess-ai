@@ -6,7 +6,7 @@
  * 任何走子规则都不在这里，见 board.ts。
  */
 
-import type { Reveals } from '../../../modules/jieqi-engine/rules';
+import type { Reveals, Role as JieqiRole } from '../../../modules/jieqi-engine/rules';
 
 export type RoomVariant = 'xiangqi' | 'jieqi';
 export const protocolVersion = 1;
@@ -171,7 +171,8 @@ export interface ArchivedGame {
 export interface JieqiArchive extends Omit<ArchivedGame, 'variant' | 'record'> {
   variant: 'jieqi';
   record: {
-    format: 'jieqi-record'; version: 1; initialTurn: 'red'; turn: Color; cursor: number; result: Score;
+    format: 'jieqi-record'; version: 1 | 2; initialTurn: 'red'; turn: Color; cursor: number; result: Score;
+    reviewDeal?: readonly JieqiRole[];
     moves: { side: Color; from: Point; to: Point; reveals: Reveals }[];
   };
 }

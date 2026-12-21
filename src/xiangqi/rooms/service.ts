@@ -108,6 +108,7 @@ export class RoomsService {
   readonly variant: RoomVariant;
   supportsLobby = false;
   supportsApplicationWatch = false;
+  legacyJieqi = false;
   private scope?: string;
   private guestToken?: string;
 
@@ -175,7 +176,10 @@ export class RoomsService {
     type Version = { protocolVersion: number; rulesVersion: number; lobbyVersion?: number; applicationWatch?: boolean };
     if (!this.lan) {
       const user = await this.call<RoomIdentity & Version & { scope: string; variant?: RoomVariant; jieqiVersion?: number }>('/session', { method: 'GET', signal });
-      if (this.variant === 'jieqi' && (user.variant !== 'jieqi' || user.jieqiVersion !== 1)) throw new RoomsError('JIEQI_UNAVAILABLE');
+      if (this.variant === 'jieqi') {
+        if (user.variant !== 'jieqi' || (user.jieqiVersion !== 1 && user.jieqiVersion !== 2)) throw new RoomsError('JIEQI_UNAVAILABLE');
+        this.legacyJieqi = user.jieqiVersion === 1;
+      }
       if (user.protocolVersion !== protocolVersion || user.rulesVersion !== rulesVersion) throw new RoomsError('VERSION_MISMATCH');
       if (!user.scope || !user.guestId || !user.nickname) throw new RoomsError('BAD_JSON');
       this.scope = user.scope;

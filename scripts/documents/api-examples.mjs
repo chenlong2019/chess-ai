@@ -65,7 +65,7 @@ export function addExamples(operations, snapshot) {
       peakMB: 256, rssMB: 192, heapMB: 48, cpuPercent: 7, childRssMB: 48, childCpuPercent: 0, cgroupMB: null,
       sampledChildren: 1, instances: 1, busy: 0, slots: 4 } }, workers: { IDLE: 4 }, tasks: { SUCCEEDED: 1 }, windowSeconds: 3600,
       waiting: [], performance: [{ executorId, attempts: 1, meanMs: 120, p95Ms: 120, timeoutRate: 0, retryRate: 0 }] },
-    getRoomSession: { variant: room.variant, jieqiVersion: 1, guestId: 'player-red', nickname, scope: '<scope>', protocolVersion: 1, rulesVersion: 1, lobbyVersion: 1, applicationWatch: true },
+    getRoomSession: { variant: room.variant, jieqiVersion: 2, guestId: 'player-red', nickname, scope: '<scope>', protocolVersion: 1, rulesVersion: 1, lobbyVersion: 1, applicationWatch: true },
     listRooms: { items: [room], total: 1, offset: 0, limit: 12 },
     createRoom: { ...room, memberId: 'player-red', resumeToken: '<resumeToken>', inviteUrl: 'https://example.invalid/rooms/online',
       invitation: { mode: room.mode, variant: room.variant, roomId: id, code: room.code, inviteToken: '<inviteToken>', expiresAt: Date.parse(createdAt) + 600000 } },

@@ -1,9 +1,12 @@
 import { randomInt } from 'node:crypto';
 import {
-  createGame, FILES, legalTargets, playMove, publicHash, publicReveals, type Position, type Result,
+  createGame, createPublicGame, FILES, jieqiInitialHash, legalTargets, playMove, publicHash, publicReveals,
+  replayPublicMove, revealsForViewer, type Position, type Result,
 } from '../../../modules/jieqi-engine/rules.ts';
 import { check, win, type Fields, type Point } from './protocol.ts';
-import type { Outcome } from './store.ts';
+import type { Header, Move, Outcome } from './store.ts';
+
+export const jieqiVersion = 2;
 
 const square = ([x, y]: Point) => y * FILES + x;
 const reasons: Record<Result['reason'], string> = {
@@ -12,6 +15,26 @@ const reasons: Record<Result['reason'], string> = {
 };
 const allowed = new Set(['type', 'gameId', 'requestId', 'step', 'from', 'to', 'prevHash', 'ai']);
 const point = (at: number): Point => [at % FILES, Math.floor(at / FILES)];
+
+/** The seat comes from the game's immutable roster, never from the request or orientation. */
+export function moveForViewer<T extends Move>(move: T, players: Header['players'], viewerId?: string): T {
+  if (!move.reveals) return move;
+  const reveals = revealsForViewer(move.reveals, !!viewerId && players[move.side].id === viewerId);
+  return reveals === move.reveals ? move : { ...move, reveals };
+}
+
+/** Older SQLite records used a cursor containing private captures. Never export that cursor. */
+export function upgradedCursor(moves: readonly Move[]) {
+  let game = createPublicGame();
+  let cursor = jieqiInitialHash;
+  for (const { from, to, reveals, side } of moves) {
+    const next = side === game.turn && reveals && replayPublicMove(game, square(from), square(to), reveals);
+    check(next, 'RECORD_NOT_FOUND', 404);
+    game = next;
+    cursor = publicHash(game, cursor);
+  }
+  return cursor;
+}
 
 /** Test rooms only. The selector receives no hidden deal, even though it runs on the server. */
 function selectMove(position: Position): [Point, Point] {
@@ -35,6 +58,11 @@ function selectMove(position: Position): [Point, Point] {
 /** One private deal per game. Neither the game object nor its undo snapshots are serializable room data. */
 export class JieqiReferee {
   #game = createGame(() => randomInt(0x100000000) / 0x100000000);
+
+  // Only the terminal storage transaction may request this for offline variations.
+  dealForReview() {
+    return this.#game.deal;
+  }
 
   choose() {
     const { board, turn, result } = this.#game;

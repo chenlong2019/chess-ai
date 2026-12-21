@@ -8,14 +8,14 @@ import { grid, type JieqiRoomBoard } from './online';
 
 type BoardProps = {
   position: PublicGame; width: number; rowHeight: number; flipped: boolean; dark: boolean;
-  motion?: Move | null; onMotionEnd?: (move: Move) => void; onMove?: (from: number, to: number) => void;
+  motion?: Move | null; rewind?: Move | null; onMotionEnd?: (move: Move) => void; onMove?: (from: number, to: number) => void;
 };
 const noop = () => {};
 
-/** Online games and their replays have no access to createGame, the hidden deal or the local save slot. */
-export function PublicBoard({ position, width, rowHeight, flipped, dark, motion = null, onMotionEnd = noop, onMove }: BoardProps) {
+/** Board rendering only needs the visible position. The caller handles live submissions or local review moves. */
+export function PublicBoard({ position, width, rowHeight, flipped, dark, motion = null, rewind, onMotionEnd = noop, onMove }: BoardProps) {
   const { board, turn, moves } = position;
-  const enabled = !!onMove && !motion && !position.result;
+  const enabled = !!onMove && !motion && !rewind && !position.result;
   const surface = useMemo(() => ({ position, enabled, flipped, width }), [position, enabled, flipped, width]);
   const [selection, setSelection] = useState<{ at: number; surface: typeof surface } | null>(null);
   const selected = selection?.surface === surface ? selection.at : null;
@@ -34,7 +34,7 @@ export function PublicBoard({ position, width, rowHeight, flipped, dark, motion 
   return <View style={{ width }}>
     <CaptureRow top pieces={flipped ? captures.black : captures.red} size={size} height={rowHeight} />
     <JieqiBoard board={board} turn={turn} moves={moves} size={width} flipped={flipped} dark={dark}
-      selected={selected} targets={targets} locked={!enabled} onPoint={onPoint} motion={motion} onMotionEnd={onMotionEnd}
+      selected={selected} targets={targets} locked={!enabled} onPoint={onPoint} motion={motion} rewind={rewind} onMotionEnd={onMotionEnd}
       onDrop={enabled ? (from, to) => {
         setSelection(null);
         if (legalTargets(position, from).includes(to)) onMove?.(from, to);

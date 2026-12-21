@@ -71,6 +71,7 @@ export interface RoomSnapshot {
   aiMode: 'once' | 'auto' | null;
   chat: ChatLine[];
   archive: RoomArchive | null;
+  archiveFailed?: boolean;
   /** 一次性提示（房间解散、被移出、对手掉线等）。 */
   notice: string;
   /** 错误码，界面翻译成中文后调用 dismissError 清掉。 */
@@ -516,7 +517,7 @@ export class RoomSession {
     if (!game && this.snapshot.game) {
       this.readToken = '';
       this.rememberGame(undefined);
-      this.patch({ players: null, archive: null, board: opening(this.service.variant), lastMove: null, feedback: null, submitting: false });
+      this.patch({ players: null, archive: null, archiveFailed: false, board: opening(this.service.variant), lastMove: null, feedback: null, submitting: false });
     }
     this.patch({
       connection: 'online', stage: 'room',
@@ -561,11 +562,7 @@ export class RoomSession {
 
   private sideOf(members: MemberView[], settings: RoomSettings): Color | null {
     const players = this.snapshot.players;
-    if (players) {
-      if (players.red.id === this.snapshot.memberId) return 'red';
-      if (players.black.id === this.snapshot.memberId) return 'black';
-      return null;
-    }
+    if (players) return this.seatSide(players);
     const self = members.find(member => member.id === this.snapshot.memberId);
     if (self?.role !== 'player') return null;
     const hostColor = settings.hostColor;
@@ -596,7 +593,7 @@ export class RoomSession {
       settings: this.settings(message.settings),
       countdownMs: countdown ? asNumber(message.countdownMs) : 0,
       initialText: text,
-      side: players ? (players.red.id === this.snapshot.memberId ? 'red' : players.black.id === this.snapshot.memberId ? 'black' : null) : this.snapshot.side,
+      side: this.seatSide(players),
     });
     // 双方各自确认同一初始局面（PRD §7 START_OK）；不一致时服务端会取消开局。
     if (!countdown && this.snapshot.role === 'player') {
@@ -633,8 +630,8 @@ export class RoomSession {
     this.rememberGame(game.gameId);
     this.archived = false;
     this.patch({
-      phase: game.phase, game, players, initialText: text, board: this.boardFrom(text), lastMove: null, feedback: null, submitting: false,
-      side: players ? (players.red.id === this.snapshot.memberId ? 'red' : players.black.id === this.snapshot.memberId ? 'black' : null) : this.snapshot.side,
+      phase: game.phase, game, players, archive: null, archiveFailed: false, initialText: text, board: this.boardFrom(text), lastMove: null, feedback: null, submitting: false,
+      side: this.seatSide(players),
       receivedAt: Date.now(), countdownMs: 0, chat: [], revision: asNumber(message.revision, this.snapshot.revision),
       settings: this.settings(message.settings),
     });
@@ -654,7 +651,7 @@ export class RoomSession {
     const move = this.wireMove(message);
     if (!move || message.gameId !== this.snapshot.game?.gameId || move.step <= this.snapshot.board.moves.length) return; // 广播与回执会重复送达
     try {
-      const board = appendMove(this.snapshot.board, move);
+      const board = appendMove(this.snapshot.board, move, this.snapshot.side, this.service.legacyJieqi);
       const game = this.gameView({ ...this.snapshot.game, ...message });
       this.patch({
         board, lastMove: { from: move.from, to: move.to }, feedback: feedbackFor(board), game, phase: game.phase, receivedAt: Date.now(),
@@ -669,6 +666,8 @@ export class RoomSession {
 
   private sync(message: Record<string, unknown>) {
     const fromStep = asNumber(message.fromStep);
+    const players = this.players(message.players) ?? this.snapshot.players;
+    const side = this.seatSide(players);
     const game = this.gameView({ ...this.snapshot.game, ...message });
     const moves = asList<Record<string, unknown>>(message.moves).map(item => this.wireMove(item)).filter((item): item is WireMove => !!item);
     let board = this.snapshot.board;
@@ -676,7 +675,7 @@ export class RoomSession {
       if (fromStep === 0 && (this.service.variant === 'jieqi' || moves.length >= board.moves.length)) {
         board = opening(this.service.variant);
       }
-      for (const move of moves) if (move.step > board.moves.length) board = appendMove(board, move);
+      for (const move of moves) if (move.step > board.moves.length) board = appendMove(board, move, side, this.service.legacyJieqi);
       if (board.variant === 'jieqi' && (board.moves.length !== game.step || hashAtStep(board, game.step) !== game.hash)) {
         throw new Error('JIEQI_SYNC_FAILED');
       }
@@ -687,14 +686,13 @@ export class RoomSession {
       }
       board = this.snapshot.board;
     }
-    const players = this.players(message.players) ?? this.snapshot.players;
     this.rememberGame(game.gameId);
     this.patch({
       board, game, phase: game.phase, players, receivedAt: Date.now(), settings: this.settings(message.settings),
       ...(this.snapshot.error === 'JIEQI_SYNC_FAILED' && { error: '' }),
       feedback: game.gameId === this.snapshot.game?.gameId && game.step === this.snapshot.game.step &&
         game.hash === this.snapshot.game.hash ? this.snapshot.feedback : null,
-      side: players ? (players.red.id === this.snapshot.memberId ? 'red' : players.black.id === this.snapshot.memberId ? 'black' : this.snapshot.side) : this.snapshot.side,
+      side,
       ...(moves.length ? { lastMove: { from: moves[moves.length - 1].from, to: moves[moves.length - 1].to } } : {}),
     });
     void this.confirm();
@@ -855,21 +853,30 @@ export class RoomSession {
     };
   }
 
+  private seatSide(players: RoomSnapshot['players']): Color | null {
+    const { memberId, role } = this.snapshot;
+    if (!players || role !== 'player') return null;
+    return players.red.id === memberId ? 'red' : players.black.id === memberId ? 'black' : null;
+  }
+
   private boardFrom(text: string) {
     return opening(this.service.variant, text);
   }
 
-  private async fetchArchive() {
+  async fetchArchive() {
     const { game, players } = this.snapshot;
     if (this.options.archive === false || this.archived || !game || !this.readToken) return;
     if (!game.outcome || !players) return;
     this.archived = true;
+    if (this.snapshot.archiveFailed) this.patch({ archiveFailed: false, notice: '' });
     try {
       const archive = await this.service.archive(game.gameId, this.readToken);
+      if (!archive.outcome) throw new RoomsError('BAD_JSON');
       if (!this.disposed && this.snapshot.game?.gameId === game.gameId) this.patch({ archive });
     } catch (error) {
+      if (this.disposed || this.snapshot.game?.gameId !== game.gameId) return;
       this.archived = false;
-      this.patch({ notice: `棋谱存档获取失败：${(error as RoomsError).code ?? 'NETWORK'}` });
+      this.patch({ archiveFailed: true, notice: `棋谱存档获取失败：${(error as RoomsError).code ?? 'NETWORK'}` });
     }
   }
 

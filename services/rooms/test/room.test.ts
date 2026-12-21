@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Room, type Guest, type Peer, type Stats } from '../src/room.ts';
 import { StorageError, Store } from '../src/store.ts';
-import { jieqiInitialBoard, jieqiInitialHash } from '../../../modules/jieqi-engine/rules.ts';
+import {
+  createPublicGame, jieqiInitialBoard, jieqiInitialHash, publicHash, replayPublicMove,
+} from '../../../modules/jieqi-engine/rules.ts';
 import { RoomHub } from '../src/hub.ts';
 import { settings, type Fields, type Settings } from '../src/protocol.ts';
+import { nextClock, readClock, startClock } from '../src/clock.ts';
 const field = (value: unknown) => value as Fields;
 
 const HASH0 = 'a'.repeat(16);
@@ -95,26 +98,77 @@ test('Jieqi only discloses committed reveals and rejects client-supplied outcome
   assert.throws(() => h.cmd('host', first, 3500), /STORAGE_UNAVAILABLE/);
   assert.equal(h.room.phase, 'storage');
   assert.equal(h.messages('host', 'COMMIT').length, 0);
-  const read = () => h.store.read(gameId, String(begin.readToken), Date.now(), 'jieqi');
+  const read = (viewerId?: string) => h.store.read(gameId, String(begin.readToken), Date.now(), 'jieqi', viewerId);
   assert.equal(read().step, 0);
   assert.doesNotMatch(JSON.stringify(h.messages('guest')), /"(deal|reveals|before|seed)"/);
   save.mock.restore();
   h.room.tick(5500);
   h.cmd('host', first, 5600);
-  const commit = h.last('guest', 'COMMIT');
+  const commit = h.last('host', 'COMMIT');
   assert.equal(commit.elapsedMs, 600);
   const reveals = field(commit.reveals);
   assert.deepEqual(Object.keys(reveals).sort(), ['captured', 'moving']);
   assert.ok(reveals.moving && reveals.captured);
+  assert.notEqual(reveals.captured, 'hidden');
+  const masked = { moving: reveals.moving, captured: 'hidden' };
+  assert.deepEqual(h.last('guest', 'COMMIT'), { ...commit, reveals: masked });
   h.cmd('host', first, 5700);
   assert.equal(h.last('host', 'COMMIT'), commit);
   assert.equal(h.messages('guest', 'COMMIT').length, 1);
   h.cmd('guest', { type: 'SYNC', gameId, requestId: 'sync', step: 0 }, 5800);
   const sync = h.last('guest', 'SYNC');
-  assert.deepEqual((sync.moves as Fields[])[0].reveals, reveals);
+  assert.deepEqual((sync.moves as Fields[])[0].reveals, masked);
   assert.equal(read().record.format, 'jieqi-record');
+  assert.equal(read().record.version, 2);
+  assert.deepEqual(field(read().record.moves[0]).reveals, masked);
+  assert.deepEqual(field(read('host').record.moves[0]).reveals, reveals);
   assert.throws(() => h.store.read(gameId, String(begin.readToken)), /RECORD_NOT_FOUND/);
   assert.doesNotMatch(JSON.stringify([read(), sync, ...h.messages('host')]), /"(deal|before|seed|keys|quietPlies)"/);
+});
+
+test('Jieqi masks live captures for both colors and spectators, then unlocks the finished replay only', t => {
+  const h = harness({ hostColor: 'black' }, 'jieqi');
+  t.after(() => h.store.close());
+  const { gameId } = started(h);
+  h.cmd('guest', { type: 'MOVE', gameId, requestId: 'red', step: 1, prevHash: jieqiInitialHash, from: [1, 7], to: [1, 0] }, 3100);
+  const first = h.last('guest', 'COMMIT');
+  h.room.join(h.peer('viewer', '小周'), { type: 'JOIN', role: 'spectator' }, 3200);
+  h.cmd('host', { type: 'APPROVE', applicationId: h.last('host', 'APPLICATION').applicationId, requestId: 'approve-viewer' }, 3300);
+  const captured = (m: unknown) => field(field(m).reveals).captured;
+  assert.equal(captured((h.last('viewer', 'SYNC').moves as Fields[])[0]), 'hidden');
+  h.cmd('host', { type: 'MOVE', gameId, requestId: 'black', step: 2, prevHash: first.hash, from: [7, 2], to: [7, 9] }, 3400);
+  const second = h.last('host', 'COMMIT');
+  for (const m of [first, second]) assert.match(String(captured(m)), /^(rook|horse|elephant|advisor|cannon|pawn)$/);
+  assert.equal(captured(h.last('viewer', 'COMMIT')), 'hidden');
+  const readers = ['host', 'guest', 'viewer'];
+  const read = (id: string) => h.store.read(gameId, String(h.last(id, id === 'viewer' ? 'JOINED' : 'BEGIN').readToken), Date.now(), 'jieqi', id);
+  for (const id of readers) {
+    const expected = [id === 'guest' ? captured(first) : 'hidden', id === 'host' ? captured(second) : 'hidden'];
+    assert.deepEqual(h.messages(id, 'COMMIT').map(captured), id === 'viewer' ? expected.slice(1) : expected);
+    for (const step of [0, 1]) {
+      h.cmd(id, { type: 'SYNC', gameId, requestId: `sync-${step}`, step, hash: step ? first.hash : jieqiInitialHash,
+        guestId: 'host', side: 'black' }, 3600);
+      const sync = h.last(id, 'SYNC');
+      assert.equal(sync.fromStep, step);
+      assert.equal(sync.hash, second.hash);
+      assert.deepEqual((sync.moves as Fields[]).map(captured), expected.slice(step));
+    }
+    const archive = read(id);
+    assert.equal(archive.hash, second.hash);
+    assert.deepEqual(archive.record.moves.map(captured), expected);
+    assert.ok(!('reviewDeal' in archive.record));
+  }
+  h.cmd('guest', { type: 'RESIGN', gameId, requestId: 'resign' }, 3700);
+  for (const id of readers) {
+    const { record } = read(id);
+    assert.deepEqual(record.moves.map(captured), [captured(first), captured(second)]);
+    assert.ok('reviewDeal' in record && record.reviewDeal?.length === 30);
+    assert.equal(record.reviewDeal[1], captured(first));
+    assert.equal(record.reviewDeal[21], captured(second));
+    h.cmd(id, { type: 'SYNC', gameId, requestId: 'finished-sync', step: 0 }, 3800);
+    assert.equal(captured((h.last(id, 'SYNC').moves as Fields[])[0]), id === 'guest' ? captured(first) : 'hidden');
+    assert.doesNotMatch(JSON.stringify(h.messages(id)), /"(deal|reviewDeal|seed)"/);
+  }
 });
 
 test('Jieqi server adjudicates threefold repetition atomically without waiting for END_OK', t => {
@@ -141,6 +195,83 @@ test('Jieqi server adjudicates threefold repetition atomically without waiting f
   assert.equal(archive.step, 8);
   assert.equal(archive.hash, prevHash);
   assert.deepEqual(archive.outcome, final.outcome);
+  assert.ok('reviewDeal' in archive.record && archive.record.reviewDeal?.length === 30);
+  assert.doesNotMatch(JSON.stringify(h.messages('guest')), /"(deal|reviewDeal)"/);
+});
+
+test('old SQLite records get the public cursor and keep every known capture for replay', t => {
+  const store = new Store(':memory:');
+  t.after(() => store.close());
+  const gameId = 'old-jieqi-game';
+  const config = settings({ hostColor: 'red' });
+  const header = {
+    gameId, roomId: 'old-jieqi-room', variant: 'jieqi' as const, initialBoard: jieqiInitialBoard,
+    initialHash: jieqiInitialHash, rulesVersion: 1, settings: config,
+    players: { red: { id: 'host', nickname: 'host' }, black: { id: 'guest', nickname: 'guest' } },
+  };
+  const initial = startClock(config, 0);
+  const clock = readClock(initial, config, 0);
+  store.create(header, { step: 0, hash: jieqiInitialHash, clock, protectionMs: 30_000, pending: null, safeStep: 0 },
+    ['host-token', 'guest-token']);
+  const reveals = { moving: 'cannon', captured: 'horse' } as const;
+  const publicGame = replayPublicMove(createPublicGame(), 64, 1, reveals)!;
+  const move = {
+    step: 1, side: 'red' as const, from: [1, 7] as [number, number], to: [1, 0] as [number, number],
+    prevHash: jieqiInitialHash, hash: '7a57d2f2', requestId: 'old-1',
+    elapsedMs: 800, reveals,
+  };
+  const snapshot = { step: 1, hash: move.hash, clock: readClock(nextClock(initial, 800), config, 800),
+    protectionMs: 30_000, pending: null, safeStep: 1 };
+  store.save(gameId, snapshot, move);
+  const read = (token: string, id?: string) => store.read(gameId, token, Date.now(), 'jieqi', id);
+  const redView = read('host-token', 'host');
+  const blackView = read('guest-token', 'guest');
+  assert.equal(redView.record.version, 2);
+  assert.equal(redView.hash, publicHash(publicGame, jieqiInitialHash));
+  assert.equal(blackView.hash, redView.hash);
+  assert.notEqual(redView.hash, move.hash);
+  assert.deepEqual(field(redView.record.moves[0]).reveals, reveals);
+  assert.deepEqual(field(blackView.record.moves[0]).reveals, { ...reveals, captured: 'hidden' });
+  store.save(gameId, snapshot, undefined, { result: '1-0', reason: 'resignation' });
+  const archive = read('guest-token', 'guest');
+  assert.deepEqual(field(archive.record.moves[0]).reveals, reveals);
+  assert.ok(!('reviewDeal' in archive.record));
+
+  const interruptedId = 'old-jieqi-interrupted';
+  store.create({ ...header, gameId: interruptedId },
+    { step: 0, hash: jieqiInitialHash, clock, protectionMs: 30_000, pending: null, safeStep: 0 }, ['interrupted-token']);
+  store.save(interruptedId, snapshot, move, { result: '*', reason: 'server_restart' });
+  const interrupted = store.read(interruptedId, 'interrupted-token', Date.now(), 'jieqi', 'guest');
+  assert.deepEqual(field(interrupted.record.moves[0]).reveals, reveals);
+  assert.ok(!('reviewDeal' in interrupted.record));
+});
+
+test('Jieqi failed terminal save cannot release the deal or open live captures', t => {
+  const h = harness({}, 'jieqi');
+  t.after(() => h.store.close());
+  const { gameId } = started(h);
+  const read = () => h.store.read(gameId, String(h.last('guest', 'BEGIN').readToken), Date.now(), 'jieqi', 'guest');
+  h.cmd('host', { type: 'MOVE', gameId, requestId: 'red', step: 1, prevHash: jieqiInitialHash, from: [1, 7], to: [1, 0] }, 3100);
+  const save = t.mock.method(h.store, 'save', () => { throw new StorageError('STORAGE_UNAVAILABLE'); });
+  const resign = { type: 'RESIGN', gameId, requestId: 'resign' };
+  assert.throws(() => h.cmd('guest', resign, 3500), /STORAGE_UNAVAILABLE/);
+  assert.equal(h.room.phase, 'storage');
+  assert.equal(h.messages('guest', 'FINISH').length, 0);
+  const checkLive = () => {
+    const { outcome, record } = read();
+    assert.equal(outcome, null);
+    assert.ok(!('reviewDeal' in record));
+    assert.equal(field(field(record.moves[0]).reveals).captured, 'hidden');
+  };
+  checkLive();
+  save.mock.restore();
+  h.room.tick(5500);
+  checkLive();
+  h.cmd('guest', resign, 5600);
+  const { record } = read();
+  assert.ok('reviewDeal' in record && record.reviewDeal?.length === 30);
+  assert.equal(field(field(record.moves[0]).reveals).captured, record.reviewDeal[1]);
+  assert.doesNotMatch(JSON.stringify(h.messages('guest')), /"(deal|reviewDeal)"/);
 });
 
 test('creation and lookup expose seats, settings and a six-digit code with leading zeros', () => {

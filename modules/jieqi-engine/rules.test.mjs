@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canUndo, capturedPieces, createGame, createPublicGame, endGame, inCheck, jieqiInitialHash, legalTargets, NO_CAPTURE_LIMIT,
-  playMove, publicHash, publicReveals, replayPublicMove, restoreGame, saveGame, SQUARES, undoMove,
+  legacyJieqiHash, playMove, publicHash, publicReveals, replayPublicMove, restoreGame, revealsForViewer, saveGame, SQUARES, undoMove,
 } from './rules.ts';
 
 // 0.999 保持原序，便于构造两子首步后身份不变的局面。
@@ -302,6 +302,7 @@ test('仅凭公开着法重放多局揭棋，局面、吃子、终局及同步�
   for (let n = 0; n < 6; n++) {
     let actual = createGame(random);
     let visible = createPublicGame();
+    const views = new Map(['red', 'black', null].map(side => [side, createPublicGame()]));
     let hash = jieqiInitialHash;
     assert.equal(publicHash(actual), hash);
     for (let step = 0; step < 90 && !actual.result; step++) {
@@ -319,6 +320,16 @@ test('仅凭公开着法重放多局揭棋，局面、吃子、终局及同步�
       assert.deepEqual(visible.moves.at(-1), last);
       assert.deepEqual(visible.result, actual.result);
       assert.equal(publicHash(visible, hash), publicHash(actual, hash));
+      for (const [side, previous] of views) {
+        const next = replayPublicMove(previous, from, to, revealsForViewer(reveals, side === last.side));
+        assert.ok(next);
+        assert.deepEqual(next.board, actual.board);
+        assert.deepEqual(next.result, actual.result);
+        assert.equal(publicHash(next, hash), publicHash(actual, hash));
+        const masked = last.captured?.wasHidden && side !== last.side;
+        assert.equal(next.moves.at(-1).captured?.kind, masked ? 'hidden' : last.captured?.kind);
+        views.set(side, next);
+      }
       hash = publicHash(visible, hash);
     }
   }
@@ -343,4 +354,34 @@ test('拒绝缺失、伪造或超出牌组数量的公开身份，拒绝非法�
   assert.equal(replayPublicMove(game, 45, 36, rook), null);
   assert.ok(replayPublicMove(game, 45, 36, { moving: null, captured: null }));
   assert.deepEqual(start, createPublicGame());
+});
+
+test('暗吃棋种只对吃子方公开，双方游标不包含私有棋种', () => {
+  const actual = move(ordered(), 64, 1);
+  const reveals = publicReveals(actual.moves[0]);
+  assert.notEqual(reveals.captured, 'hidden');
+  assert.deepEqual(revealsForViewer(reveals, true), reveals);
+  assert.deepEqual(revealsForViewer(reveals, false), { moving: reveals.moving, captured: 'hidden' });
+  const red = replayPublicMove(createPublicGame(), 64, 1, revealsForViewer(reveals, true));
+  const black = replayPublicMove(createPublicGame(), 64, 1, revealsForViewer(reveals, false));
+  assert.ok(red && black);
+  assert.equal(publicHash(red), publicHash(black));
+  assert.equal(red.moves[0].captured.kind, 'horse');
+  assert.deepEqual(black.moves[0].captured, { wasHidden: true, side: 'black', kind: 'hidden' });
+  const other = replayPublicMove(createPublicGame(), 64, 1, { ...reveals, captured: 'pawn' });
+  assert.equal(publicHash(red, jieqiInitialHash), publicHash(other, jieqiInitialHash));
+  assert.equal(legacyJieqiHash(black, jieqiInitialHash, reveals), '7a57d2f2');
+});
+
+test('遮挡标记只可用于未翻开的被吃棋子', () => {
+  const start = createPublicGame();
+  const masked = { moving: 'cannon', captured: 'hidden' };
+  assert.equal(replayPublicMove(start, 64, 1, { ...masked, moving: 'hidden' }), null);
+  assert.equal(replayPublicMove(start, 54, 45, masked), null);
+  assert.equal(replayPublicMove(start, 64, 1, revealsForViewer({ ...masked, captured: 'king' }, false)), null);
+  const game = replayPublicMove(start, 64, 1, masked);
+  assert.ok(game);
+  assert.equal(replayPublicMove(game, 0, 1, masked), null);
+  const reply = replayPublicMove(game, 0, 1, { moving: 'rook', captured: null });
+  assert.deepEqual(reply.moves[1].captured, { side: 'red', kind: 'cannon', wasHidden: false });
 });

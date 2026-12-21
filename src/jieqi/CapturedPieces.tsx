@@ -3,6 +3,7 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { capturedPieces, opposite, type CapturedPiece, type Move } from '../../modules/jieqi-engine/rules';
 import { useAppearance } from '../xiangqi/appearance';
 import { getPieceImage } from '../xiangqi/render/PieceLayer';
+import { getBackImage } from './backImages';
 import { glyph, sideName } from './labels';
 
 function Pieces({ pieces, size, reverse = false, wrap = false }: {
@@ -11,14 +12,15 @@ function Pieces({ pieces, size, reverse = false, wrap = false }: {
   const palette = useAppearance();
   if (!pieces.length) return null;
   const side = pieces[0].side;
-  const names = pieces.map(piece => (piece.wasHidden ? '暗' : '明') + glyph[side][piece.kind]);
+  const names = pieces.map(piece => piece.kind === 'hidden' ? '暗子' : (piece.wasHidden ? '暗' : '明') + glyph[side][piece.kind]);
   // 原图含阴影，实际棋面约占图片宽度的三分之二。
   const imageSize = (size - 2) * 1.5;
   return <View testID={`jieqi-captured-${side}`} accessible
     accessibilityLabel={`${sideName[opposite(side)]}吃到${sideName[side]}棋子 ${pieces.length} 枚，${names.join('、')}`}
     style={[styles.pieces, reverse && styles.reverse, wrap && styles.wrap]}>
     {pieces.map((piece, index) => <View key={index} style={[styles.cell, { width: size, height: size }]}>
-      <Image accessible={false} source={getPieceImage(side, piece.kind, palette.darkBoard)} fadeDuration={0}
+      <Image accessible={false} fadeDuration={0}
+        source={piece.kind === 'hidden' ? getBackImage(side, palette.darkBoard) : getPieceImage(side, piece.kind, palette.darkBoard)}
         style={{ position: 'absolute', width: imageSize, height: imageSize, opacity: piece.wasHidden ? 0.5 : 1 }} />
     </View>)}
   </View>;

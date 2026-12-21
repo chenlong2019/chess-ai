@@ -1,12 +1,14 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { Reveals } from '../../../modules/jieqi-engine/rules.ts';
+import type { Reveals, Role } from '../../../modules/jieqi-engine/rules.ts';
+import { jieqiVersion, moveForViewer, upgradedCursor } from './jieqi.ts';
 import { check, day, digest, type Color, type Fields, type Point, type Settings, type Variant } from './protocol.ts';
 import type { readClock } from './clock.ts';
 
 export interface Header {
   variant?: Variant;
+  jieqiVersion?: number;
   gameId: string;
   roomId: string;
   initialBoard: string;
@@ -30,6 +32,8 @@ export interface Move {
   reveals?: Reveals;
 }
 export interface Snapshot {
+  /** Only written together with an irreversible outcome. Never part of the live game view. */
+  reviewDeal?: readonly Role[];
   step: number;
   hash: string;
   clock: ReturnType<typeof readClock>;
@@ -114,7 +118,7 @@ export class Store {
     });
   }
 
-  read(game: string, token: string, now = Date.now(), variant: Variant = 'xiangqi') {
+  read(game: string, token: string, now = Date.now(), variant: Variant = 'xiangqi', viewerId?: string) {
     const row = this.db.prepare(`SELECT header,snapshot,outcome,expires FROM games JOIN readers ON game=id
       WHERE id=? AND token=? AND (expires IS NULL OR expires>?)`).get(game, digest(token), now);
     check(row, 'RECORD_NOT_FOUND', 404);
@@ -125,14 +129,20 @@ export class Store {
     const step = outcome?.result === '*' ? snapshot.safeStep : snapshot.step;
     const moves: Move[] = this.db.prepare('SELECT data FROM moves WHERE game=? AND step<=? ORDER BY step')
       .all(game, step).map(item => JSON.parse(String(item.data)));
+    const hash = variant === 'jieqi' && header.jieqiVersion !== jieqiVersion
+      ? upgradedCursor(moves) : moves.at(-1)?.hash ?? header.initialHash;
     return {
-      ...header, mode: 'online', outcome, expiresAt: row.expires,
-      usedMs: snapshot.clock.usedMs, step, hash: moves.at(-1)?.hash ?? header.initialHash,
+      ...header, ...(variant === 'jieqi' && { jieqiVersion }), mode: 'online', outcome, expiresAt: row.expires,
+      usedMs: snapshot.clock.usedMs, step, hash,
       moveTimesMs: moves.map(move => move.elapsedMs ?? null),
       aiSteps: moves.filter(move => move.ai).map(move => move.step),
       record: variant === 'jieqi' ? {
-        format: 'jieqi-record', version: 1, initialTurn: 'red', turn: step % 2 ? 'black' : 'red',
-        cursor: step, moves: moves.map(({ side, from, to, reveals }) => ({ side, from, to, reveals })), result: outcome?.result ?? '*',
+        format: 'jieqi-record', version: jieqiVersion, initialTurn: 'red', turn: step % 2 ? 'black' : 'red',
+        ...(outcome && snapshot.reviewDeal && { reviewDeal: snapshot.reviewDeal }),
+        cursor: step, moves: moves.map(move => {
+          const { side, from, to, reveals } = outcome ? move : moveForViewer(move, header.players, viewerId);
+          return { side, from, to, reveals };
+        }), result: outcome?.result ?? '*',
       } : {
         format: 'xiangqi-record', version: 1, initialTurn: 'red', turn: step % 2 ? 'black' : 'red',
         cursor: step, moves: moves.map(m => [m.side, ...m.from, ...m.to]), annotations: {}, result: outcome?.result ?? '*',

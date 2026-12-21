@@ -31,6 +31,7 @@ export function moveLabel(move: Move) {
   const target = from % FILES === to % FILES ? number(Math.abs(rows)) : file(to);
   const notation = `${glyph[side][kind]}${file(from)}${direction}${target}`;
   const reveal = revealed ? `揭${glyph[side][revealed]}` : '';
-  const take = captured ? `吃${captured.wasHidden ? '暗' : ''}${glyph[captured.side][captured.kind]}` : '';
+  const take = !captured ? '' : captured.kind === 'hidden' ? '吃暗子'
+    : `吃${captured.wasHidden ? '暗' : ''}${glyph[captured.side][captured.kind]}`;
   return [notation, reveal, take, move.check && '将军'].filter(Boolean).join(' · ');
 }

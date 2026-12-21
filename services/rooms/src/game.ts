@@ -1,5 +1,5 @@
 import { deadline, nextClock, pauseClock, readClock, startClock, type Clock } from './clock.ts';
-import { JieqiReferee } from './jieqi.ts';
+import { JieqiReferee, moveForViewer } from './jieqi.ts';
 import { check, flag, hash, id, numberIn, opposite, point, win, type Color, type Fields } from './protocol.ts';
 import { Store, StorageError, type Header, type Move, type Outcome, type Snapshot } from './store.ts';
 
@@ -17,7 +17,7 @@ interface State {
 }
 
 export interface Events {
-  broadcast: (message: Fields) => void;
+  broadcast: (message: Fields | ((viewerId: string) => Fields)) => void;
   connected: (side: Color) => boolean;
   mismatch: () => void;
   finished: (outcome: Outcome, at: number) => void;
@@ -95,19 +95,23 @@ export class Game {
     };
   }
 
-  sync(input: Fields, at: number) {
+  sync(input: Fields, at: number, viewerId?: string) {
     const step = input.step === undefined ? 0 : numberIn(input.step, 0, 4096);
     const fromStep = this.state.disputedFrom === null && step <= this.moves.length &&
       this.hashAt(step) === input.hash ? step : 0;
+    const moves = this.moves.slice(fromStep);
     return {
-      type: 'SYNC', ...this.header, ...this.view(at), fromStep, moves: this.moves.slice(fromStep),
+      type: 'SYNC', ...this.header, ...this.view(at), fromStep,
+      moves: this.referee ? moves.map(move => moveForViewer(move, this.header.players, viewerId)) : moves,
     };
   }
 
   // The only state publication path. No step, clock switch or outcome becomes visible before commit.
   private save(next: State, at: number, move?: Move) {
     try {
-      this.store.save(this.header.gameId, this.snapshot(at, next, move), move, next.outcome ?? undefined);
+      const snapshot = this.snapshot(at, next, move);
+      if (next.outcome && this.referee) snapshot.reviewDeal = this.referee.dealForReview();
+      this.store.save(this.header.gameId, snapshot, move, next.outcome ?? undefined);
     } catch (error) {
       if (error instanceof StorageError && !this.fault) {
         this.fault = { at, retry: at + 2000 };
@@ -273,7 +277,7 @@ export class Game {
     this.offer = null;
     this.verified.clear();
     const event = { type: 'COMMIT', ...move, ...this.view(at) };
-    this.events.broadcast(event);
+    this.events.broadcast(this.referee ? viewerId => moveForViewer(event, this.header.players, viewerId) : event);
     if (outcome) {
       this.events.finished(outcome, at);
       this.emit('FINISH', at, { players: this.header.players });

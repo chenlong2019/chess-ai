@@ -24,7 +24,7 @@ const modes: Mode[] = [
   { key: 'online', title: '联网对弈', detail: '创建或加入房间，与线上棋友对弈', status: '进入大厅', icon: 'globe' },
   { key: 'lan', title: '局域网对弈', detail: '连接同一局域网内的房间服务', status: '即将开放', icon: 'wifi' },
   { key: 'local', title: '双人对弈', detail: '两位玩家在同一设备轮流落子', status: '红方先行', icon: 'users' },
-  { key: 'review', title: '复盘', detail: '查看联网棋谱，重看揭子和吃子过程', status: '查看棋谱', icon: 'history' },
+  { key: 'review', title: '复盘', detail: '逐手回看联网棋谱，续走或推演变着', status: '查看棋谱', icon: 'history' },
 ];
 
 export default function JieqiScreen() {

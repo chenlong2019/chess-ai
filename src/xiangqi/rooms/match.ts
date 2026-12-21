@@ -8,7 +8,7 @@ import {
   appendRoomMove, applyRoomMove, claimAfterMove, initialRoomBoard, initialRoomHash, legalTargets,
   moveFeedback, MoveError, type RoomBoard,
 } from './board';
-import type { RoomVariant, WireMove } from './protocol';
+import type { Color, RoomVariant, WireMove } from './protocol';
 
 export type MatchBoard = RoomBoard | JieqiRoomBoard;
 export type MatchFeedback = ReturnType<typeof moveFeedback> & { motion?: Move };
@@ -31,8 +31,8 @@ export function targetsFor(board: MatchBoard, from: GridPoint) {
   return board.variant === 'jieqi' ? jieqiTargets(board, from) : legalTargets(board, from);
 }
 
-export function appendMove(board: MatchBoard, move: WireMove): MatchBoard {
-  return board.variant === 'jieqi' ? appendJieqiMove(board, move) : appendRoomMove(board, move).board;
+export function appendMove(board: MatchBoard, move: WireMove, viewer: Color | null, legacyJieqi: boolean): MatchBoard {
+  return board.variant === 'jieqi' ? appendJieqiMove(board, move, viewer, legacyJieqi) : appendRoomMove(board, move).board;
 }
 
 export function feedbackFor(board: MatchBoard): MatchFeedback {

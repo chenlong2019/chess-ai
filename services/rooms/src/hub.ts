@@ -6,6 +6,7 @@ import {
 } from './protocol.ts';
 
 export { Limit, protocolVersion, RequestError, rulesVersion };
+export { jieqiVersion } from './jieqi.ts';
 export type { Guest, Peer };
 
 /** LAN and authenticated play share the same state machine. Transports supply identity and lifecycle. */
@@ -91,7 +92,7 @@ export class RoomHub {
   }
 
   read(guest: Guest, game: string, token: string) {
-    return this.store.read(game, readerKey(guest, token), Date.now(), guest.variant ?? 'xiangqi');
+    return this.store.read(game, readerKey(guest, token), Date.now(), guest.variant ?? 'xiangqi', guest.id);
   }
 
   connect(peer: Peer) {

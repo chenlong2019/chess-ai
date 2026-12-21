@@ -59,20 +59,48 @@ function MovingPiece({ move, piece, size, dark, dx, dy, onFinish }: {
   </>;
 }
 
+/** 复盘退一步时先盖回暗子，再从落点回到原位。被吃子由回退后的棋盘绘制。 */
+function ReturningPiece({ move, size, dark, dx, dy, onFinish }: {
+  move: Move; size: number; dark: boolean; dx: number; dy: number; onFinish: (move: Move) => void;
+}) {
+  const [progress] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const animation = Animated.timing(progress, {
+      toValue: 1, duration: move.revealed ? 440 : 220, easing: Easing.inOut(Easing.quad), useNativeDriver,
+    });
+    animation.start(({ finished }) => { if (finished) onFinish(move); });
+    return () => animation.stop();
+  }, [move, onFinish, progress]);
+  const offset = (distance: number) => progress.interpolate({
+    inputRange: move.revealed ? [0, 0.42, 1] : [0, 1], outputRange: move.revealed ? [distance, distance, 0] : [distance, 0],
+  });
+  const scale = (front: boolean) => progress.interpolate({
+    inputRange: [0, 0.2, 0.22, 0.42, 1], outputRange: front ? [1, 0.08, 0, 0, 0] : [0, 0, 0.08, 1, 1],
+  });
+  return <Animated.View testID="jieqi-rewind" style={{ width: size, height: size,
+    transform: [{ translateX: offset(dx) }, { translateY: offset(dy) }] }}>
+    <Animated.Image source={getPieceImage(move.side, move.revealed ?? move.kind, dark)} fadeDuration={0}
+      style={[styles.image, move.revealed && { transform: [{ scaleX: scale(true) }] }]} />
+    {move.revealed && <Animated.Image source={getBackImage(move.side, dark)} fadeDuration={0}
+      style={[styles.image, { transform: [{ scaleX: scale(false) }] }]} />}
+  </Animated.View>;
+}
+
 type Props = {
   board: Position; turn: Side; moves: readonly Move[]; selected: number | null; targets: number[];
   size: number; flipped: boolean; dark: boolean; locked: boolean; onPoint: (at: number) => void;
-  motion: Move | null; onMotionEnd: (move: Move) => void;
+  motion: Move | null; rewind?: Move | null; onMotionEnd: (move: Move) => void;
   onDrop?: (from: number, to: number) => void;
 };
 
-export function JieqiBoard({ board, turn, moves, selected, targets, size, flipped, dark, locked, motion, onMotionEnd, onPoint, onDrop }: Props) {
+export function JieqiBoard({ board, turn, moves, selected, targets, size, flipped, dark, locked, motion, rewind, onMotionEnd, onPoint, onDrop }: Props) {
   const metrics = useMemo(() => createBoardMetrics(size), [size]);
   const { cell, pieceRadius, point } = metrics;
   const imageSize = pieceRadius * 3;
   const last = moves.at(-1);
   const positionAt = (at: number) => point(points[flipped ? SQUARES - 1 - at : at]);
   const origin = motion && positionAt(motion.from);
+  const returning = rewind && positionAt(rewind.to);
   // Native locationX/Y must be relative to the board, not a child square. Web uses client coordinates.
   const boardTouches = !!onDrop && !locked;
   const surface = useMemo(() => ({ board, flipped, locked, size }), [board, flipped, locked, size]);
@@ -116,9 +144,9 @@ export function JieqiBoard({ board, turn, moves, selected, targets, size, flippe
     else if (mine && to !== start.at) onDrop?.(start.at, to);
   }
   // 共用绘图层只画静止的明子，避免落子时两层重复移动。
-  const pieces = useMemo(() => board.flatMap((piece, at) => !piece || piece.hidden || at === motion?.to || at === dragged ? [] : [
+  const pieces = useMemo(() => board.flatMap((piece, at) => !piece || piece.hidden || at === motion?.to || at === rewind?.from || at === dragged ? [] : [
     { id: String(at), color: piece.side, kind: piece.kind, at: points[at] },
-  ]), [board, motion, dragged]);
+  ]), [board, motion, rewind, dragged]);
   const state = useMemo<BoardState>(() => ({
     turn, pieces, selected: selected == null ? null : points[selected],
     // 只在空位画落点，点按和读屏仍使用包含吃子的完整走法。
@@ -137,7 +165,7 @@ export function JieqiBoard({ board, turn, moves, selected, targets, size, flippe
     </View>
     {board.map((piece, at) => {
       const { x, y } = positionAt(at);
-      const moving = at === motion?.to;
+      const moving = at === motion?.to || at === rewind?.from;
       const chosen = selected === at;
       const target = targets.includes(at);
       const label = piece ? sideName[piece.side] + (piece.hidden ? `暗子，${glyph[piece.side][piece.origin]}位` : glyph[piece.side][piece.kind]) : '空位';
@@ -150,7 +178,9 @@ export function JieqiBoard({ board, turn, moves, selected, targets, size, flippe
         style={[styles.square, { left: x - cell / 2, top: y - cell / 2, width: cell, height: cell,
           zIndex: moving ? 2 : chosen ? 1 : 0 }]}>
         <View pointerEvents="none" aria-hidden style={styles.square}>
-          {piece?.hidden && at !== dragged ? <Image source={getBackImage(piece.side, dark, chosen)} fadeDuration={0}
+          {rewind && returning && at === rewind.from ? <ReturningPiece key={moves.length} move={rewind} size={imageSize}
+            dark={dark} dx={returning.x - x} dy={returning.y - y} onFinish={onMotionEnd} />
+            : piece?.hidden && at !== dragged ? <Image source={getBackImage(piece.side, dark, chosen)} fadeDuration={0}
             style={{ width: imageSize, height: imageSize }} />
             : piece && !piece.hidden && moving && origin && <MovingPiece key={moves.length} move={motion} piece={piece} size={imageSize}
               dark={dark} dx={origin.x - x} dy={origin.y - y} onFinish={onMotionEnd} />}

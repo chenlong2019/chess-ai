@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { jieqiInitialBoard, jieqiInitialHash } from '../../../modules/jieqi-engine/rules.ts';
 import { Game } from './game.ts';
+import { jieqiVersion } from './jieqi.ts';
 import { Store, StorageError, type Header } from './store.ts';
 import {
   check, fingerprint, flag, hash, id, idleMs, initialBoard, Limit, maxSpectators, opposite,
@@ -134,8 +135,8 @@ export class Room {
     };
   }
 
-  private broadcast(data: Fields) {
-    for (const m of this.members.values()) m.peer?.send(data);
+  private broadcast(data: Fields | ((viewerId: string) => Fields)) {
+    for (const m of this.members.values()) m.peer?.send(typeof data === 'function' ? data(m.guest.id) : data);
   }
 
   private presence(at: number) {
@@ -167,7 +168,7 @@ export class Room {
   private welcome(member: Member, input: Fields, at: number) {
     const { peer, guest, resumeToken, readToken, role } = member;
     peer!.send({ type: 'JOINED', roomId: this.roomId, memberId: guest.id, role, resumeToken, readToken });
-    if (this.game) peer!.send(this.game.sync(input, at));
+    if (this.game) peer!.send(this.game.sync(input, at, guest.id));
     if (this.setup) peer!.send(this.startInfo(at));
     if (guest === this.host) for (const app of this.applications.values()) peer!.send(this.applicationView(app));
     this.presence(at);
@@ -254,7 +255,7 @@ export class Room {
       check(member && member.resumeToken === input.resumeToken, 'BAD_RESUME', 403);
       if (this.game) {
         check(input.gameId === this.game.header.gameId, 'WRONG_GAME');
-        this.game.sync(input, at); // Validate the supplied cursor before replacing an existing socket.
+        this.game.sync(input, at, guest.id); // Validate the supplied cursor before replacing an existing socket.
       } else check(!input.gameId || input.gameId === this.setup?.gameId, 'WRONG_GAME');
       if (member.peer && member.peer !== peer) member.peer.send({ type: 'REPLACED' });
       member.peer = peer;
@@ -364,6 +365,7 @@ export class Room {
   private begin(setup: Setup, at: number) {
     const header = {
       gameId: setup.gameId, players: setup.players, roomId: this.roomId, variant: this.variant, initialBoard: this.opening,
+      ...(this.variant === 'jieqi' && { jieqiVersion }),
       initialHash: setup.hashes.get(this.host.id)!, rulesVersion, settings: this.config,
     };
     const members = [...this.members.values()];
@@ -511,7 +513,7 @@ export class Room {
       case 'BACKGROUND': return this.detach(m, at);
       case 'SYNC':
         check(this.game && input.gameId === this.game.header.gameId, 'WRONG_GAME');
-        m.peer!.send(this.game.sync(input, at));
+        m.peer!.send(this.game.sync(input, at, m.guest.id));
         return;
       default:
         check(this.game && input.gameId === this.game.header.gameId, 'WRONG_GAME');

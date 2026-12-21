@@ -15,7 +15,10 @@ export type Board = readonly (Piece | null)[];
 export type Result =
   | { winner: Side; reason: 'mate' | 'stalemate' | 'resign' | 'perpetual' }
   | { winner: null; reason: 'agreement' | 'repetition' | 'noCapture' | 'bareKings' };
-export type CapturedPiece = Readonly<{ side: Side; kind: Kind; wasHidden: boolean }>;
+export type CapturedPiece = Readonly<
+  | { side: Side; kind: Kind; wasHidden: false }
+  | { side: Side; kind: Role | 'hidden'; wasHidden: true }
+>;
 export type Move = Readonly<{
   from: number; to: number; side: Side; kind: Kind;
   revealed: Role | null; captured: CapturedPiece | null; check: boolean;
@@ -32,7 +35,14 @@ export type Game = Position & Readonly<{
 }>;
 /** 联网棋手与观众只持有公开棋局。before 同样只引用先前的公开棋盘。 */
 export type PublicGame = Omit<Game, 'deal'>;
-export type Reveals = Readonly<{ moving: Role | null; captured: Role | null }>;
+// null 表示未吃暗子。hidden 表示吃到了暗子，但当前接收者无权得知棋种。
+export type Reveals = Readonly<{ moving: Role | null; captured: Role | 'hidden' | null }>;
+
+export function revealsForViewer(reveals: Reveals, isMover: boolean): Reveals {
+  const { moving, captured } = reveals;
+  // 只遮住合法的棋种，伪造的字段仍由 replayPublicMove 拒绝。
+  return !isMover && captured && captured !== 'hidden' && roles.includes(captured) ? { moving, captured: 'hidden' } : reveals;
+}
 
 export const opposite = (side: Side): Side => side === 'red' ? 'black' : 'red';
 const file = (at: number) => at % FILES;
@@ -46,8 +56,7 @@ const roles: Role[] = [
 const blackSlots = [...homeFiles, 19, 25, 27, 29, 31, 33, 35];
 const slots = [...blackSlots, ...blackSlots.map(at => (9 - rank(at)) * FILES + file(at))];
 
-function shuffled(random: () => number) {
-  const pieces = roles.slice();
+function shuffled(random: () => number, pieces = roles.slice()) {
   for (let i = pieces.length - 1; i > 0; --i) {
     const j = Math.floor(random() * (i + 1));
     [pieces[i], pieces[j]] = [pieces[j], pieces[i]];
@@ -178,14 +187,14 @@ export function capturedPieces(moves: readonly Move[]) {
 }
 
 // 裁判与公开重放共用全部判定和局面更新，唯一的区别是本手已揭身份的来源。
-function advance(game: PublicGame, from: number, to: number, uncover: (at: number) => Role) {
+function advance(game: PublicGame, from: number, to: number, uncover: () => Role, taken: () => Role | 'hidden') {
   const piece = game.board[from];
   if (game.result || !onBoard(from) || !onBoard(to) || piece?.side !== game.turn || !legal(game.board, piece, from, to)) return null;
   const target = game.board[to];
-  const revealed = piece.hidden ? uncover(from) : null;
-  const captured = target ? {
-    side: target.side, kind: target.hidden ? uncover(to) : target.kind, wasHidden: target.hidden,
-  } : null;
+  const revealed = piece.hidden ? uncover() : null;
+  const captured: CapturedPiece | null = !target ? null : target.hidden
+    ? { side: target.side, kind: taken(), wasHidden: true }
+    : { side: target.side, kind: target.kind, wasHidden: false };
   const board = game.board.slice();
   board[from] = null;
   board[to] = revealed ? { side: piece.side, kind: revealed, hidden: false } : piece;
@@ -207,21 +216,21 @@ function advance(game: PublicGame, from: number, to: number, uncover: (at: numbe
 export type MoveResult = { game: Game; move: Move };
 
 export function playMove(game: Game, from: number, to: number): MoveResult | null {
-  const next = advance(game, from, to, at => game.deal[slots.indexOf(at)]);
+  const next = advance(game, from, to, () => game.deal[slots.indexOf(from)], () => game.deal[slots.indexOf(to)]);
   return next && { game: { ...next.game, deal: game.deal }, move: next.move };
 }
 
-/** 网络和棋谱只传本手新增的两项信息。明子身份、将军与终局可以从公开棋局推导。 */
+/** 从裁判着法提取新增身份。对外发送前必须按接收者过滤暗吃信息。 */
 export function publicReveals(move: Move): Reveals {
   const taken = move.captured;
-  return { moving: move.revealed, captured: taken?.wasHidden && taken.kind !== 'king' ? taken.kind : null };
+  return { moving: move.revealed, captured: taken?.wasHidden ? taken.kind : null };
 }
 
 function validReveal(game: PublicGame, at: number, role: Role | null) {
   const piece = game.board[at];
   if (!piece?.hidden) return role === null;
   if (!role || !roles.includes(role)) return false;
-  // 已公开的牌包括场上的明子和所有已被吃掉的棋子，每方数量不超过初始牌组。
+  // 仅统计当前视角已知的明子和被吃棋子，未知暗子不能占用某一棋种的名额。
   let left = roles.filter(kind => kind === role).length;
   for (const p of game.board) if (p?.side === piece.side && !p.hidden && p.kind === role) left--;
   for (const { captured } of game.moves) if (captured?.side === piece.side && captured.kind === role) left--;
@@ -229,21 +238,61 @@ function validReveal(game: PublicGame, at: number, role: Role | null) {
 }
 
 export function replayPublicMove(game: PublicGame, from: number, to: number, reveals: Reveals): PublicGame | null {
-  if (!reveals || !validReveal(game, from, reveals.moving) || !validReveal(game, to, reveals.captured)) return null;
-  return advance(game, from, to, at => (at === from ? reveals.moving : reveals.captured)!)?.game ?? null;
+  if (!reveals || !validReveal(game, from, reveals.moving)) return null;
+  if (reveals.captured === 'hidden' ? !game.board[to]?.hidden : !validReveal(game, to, reveals.captured)) return null;
+  return advance(game, from, to, () => reveals.moving!, () => reveals.captured!)?.game ?? null;
 }
 
-/** 同步游标只依赖公开信息，绝不能把底牌或洗牌种子算进来。 */
-export function publicHash(game: PublicGame, previous = '') {
+function positionCursor(game: PublicGame, previous: string, hiddenCapture: Role | 'hidden') {
   const last = game.moves.at(-1);
-  const text = `${previous}|${game.keys.at(-1)}|${game.moves.length}|${last?.from}|${last?.to}|${last?.captured?.kind}`;
+  const captured = last?.captured;
+  const visible = captured?.wasHidden ? hiddenCapture : captured?.kind;
+  const text = `${previous}|${game.keys.at(-1)}|${game.moves.length}|${last?.from}|${last?.to}|${visible}`;
   let sum = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) sum = Math.imul(sum ^ text.charCodeAt(i), 0x01000193);
   return (sum >>> 0).toString(16).padStart(8, '0');
 }
 
+/** 双方和观战者共用游标。暗吃身份不进入本手及后续任何一手的校验值。 */
+export function publicHash(game: PublicGame, previous = '') {
+  return positionCursor(game, previous, 'hidden');
+}
+
+/** 仅用于读取旧服务或旧棋谱。旧版游标包含当时下发的暗吃身份。 */
+export function legacyJieqiHash(game: PublicGame, previous: string, reveals: Reveals) {
+  return positionCursor(game, previous, reveals.captured ?? 'hidden');
+}
+
 export const jieqiInitialBoard = createPublicGame().keys[0];
 export const jieqiInitialHash = publicHash(createPublicGame());
+
+/** 仅用于已结束的棋谱。旧档未记录未动暗子的身份，按剩余牌组固定补齐，所有变着共用同一副牌。 */
+export function reviewGame(game: PublicGame, original?: readonly Role[]): Game {
+  if (original !== undefined && (!Array.isArray(original) || original.length !== slots.length)) throw new Error('复盘底牌不完整');
+  const known = new Map<number, Role>();
+  for (const { from, to, revealed, captured } of game.moves) {
+    if (revealed) known.set(from, revealed);
+    if (captured?.wasHidden && captured.kind !== 'hidden') known.set(to, captured.kind);
+  }
+  const deal: Role[] = [];
+  // 旧档模拟只为复盘提供稳定的走法，不参与联网发牌。
+  let seed = parseInt(publicHash(game), 16);
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  for (const offset of [0, roles.length]) {
+    const left = roles.slice();
+    for (let i = offset; i < offset + roles.length; i++) {
+      const seen = known.get(slots[i]);
+      const kind = original ? original[i] : seen;
+      if (!original && !kind) continue;
+      const index = kind ? left.indexOf(kind) : -1;
+      if (index < 0 || (seen && seen !== kind)) throw new Error('复盘底牌与棋谱不符');
+      deal[i] = left.splice(index, 1)[0];
+    }
+    shuffled(random, left);
+    for (let i = offset; i < offset + roles.length; i++) deal[i] ??= left.pop()!;
+  }
+  return { ...game, deal };
+}
 
 export function canUndo(game: Game) {
   return game.moves.length > 0 && game.result?.reason !== 'resign' && game.result?.reason !== 'agreement';

@@ -21,6 +21,8 @@ import { useWindowLayout } from '../windowLayout';
 import { namedMove } from '../studyInput';
 import { RoomBoardView } from './RoomBoardView';
 import { JieqiRoomBoardView } from '../../jieqi/RoomBoard';
+import { ReviewPlayer } from '../../jieqi/ReviewPlayer';
+import { RoomReplay } from '../../jieqi/ReviewScreen';
 import { moveLabel } from '../../jieqi/labels';
 import { saveJieqiArchive } from '../../jieqi/archive';
 import type { Move as JieqiMove } from '../../../modules/jieqi-engine/rules';
@@ -417,19 +419,28 @@ function RoomView({ styles, colors, snapshot, session, saved, saveFailed }: {
   useKeepAwake(undefined, { suppressDeactivateWarnings: true });
   const layout = useWindowLayout();
   const availableWidth = layout.split ? layout.railWidth : layout.width;
-  const compact = availableWidth < 320;
   const [popup, setPopup] = useState<{ name: RoomPopup; key: string } | null>(null);
   const [flipped, setFlipped] = useState<boolean | null>(null);
   const [draft, setDraft] = useState('');
   const [showEmoji, setShowEmoji] = useState(false);
   const [copied, setCopied] = useState(false);
   const [dismissedId, setDismissedId] = useState('');
+  const [reviewKey, setReviewKey] = useState('');
   const [completed, setCompleted] = useState<RoomSnapshot['feedback']>(null);
   const [aiPreference, setAiPreference] = useState<RoomAIPreference>(defaultRoomAIPreference);
   const { game, board, feedback, settings, applications: ask, aiMode } = snapshot;
   const jieqi = board.variant === 'jieqi';
+  const liveReview = jieqi && !!game && game.phase !== 'finished';
+  const reviewInHeader = liveReview && availableWidth >= 310;
+  const compact = availableWidth < (jieqi ? 370 : 320);
+  const inlineAI = jieqi && settings.allowAI && availableWidth < (reviewInHeader ? 435 : 370);
   const rowHeight = layout.height < 660 ? 30 : layout.split ? 44 : 36;
   const [landed, setLanded] = useState<JieqiMove | null>(null);
+  const closeReview = useCallback(() => {
+    // Returning to a running clock should allow an immediate move, even after an opponent's reply.
+    setLanded(feedback?.motion ?? null);
+    setReviewKey('');
+  }, [feedback]);
   const motion = feedback?.motion && feedback.motion !== landed ? feedback.motion : null;
   const viewFlipped = flipped ?? snapshot.side === 'black';
   const notice = !motion && feedback?.label;
@@ -490,6 +501,20 @@ function RoomView({ styles, colors, snapshot, session, saved, saveFailed }: {
   const waiting = snapshot.phase === 'idle' && snapshot.connection === 'online';
   const canStart = snapshot.members.filter(member => member.role === 'player' && member.ready && member.connected).length === 2;
   const playing = game?.phase === 'playing' && snapshot.connection === 'online';
+  function review() {
+    closePopup();
+    setReviewKey(popupKey);
+  }
+  // Keep the same seat and socket. Finishing or starting a new game always exits live review.
+  if (jieqi && game && reviewKey === popupKey) {
+    return <View style={styles.root}>
+      <Stack.Screen options={{ gestureEnabled: false }}/>
+      {game.phase === 'finished' ? <RoomReplay key={game.gameId} me={snapshot.me?.id ?? ''} sound={sound} onBack={closeReview}
+        archive={snapshot.archive?.variant === 'jieqi' && snapshot.archive.gameId === game.gameId ? snapshot.archive : undefined}
+        error={!!snapshot.archiveFailed} retry={() => void session?.fetchArchive()} />
+        : <ReviewPlayer room live={{ board, game, receivedAt: snapshot.receivedAt, side: snapshot.side }} sound={sound} onBack={closeReview} />}
+    </View>;
+  }
   const header = <View style={[styles.roomHeader, compact && styles.compactHeader]}>
     <View style={[styles.header, compact && styles.tightRow]}>
       <Pressable accessibilityRole="button" accessibilityLabel="返回" style={styles.iconButton}
@@ -498,9 +523,15 @@ function RoomView({ styles, colors, snapshot, session, saved, saveFailed }: {
       </Pressable>
       <View style={styles.flex}>
         <Text accessibilityRole="header" numberOfLines={1} style={[styles.roomTitle, compact && styles.compactTitle]}>{title}</Text>
-        <Text numberOfLines={1} style={styles.muted}>{thinking ? 'AI 思考中' : phaseText(snapshot)}</Text>
+        <View style={styles.phaseRow}>
+          <Text numberOfLines={1} style={[styles.muted, styles.shrink]}>{thinking ? 'AI 思考中' : phaseText(snapshot)}</Text>
+          {inlineAI && <Text style={styles.inlineAI} accessibilityLabel="AI 测试">{compact ? 'AI' : 'AI 测试'}</Text>}
+        </View>
       </View>
-      {settings.allowAI && <Text style={styles.aiBadge} accessibilityLabel="AI 测试">{compact ? 'AI' : 'AI 测试'}</Text>}
+      {settings.allowAI && !inlineAI && <Text style={styles.aiBadge} accessibilityLabel="AI 测试">{compact ? 'AI' : 'AI 测试'}</Text>}
+      {reviewInHeader && <Pressable accessibilityRole="button" style={styles.reviewButton} onPress={review}>
+        <Text style={styles.smallButtonText}>复盘</Text>
+      </Pressable>}
       <Pressable accessibilityRole="button" accessibilityLabel={sound ? '关闭音效' : '开启音效'}
         style={[styles.iconButton, !sound && styles.disabled]} onPress={() => setSound(!sound)}>
         <AppIcon name="volume" color={colors.accent} size={20}/>
@@ -555,6 +586,9 @@ function RoomView({ styles, colors, snapshot, session, saved, saveFailed }: {
             onPress={() => void session?.cancelStart()}><Text style={styles.smallButtonText}>取消开局</Text></Pressable>}
           {game?.phase === 'finished' && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]}
             onPress={() => setDismissedId('')}><Text style={styles.smallButtonText}>查看结果</Text></Pressable>}
+          {jieqi && game && !reviewInHeader && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]} onPress={review}>
+            <Text style={styles.smallButtonText}>复盘</Text>
+          </Pressable>}
           {playing && snapshot.role === 'player' && <>
             <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]} onPress={() => void session?.offerDraw()}>
               <Text style={styles.smallButtonText}>提和</Text>
@@ -577,7 +611,7 @@ function RoomView({ styles, colors, snapshot, session, saved, saveFailed }: {
 
         {jieqi && <Text style={styles.hint} accessibilityLiveRegion="polite">
           {board.position.moves.length ? `第 ${board.moves.length} 手 · ${moveLabel(board.position.moves.at(-1)!)}`
-            : '暗子按原位走第一步，落子后揭开。被吃的暗子以半透明显示。'}
+            : '暗子按原位走第一步，落子后揭开。被吃的暗子只有吃子方能看见棋种。'}
         </Text>}
         {jieqi && settings.allowAI && snapshot.role === 'player' && <Text style={styles.hint}>揭棋测试 AI 在服务端根据公开棋面选择合法着法。</Text>}
         {!jieqi && settings.allowAI && snapshot.role === 'player' && <View style={styles.card}>
@@ -653,14 +687,18 @@ function RoomView({ styles, colors, snapshot, session, saved, saveFailed }: {
           </Text>
         </View>
         <View style={[styles.resultArchive, saved && { borderColor: colors.switchOn }]}>
-          {saved ? <AppIcon name="saved" color={colors.switchOn} size={20}/>
+          {snapshot.archiveFailed ? <AppIcon name="alert" color={colors.danger} size={20}/> : saved ? <AppIcon name="saved" color={colors.switchOn} size={20}/>
             : snapshot.archive ? <AppIcon name="book" color={colors.secondaryText} size={20}/>
               : <ActivityIndicator size="small" color={colors.secondaryText}/>}
           <Text style={[styles.body, styles.flex, saved && { color: colors.switchOn }]}>
-            {saved ? jieqi ? '棋谱已存入揭棋复盘' : '棋谱已存入我的棋谱'
+            {snapshot.archiveFailed ? '棋谱获取失败，请重新同步' : saved ? jieqi ? '棋谱已存入揭棋复盘' : '棋谱已存入我的棋谱'
               : saveFailed ? '棋谱未能保存到本机，可查看本局着法和用时' : snapshot.archive ? '正在保存棋谱…' : '正在获取棋谱存档…'}
           </Text>
         </View>
+        {jieqi && <Pressable accessibilityRole="button" style={styles.resultAction} onPress={review}>
+          <AppIcon name="history" color={colors.accent} size={18}/>
+          <Text style={styles.smallButtonText}>复盘本局</Text>
+        </Pressable>}
         {snapshot.role === 'player' && <Pressable accessibilityRole="button"
           disabled={rematching} style={[styles.primary, rematching && styles.disabled]}
           onPress={() => void session?.rematch(true)}>
@@ -748,12 +786,12 @@ function RoomView({ styles, colors, snapshot, session, saved, saveFailed }: {
         </Pressable>
         {!!snapshot.archive && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.ghost]}
           onPress={() => {
+            if (jieqi) { review(); return; }
             if (!saved) { openPopup('times'); return; }
             closePopup();
-            if (jieqi) router.push({ pathname: '/jieqi/review', params: { id: snapshot.archive!.gameId } });
-            else router.push({ pathname: '/records/[id]', params: { id: `online-${snapshot.archive!.gameId}`, source: 'rooms' } });
+            router.push({ pathname: '/records/[id]', params: { id: `online-${snapshot.archive!.gameId}`, source: 'rooms' } });
           }}>
-          <Text style={styles.smallButtonText}>{saved ? '查看本局棋谱' : '查看本局着法'}</Text>
+          <Text style={styles.smallButtonText}>{saved || jieqi ? '查看本局棋谱' : '查看本局着法'}</Text>
         </Pressable>}
         <Pressable accessibilityRole="button" style={[styles.smallButton, styles.ghost]}
           onPress={() => openPopup('leave')}>
@@ -1036,6 +1074,9 @@ function createStyles(colors: AppAppearance) {
     roomTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
     body: { fontSize: 14, lineHeight: 20, color: colors.text },
     iconButtonWide: { minWidth: 52, minHeight: 40, justifyContent: 'center', alignItems: 'center' },
+    reviewButton: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
+    phaseRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    inlineAI: { fontSize: 12, fontWeight: '600', color: colors.accent },
     muteSlash: { position: 'absolute', width: 24, height: 2, backgroundColor: colors.accent, transform: [{ rotate: '-45deg' }] },
     panel: { flex: 1, minHeight: 0 },
     details: { gap: 10, padding: 10, paddingBottom: 24 },

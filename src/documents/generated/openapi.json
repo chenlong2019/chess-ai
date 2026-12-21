@@ -6227,7 +6227,7 @@
       "get": {
         "operationId": "getRoomSession",
         "summary": "查询联网身份和可恢复席位",
-        "description": "身份和昵称来自当前游戏账号。返回指定棋种的身份与可恢复席位。揭棋客户端须确认 variant 为 jieqi 且 jieqiVersion 为 1。",
+        "description": "身份和昵称来自当前游戏账号。返回指定棋种的身份与可恢复席位。揭棋使用 variant 为 jieqi 且 jieqiVersion 为 2 的服务。对局期间只有吃子方收到被吃暗子的棋种，终局棋谱可查看双方暗吃。",
         "parameters": [
           {
             "name": "variant",
@@ -6272,8 +6272,8 @@
                       "$ref": "#/components/schemas/RoomVariant"
                     },
                     "jieqiVersion": {
-                      "const": 1,
-                      "description": "支持服务端揭棋裁决和公开重放。"
+                      "const": 2,
+                      "description": "支持服务端揭棋裁决、按执子身份隐藏实战暗吃信息和终局复盘。"
                     },
                     "guestId": {
                       "type": "string",
@@ -6343,7 +6343,7 @@
                 },
                 "example": {
                   "variant": "xiangqi",
-                  "jieqiVersion": 1,
+                  "jieqiVersion": 2,
                   "guestId": "player-red",
                   "nickname": "棋友小林",
                   "scope": "<scope>",
@@ -7636,7 +7636,7 @@
         "operationId": "connectRoom",
         "summary": "建立对弈 WebSocket 连接",
         "x-transport": "websocket",
-        "description": "先申请一次性连接票据，再用子协议列表 [xq-rooms-v1, ticket] 握手。实际对弈的第一条消息为 JOIN 或 RESUME。单条文本消息上限 8 KiB。\n棋种随票据传入，握手地址不附加查询参数。揭棋 MOVE 提交 gameId、requestId、step、prevHash 和 from、to 两个坐标，测试房可用 ai=true 代替坐标。服务端裁决后以 COMMIT 返回 hash、reveals 和用时。未翻的底牌不会发送给客户端。\n支持 applicationWatch 时，房主在大厅可用 WATCH_APPLICATIONS 携带 roomId 和本人的 resumeToken 订阅。收到 APPLICATIONS 全量列表后，按 APPLICATION 和 APPLICATION_CLOSED 更新。此连接仅允许 APPROVE 或 REJECT，不会替换对弈连接。\n在线调试只检查握手，成功后立即断开，不加入房间，也不会替换现有席位。\n",
+        "description": "先申请一次性连接票据，再用子协议列表 [xq-rooms-v1, ticket] 握手。实际对弈的第一条消息为 JOIN 或 RESUME。单条文本消息上限 8 KiB。\n棋种随票据传入，握手地址不附加查询参数。揭棋 MOVE 提交 gameId、requestId、step、prevHash 和 from、to 两个坐标，测试房可用 ai=true 代替坐标。服务端裁决后以 COMMIT 返回 hash、reveals 和用时。未翻的底牌不会发送给客户端。\n揭棋 COMMIT 和 SYNC 仅向吃子方返回被吃暗子的棋种。失子方和观战者收到的 reveals.captured 为 hidden。各方的 hash 相同，计算时排除暗吃棋种。\n支持 applicationWatch 时，房主在大厅可用 WATCH_APPLICATIONS 携带 roomId 和本人的 resumeToken 订阅。收到 APPLICATIONS 全量列表后，按 APPLICATION 和 APPLICATION_CLOSED 更新。此连接仅允许 APPROVE 或 REJECT，不会替换对弈连接。\n在线调试只检查握手，成功后立即断开，不加入房间，也不会替换现有席位。\n",
         "security": [
           {
             "roomTicket": []
@@ -7674,7 +7674,7 @@
       "get": {
         "operationId": "readRoomGame",
         "summary": "读取联网对局棋谱",
-        "description": "使用当前账号、该局棋种和分发给本人的 readToken。揭棋棋谱仅记录公开着法与已揭示的身份。通过 Authorization 请求头以 Bearer 方式提交。终局归档保留 24 小时。",
+        "description": "使用当前账号、该局棋种和分发给本人的 readToken。通过 Authorization 请求头以 Bearer 方式提交。揭棋对局中仅吃子方收到所吃暗子的棋种，失子方和观战者收到 hidden。结算后双方及本局观战者可查看全部暗吃和已归档的原始牌。终局归档保留 24 小时。",
         "security": [
           {
             "roomCookie": [],
@@ -7756,6 +7756,10 @@
                     },
                     "variant": {
                       "$ref": "#/components/schemas/RoomVariant"
+                    },
+                    "jieqiVersion": {
+                      "const": 2,
+                      "description": "仅揭棋棋谱返回。"
                     },
                     "players": {
                       "type": "object",
@@ -12554,7 +12558,7 @@
             "const": "jieqi-record"
           },
           "version": {
-            "const": 1
+            "const": 2
           },
           "initialTurn": {
             "const": "red"
@@ -12578,6 +12582,22 @@
               "0-1",
               "1/2-1/2"
             ]
+          },
+          "reviewDeal": {
+            "type": "array",
+            "description": "仅结算并保存原始牌后返回，供本机推演变着。按从 0 开始的逐行格号，前 15 枚依次为黑方的 0、1、2、3、5、6、7、8、19、25、27、29、31、33、35，后 15 枚为红方上下镜像的同列格。旧档和重启中断的棋局可能省略。",
+            "minItems": 30,
+            "maxItems": 30,
+            "items": {
+              "enum": [
+                "rook",
+                "horse",
+                "elephant",
+                "advisor",
+                "cannon",
+                "pawn"
+              ]
+            }
           },
           "moves": {
             "type": "array",
@@ -12605,7 +12625,7 @@
                 },
                 "reveals": {
                   "type": "object",
-                  "description": "moving 为本手翻开的己方暗子，captured 为本手吃掉的对方暗子。未揭示新身份时对应字段为 null。",
+                  "description": "moving 为本手翻开的棋种，移动明子时为 null。captured 为被吃暗子的棋种。对局中失子方和观战者收到 hidden，结算后棋谱会返回双方的真实暗吃棋种。吃明子或未吃子时为 null。",
                   "required": [
                     "moving",
                     "captured"
@@ -12615,7 +12635,16 @@
                       "$ref": "#/components/schemas/JieqiReveal"
                     },
                     "captured": {
-                      "$ref": "#/components/schemas/JieqiReveal"
+                      "enum": [
+                        "rook",
+                        "horse",
+                        "elephant",
+                        "advisor",
+                        "cannon",
+                        "pawn",
+                        "hidden",
+                        null
+                      ]
                     }
                   }
                 }
@@ -12634,7 +12663,7 @@
                 ],
                 "reveals": {
                   "moving": "horse",
-                  "captured": "rook"
+                  "captured": "hidden"
                 }
               }
             ]
