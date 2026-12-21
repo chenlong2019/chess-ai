@@ -24,6 +24,7 @@ try {
   const sliding = page.getByTestId('jieqi-slide');
   const effect = page.locator('[aria-label="将军"], [aria-label="绝杀"], [aria-label="困毙"]');
   const undo = page.getByRole('button', { name: '悔棋', exact: true });
+  const history = page.getByRole('button', { name: '着法列表', exact: true });
   await board.waitFor();
   await page.clock.pauseAt(now + 60000);
   const center = async locator => {
@@ -32,6 +33,23 @@ try {
     return [r.x + r.width / 2, r.y + r.height / 2];
   };
   const tap = async locator => page.touchscreen.tap(...await center(locator));
+  async function inspectHistory(count, notation) {
+    const sheet = page.getByText('本局着法', { exact: true });
+    assert.equal(await sheet.count(), 0, '棋盘外不应常驻着法列表');
+    await tap(history);
+    await page.clock.runFor(350);
+    await sheet.waitFor({ timeout: 3000 });
+    assert.ok(await page.getByText(`共 ${count} 手`, { exact: true }).isVisible());
+    if (count) {
+      const last = page.getByText(String(count), { exact: true });
+      await last.scrollIntoViewIfNeeded({ timeout: 3000 });
+      assert.ok((await center(last))[1] < page.viewportSize().height, '着法列表应能滚动到最后一手');
+    }
+    if (notation) assert.ok(await page.getByText(notation, { exact: true }).isVisible());
+    await tap(page.getByRole('button', { name: '关闭', exact: true }));
+    await page.clock.runFor(350);
+    assert.equal(await sheet.count(), 0);
+  }
   // 比较交叉点及其上下边缘，避开相邻棋子被选中时的抬起效果。
   const snapshot = async at => {
     const { x, y, width, height } = await square(at).boundingBox();
@@ -83,11 +101,19 @@ try {
     assert.equal(await animation.count(), 0);
   }
 
+  assert.equal(await page.getByRole('button', { name: /^(和棋|认输)$/ }).count(), 0);
+  const toolbar = await Promise.all(['翻转棋盘', '悔棋', '着法列表', '重开']
+    .map(name => center(page.getByRole('button', { name, exact: true }))));
+  assert.ok(toolbar.every(([x, y], i) => y === toolbar[0][1] && (!i || x > toolbar[i - 1][0])), '四个按钮应在同一栏');
+  await inspectHistory(0);
   await slide(64, 1, 'black-back.png'); // 红炮跨七格，黑车在同一格回吃。
   await flip();
   await slide(0, 1, 'red-cannon.png');
   await flip();
+  assert.doesNotMatch(await page.getByTestId('jieqi-local').innerText(), /车1平2|揭车/, '落子后不在棋盘旁显示上一手');
+  await inspectHistory(2, '车1平2 · 揭车 · 吃炮');
   await tap(undo);
+  await inspectHistory(1, '炮八进七 · 揭炮 · 吃暗马');
   await tap(undo);
   await page.emulateMedia({ colorScheme: 'dark' });
   await tap(page.getByRole('button', { name: '翻转棋盘' }));
@@ -125,6 +151,12 @@ try {
     await page.clock.runFor(480);
     assert.equal(await effect.count(), 0);
     await result.waitFor({ timeout: 3000 });
+    if (label === '困毙') {
+      await tap(page.getByRole('button', { name: '查看棋盘', exact: true }));
+      await page.clock.runFor(350);
+      await inspectHistory(37);
+      assert.equal(await page.getByTestId('jieqi-turn').innerText(), '红方胜', '查看着法不能重开终局');
+    }
     await tap(undo);
     await page.clock.runFor(1800);
     assert.equal(await result.or(effect).count(), 0, '悔棋后不能重播特效或结果');
@@ -187,7 +219,7 @@ try {
   await page.clock.runFor(256);
   await expectFinish('困毙', '困毙 · 共 37 手');
   assert.deepEqual(errors, []);
-  console.log('PASS 揭棋落点、明暗子吃子、移动翻面、翻转、悔棋、续局、将军应将、绝杀和困毙特效及弹窗顺序');
+  console.log('PASS 揭棋底部菜单、着法列表、落点、明暗子吃子、移动翻面、翻转、悔棋、续局、将军应将、绝杀和困毙特效及弹窗顺序');
 } finally {
   await browser.close();
 }

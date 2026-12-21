@@ -3,7 +3,7 @@ import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  canUndo, capturedPieces, createGame, endGame, legalTargets, movingKind, playMove, undoMove, type Game, type Move, type Side,
+  canUndo, capturedPieces, createGame, legalTargets, playMove, undoMove, type Game, type Move, type Side,
 } from '../../modules/jieqi-engine/rules';
 import { AppIcon } from '../xiangqi/AppIcon';
 import { useAppearance } from '../xiangqi/appearance';
@@ -11,9 +11,9 @@ import { boardHeightPerWidth as boardRatio } from '../xiangqi/layout';
 import { CheckNotice } from '../xiangqi/render/CheckNotice';
 import { SoundEffectsContext, useGameAudio } from '../xiangqi/useGameAudio';
 import { CaptureRow } from './CapturedPieces';
-import { GameDialog, MoveRow, type Decision, type Dialog } from './GameDialog';
+import { GameDialog, type Dialog } from './GameDialog';
 import { JieqiBoard } from './JieqiBoard';
-import { glyph, moveFeedback, moveLabel, resultReason, resultTitle, sideName } from './labels';
+import { moveFeedback, resultTitle, sideName } from './labels';
 import { loadLocalGame, storeLocalGame } from './localSession';
 
 function goBack() {
@@ -45,8 +45,7 @@ export default function LocalGameScreen() {
 }
 
 const tools = [
-  ['flip', '翻转', 'flip'], ['undo', '悔棋', 'undo'], ['agreement', '和棋', 'users'],
-  ['resign', '认输', 'flag'], ['restart', '重开', 'history'],
+  ['flip', '翻转', 'flip'], ['undo', '悔棋', 'undo'], ['history', '着法', 'menu'], ['restart', '重开', 'history'],
 ] as const;
 
 function Match({ initial }: { initial: Game }) {
@@ -60,8 +59,8 @@ function Match({ initial }: { initial: Game }) {
   const gap = split ? (height < 640 ? 8 : 22) : compact ? 6 : 14;
   const rail = Math.min(364, Math.max(248, width * 0.35));
   const captureHeight = compact ? 32 : split ? 48 : 42;
-  // 竖屏还需扣除标题、状态、提示、工具栏和着法。横屏将它们放在侧栏。
-  const controlsHeight = split ? 2 * gap : (compact ? 208 : 240) + 3 * gap;
+  // 竖屏为标题、状态和底部工具栏留出高度。横屏将它们放在侧栏。
+  const controlsHeight = split ? 2 * gap : (compact ? 140 : 168) + gap;
   const boardWidth = (height - controlsHeight - 2 * captureHeight) / boardRatio;
   const size = Math.floor(split ? Math.min(696, width - rail - 3 * gap, Math.max(160, boardWidth))
     : Math.min(604, width - 16, Math.max(250, boardWidth)));
@@ -83,13 +82,11 @@ function Match({ initial }: { initial: Game }) {
   const active = motion && feedback?.label ? undefined : feedback;
   const visibleDialog = dialog === 'result' && (motion || feedback?.label) ? null : dialog;
   const { board, turn, moves, check, result } = game;
-  const last = moves.at(-1);
   const undoable = canUndo(game);
   const captures = useMemo(() => capturedPieces(moves), [moves]);
   // 两排按较多的一排统一缩放，给棋子两侧和阴影留出余量。
   const captureSize = Math.min(captureHeight - 12, (size - 8) / Math.max(1, captures.red.length, captures.black.length));
   const targets = useMemo(() => selected == null ? [] : legalTargets(game, selected), [game, selected]);
-  const picked = selected == null ? null : board[selected];
   const current = sideName[turn];
   const effects = useContext(SoundEffectsContext);
   useGameAudio(false, effects, active, active?.label === '绝杀');
@@ -116,29 +113,23 @@ function Match({ initial }: { initial: Game }) {
       return;
     }
     if (selected == null) {
-      if (board[at]) setNotice(`轮到${current}，请选择己方棋子`);
+      if (board[at]) setNotice('请选择己方棋子');
       return;
     }
     const next = playMove(game, selected, at);
     if (!next) {
-      setNotice(check ? '正在被将军，请先应将' : '这里不能走，请换个落点');
+      setNotice(check ? '请先应将' : '这里不能走，请换个落点');
       return;
     }
     update(next.game, next.move);
   }
 
-  function confirm(action: Decision) {
-    if (action === 'restart') {
-      setFlipped(false);
-      update(null);
-    } else update(endGame(game, action));
+  function restart() {
+    setFlipped(false);
+    update(null);
   }
 
-  const pickedName = picked && glyph[picked.side][movingKind(picked)];
-  const hint = notice || (result ? resultReason[result.reason]
-    : picked ? `${picked.hidden ? `暗子按${pickedName}走` : `已选${pickedName}`} · ${targets.length ? `${targets.length} 种合法走法` : '无合法落点，请换子'}`
-    : check ? '正在被将军，请先应将'
-    : last ? `${sideName[last.side]} · ${moveLabel(last)}` : '点选己方暗子，按原位走一步后揭开');
+  const warning = saveFailed ? '本机保存失败，进度可能丢失' : notice || (selected != null && !targets.length ? '无合法落点，请换子' : '');
   const hidden = (side: Side) => board.filter(p => p?.side === side && p.hidden).length;
   const title = result ? resultTitle(result) : `${current}${check ? '应将' : '走棋'}`;
   const header = <View style={[styles.header, compact && styles.compactRow]}>
@@ -157,17 +148,11 @@ function Match({ initial }: { initial: Game }) {
       <View style={[styles.dot, { backgroundColor: result ? palette.accent : turn === 'red' ? palette.danger : palette.text }]} />
       <Text testID="jieqi-turn" accessibilityLiveRegion="polite" style={[styles.heading, { color: check && !result ? palette.danger : palette.text }]}>{title}</Text>
     </View>
-    <View style={styles.counts}>
+    {warning ? <Text accessibilityRole="alert" style={[styles.caption, { color: palette.danger }]}>{warning}</Text> : <View style={styles.counts}>
       <Text style={[styles.caption, { color: palette.secondaryText }]}>暗子</Text>
       <Text style={[styles.total, { color: palette.danger }]}>红 {hidden('red')}</Text>
       <Text style={[styles.total, { color: palette.text }]}>黑 {hidden('black')}</Text>
-    </View>
-  </View>;
-  const message = <View style={styles.message}>
-    <Text testID="jieqi-hint" accessibilityLiveRegion="polite" style={[styles.hint, {
-      color: notice || (check && !result) ? palette.danger : picked ? palette.accent : palette.secondaryText,
-    }]}>{hint}</Text>
-    {saveFailed && <Text style={[styles.caption, { color: palette.danger }]}>本机保存失败，离开后可能丢失进度</Text>}
+    </View>}
   </View>;
   const boardView = <View style={[styles.boardArea, { width: size }]}>
     <CaptureRow top pieces={flipped ? captures.black : captures.red} size={captureSize} height={captureHeight} />
@@ -177,32 +162,18 @@ function Match({ initial }: { initial: Game }) {
     <CaptureRow pieces={flipped ? captures.red : captures.black} size={captureSize} height={captureHeight} />
     {active?.label && <CheckNotice key={moves.length} label={active.label} onComplete={finishEffect} />}
   </View>;
-  const history = <Pressable accessibilityRole="button" accessibilityLabel="本局着法" disabled={!last}
-    onPress={() => setDialog('history')} style={({ pressed }) => [styles.history, { backgroundColor: palette.surface }, pressed && styles.pressed]}>
-    <View style={[styles.historyTitle, compact && styles.compactRow]}>
-      <Text style={[styles.text, styles.grow, { color: palette.text }]}>本局着法</Text>
-      <Text style={[styles.caption, { color: palette.secondaryText }]}>{moves.length} 手</Text>
-      {last && <AppIcon name="chevron" color={palette.secondaryText} size={16} />}
-    </View>
-    {split && height > 570 && <View style={[styles.recent, { borderColor: palette.separator }]}>
-      {last ? moves.slice(-6).map((move, i, recent) => {
-        const ply = moves.length - recent.length + i + 1;
-        return <MoveRow key={ply} move={move} ply={ply} />;
-      }) : <Text style={[styles.caption, { color: palette.secondaryText }]}>红方先行，落子后在这里查看着法。</Text>}
-    </View>}
-  </Pressable>;
   const bar = <View style={[styles.tools, { backgroundColor: palette.surface }]}>
     {tools.map(([key, name, icon]) => {
       const disabled = key === 'undo' && !undoable;
-      if (result && (key === 'agreement' || key === 'resign' || disabled)) return null;
       const label = result && key === 'restart' ? '再来一局' : name;
-      const color = disabled ? palette.secondaryText : key === 'resign' ? palette.danger : palette.accent;
-      return <Pressable key={key} accessibilityRole="button" accessibilityLabel={key === 'flip' ? '翻转棋盘' : label}
+      const color = disabled ? palette.secondaryText : palette.accent;
+      const description = key === 'flip' ? '翻转棋盘' : key === 'history' ? '着法列表' : label;
+      return <Pressable key={key} accessibilityRole="button" accessibilityLabel={description}
         disabled={disabled} accessibilityState={{ disabled }}
         onPress={() => {
           if (key === 'flip') setFlipped(value => !value);
           else if (key === 'undo') undo();
-          else if (result) confirm('restart');
+          else if (key === 'restart' && result) restart();
           else setDialog(key);
         }} style={({ pressed }) => [styles.tool, compact && styles.compactRow, disabled && styles.disabled,
           pressed && { backgroundColor: palette.tint }]}>
@@ -218,19 +189,18 @@ function Match({ initial }: { initial: Game }) {
         {boardView}
         <View style={{ width: rail, maxHeight: height - 2 * gap }}>
           <ScrollView contentContainerStyle={{ gap: Math.min(14, gap) }} showsVerticalScrollIndicator={false}>
-            {header}{status}{message}{bar}{history}
+            {header}{status}{bar}
           </ScrollView>
         </View>
       </View> : <ScrollView contentContainerStyle={[styles.stack, { paddingBottom: gap }]} showsVerticalScrollIndicator={false}>
-        <View style={{ width: Math.min(width - 16, 604) }}>
-          {header}{status}{boardView}
-          <View style={{ gap }}>
-            {message}{bar}{history}
-          </View>
+        <View style={{ width: Math.min(width - 16, 604), flexGrow: 1 }}>
+          {header}{status}
+          <View style={styles.stage}>{boardView}</View>
+          {bar}
         </View>
       </ScrollView>}
     </View>
-    {visibleDialog && <GameDialog dialog={visibleDialog} turn={turn} result={result} moves={moves} confirm={confirm}
+    {visibleDialog && <GameDialog dialog={visibleDialog} result={result} moves={moves} onRestart={restart}
       onUndo={undoable ? undo : undefined} close={() => setDialog(null)} />}
   </View>;
 }
@@ -241,6 +211,7 @@ const styles = StyleSheet.create({
   split: { flex: 1, justifyContent: 'center', alignItems: 'center', flexDirection: 'row' },
   boardArea: { alignSelf: 'center', flexShrink: 0 },
   stack: { flexGrow: 1, alignItems: 'center' },
+  stage: { flexGrow: 1, justifyContent: 'center' },
   compactRow: { minHeight: 44, paddingVertical: 0 },
   header: { minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   link: { minWidth: 60, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 },
@@ -252,16 +223,9 @@ const styles = StyleSheet.create({
   counts: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   caption: { fontSize: 14, lineHeight: 21 },
   total: { fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  message: { minHeight: 24, gap: 2, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4 },
-  hint: { fontSize: 15, lineHeight: 22, textAlign: 'center', fontWeight: '500' },
   text: { fontSize: 16, fontWeight: '600' },
   tools: { flexDirection: 'row', borderRadius: 17, padding: 4 },
   tool: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 54, gap: 4, borderRadius: 13 },
   disabled: { opacity: 0.5 },
   toolLabel: { fontSize: 13, fontWeight: '500' },
-  history: { paddingHorizontal: 15, borderRadius: 16 },
-  historyTitle: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: 6 },
-  grow: { flex: 1 },
-  recent: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, paddingBottom: 12 },
-  pressed: { opacity: 0.7 },
 });
