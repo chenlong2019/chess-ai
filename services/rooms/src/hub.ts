@@ -102,7 +102,7 @@ export class RoomHub {
           input = parse(raw);
           if (room) room.command(peer, input, nowMs());
           else {
-            check(input.type === 'JOIN' || input.type === 'RESUME', 'JOIN_REQUIRED');
+            check(input.type === 'JOIN' || input.type === 'RESUME' || input.type === 'WATCH_APPLICATIONS', 'JOIN_REQUIRED');
             if (input.protocolVersion !== undefined) check(input.protocolVersion === protocolVersion, 'VERSION_MISMATCH');
             if (input.rulesVersion !== undefined) check(input.rulesVersion === rulesVersion, 'RULES_MISMATCH');
             const target = this.rooms.get(String(input.roomId));

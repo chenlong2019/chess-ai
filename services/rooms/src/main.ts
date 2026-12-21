@@ -103,7 +103,9 @@ export async function createService(options: ServiceOptions = {}): Promise<Servi
       res.writeHead(204, { ...cors, 'cache-control': 'no-store' });
       return res.end();
     }
-    if (req.method === 'GET' && path === '/health') return send(res, 200, { ok: true, protocolVersion, rulesVersion, lobbyVersion: 1 });
+    if (req.method === 'GET' && path === '/health') return send(res, 200, {
+      ok: true, protocolVersion, rulesVersion, lobbyVersion: 1, applicationWatch: true,
+    });
     if (req.method === 'GET' && path === '/rooms') {
       return send(res, 200, hub.list(session(req, url), url.searchParams.get('role') ?? undefined,
         url.searchParams.get('offset') ?? undefined));

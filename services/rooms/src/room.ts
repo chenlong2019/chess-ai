@@ -65,6 +65,8 @@ export class Room {
   private stats: Stats;
   private members = new Map<string, Member>();
   private applications = new Map<string, Application>();
+  // A host in the lobby can review requests without taking over a seat on another device.
+  private lobbyHosts = new Set<Peer>();
   private config: Settings;
   private revision = 1;
   private setup?: Setup;
@@ -94,7 +96,7 @@ export class Room {
   private get spectators() { return [...this.members.values()].filter(m => m.role === 'spectator'); }
 
   listing() {
-    if (!this.config.listed || !this.members.get(this.host.id)?.peer || this.applications.size >= maxApplications ||
+    if (!this.config.listed || (!this.members.get(this.host.id)?.peer && !this.lobbyHosts.size) || this.applications.size >= maxApplications ||
         !['waiting', 'starting', 'countdown', 'playing', 'paused'].includes(this.phase)) return;
     const view = this.lookup();
     if (view.playerSlots > 0 || view.spectatorSlots > 0) return view;
@@ -121,7 +123,8 @@ export class Room {
     if (this.closed || member?.guest !== guest) return;
     return {
       roomId: this.roomId, code: this.code, memberId: guest.id, resumeToken: member.resumeToken,
-      gameId: this.game?.header.gameId, ...(guest === this.host ? { invite: this.invite } : {}),
+      gameId: this.game?.header.gameId,
+      ...(guest === this.host ? { invite: this.invite, pendingApplications: this.applications.size } : {}),
     };
   }
 
@@ -160,7 +163,7 @@ export class Room {
     peer!.send({ type: 'JOINED', roomId: this.roomId, memberId: guest.id, role, resumeToken, readToken });
     if (this.game) peer!.send(this.game.sync(input, at));
     if (this.setup) peer!.send(this.startInfo(at));
-    if (guest === this.host) for (const app of this.applications.values()) this.notify(app);
+    if (guest === this.host) for (const app of this.applications.values()) peer!.send(this.applicationView(app));
     this.presence(at);
   }
 
@@ -173,10 +176,18 @@ export class Room {
     }
   }
 
-  private notify(app: Application) {
-    this.members.get(this.host.id)?.peer?.send({
-      type: 'APPLICATION', applicationId: app.applicationId, role: app.role, ...profile(app.peer.guest),
-    });
+  private applicationView(app: Application) {
+    return { type: 'APPLICATION', applicationId: app.applicationId, role: app.role, ...profile(app.peer.guest) };
+  }
+
+  private notifyHost(data: Fields) {
+    this.members.get(this.host.id)?.peer?.send(data);
+    for (const peer of this.lobbyHosts) peer.send(data);
+  }
+
+  private closeApplication(app: Application) {
+    this.applications.delete(app.applicationId);
+    this.notifyHost({ type: 'APPLICATION_CLOSED', applicationId: app.applicationId });
   }
 
   private apply(peer: Peer, role: Role, at: number) {
@@ -186,7 +197,7 @@ export class Room {
     const app = { applicationId: randomUUID(), role, peer, expires: at + 60_000 };
     this.applications.set(app.applicationId, app);
     peer.guest.room = this;
-    this.notify(app);
+    this.notifyHost(this.applicationView(app));
     peer.send({ type: 'PENDING', roomId: this.roomId, applicationId: app.applicationId, role });
   }
 
@@ -195,8 +206,7 @@ export class Room {
   }
 
   private reject(app: Application, reason: string) {
-    this.applications.delete(app.applicationId);
-    this.members.get(this.host.id)?.peer?.send({ type: 'APPLICATION_CLOSED', applicationId: app.applicationId });
+    this.closeApplication(app);
     const { guest } = app.peer;
     if (!this.members.has(guest.id)) guest.room = undefined;
     app.peer.send({ type: 'REJECTED', applicationId: app.applicationId, reason });
@@ -215,7 +225,7 @@ export class Room {
       member.role = 'player';
       member.muted = false;
     } else member = this.seat(guest, app.role, app.peer);
-    this.applications.delete(app.applicationId);
+    this.closeApplication(app);
     this.welcome(member, {}, at);
   }
 
@@ -225,6 +235,15 @@ export class Room {
     const { guest } = peer;
     check(!guest.room || guest.room === this, 'ALREADY_IN_ROOM');
     const member = this.members.get(guest.id);
+    if (input.type === 'WATCH_APPLICATIONS') {
+      check(guest === this.host, 'HOST_ONLY', 403);
+      check(member && member.resumeToken === input.resumeToken, 'BAD_RESUME', 403);
+      check(this.lobbyHosts.size < 4, 'RATE_LIMIT', 429);
+      this.lobbyHosts.add(peer);
+      peer.send({ type: 'APPLICATIONS', roomId: this.roomId,
+        applications: [...this.applications.values()].map(app => this.applicationView(app)) });
+      return;
+    }
     if (input.type === 'RESUME') {
       check(member && member.resumeToken === input.resumeToken, 'BAD_RESUME', 403);
       if (this.game) {
@@ -268,6 +287,8 @@ export class Room {
 
   private close(reason: string) {
     this.closed = true;
+    for (const peer of this.lobbyHosts) peer.send({ type: 'LEFT', roomId: this.roomId, reason });
+    this.lobbyHosts.clear();
     for (const app of this.applications.values()) this.reject(app, reason);
     for (const m of this.members.values()) this.remove(m, reason);
     this.chats.clear();
@@ -467,8 +488,13 @@ export class Room {
         check(!this.active, 'RESIGN_FIRST');
         return this.close('dissolved');
       case 'LEAVE':
-        check(!host, 'DISSOLVE_REQUIRED');
         check(!this.active || m.role === 'spectator', 'RESIGN_FIRST');
+        // Leaving a room you host detaches this connection but keeps the room, seat and invite recoverable.
+        if (host) {
+          if (this.setup) this.cancel('left');
+          this.detach(m, at);
+          return;
+        }
         if (m.role === 'player' && this.setup) this.cancel('left');
         this.remove(m, 'left');
         break;
@@ -493,7 +519,8 @@ export class Room {
       this.reject(app, 'cancelled');
       return peer.send({ type: 'ACK', requestId: input.requestId });
     }
-    check(m && m.peer === peer, 'NOT_JOINED', 403);
+    const review = this.lobbyHosts.has(peer) && (input.type === 'APPROVE' || input.type === 'REJECT');
+    check(m && (m.peer === peer || review), 'NOT_JOINED', 403);
     const key = `${input.gameId === undefined ? '' : id(input.gameId)}/${id(input.requestId)}`;
     const signature = fingerprint(input);
     const previous = m.commits.get(key) ?? m.receipts.get(key);
@@ -524,6 +551,7 @@ export class Room {
   }
 
   disconnect(peer: Peer, at: number) {
+    if (this.lobbyHosts.delete(peer)) return;
     const app = this.applicationOf(peer.guest);
     if (app?.peer === peer) this.reject(app, 'disconnected');
     const m = this.members.get(peer.guest.id);

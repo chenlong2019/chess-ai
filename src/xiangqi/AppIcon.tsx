@@ -38,6 +38,9 @@ const paths = {
   alert: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v6m0 3h.01',
   check: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5m0-8h.01',
+  smile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 9.5h.01M15.5 9.5h.01M8 14c1 1.5 2.4 2 4 2s3-.5 4-2',
+  trophy: 'M8 4h8v5a4 4 0 0 1-8 0zM8 6H5v1a3 3 0 0 0 3 3m8-4h3v1a3 3 0 0 1-3 3M12 13v4m-3 3h6m-6 0v-3h6v3',
+  flag: 'M5 21V4m0 0h11l-2.5 3.5L16 11H5',
 };
 
 export function AppIcon({name, size = 22, color}: {name: keyof typeof paths; size?: number; color: string}) {

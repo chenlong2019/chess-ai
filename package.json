@@ -74,6 +74,7 @@
     "records:serve": "node scripts/serve-selfplay.mjs",
     "rooms:serve": "node scripts/start-rooms.mjs",
     "rooms:test": "node --test services/rooms/test/*.test.ts",
+    "rooms:ai:test": "node scripts/test-room-ai.mjs",
     "rooms:typecheck": "node node_modules/typescript/bin/tsc -p services/rooms/tsconfig.json",
     "start": "expo start",
     "android": "expo start --android",

@@ -32,6 +32,7 @@ const browser = await chromium.launch({
 const problems = [];
 const pages = [];
 const steps = [];
+const aiRequests = [];
 function step(text) {
   steps.push(text);
   console.log(`  ✓ ${text}`);
@@ -57,6 +58,13 @@ async function newPage(label) {
   const page = await context.newPage();
   pages.push(page);
   page.setDefaultTimeout(process.env.ROOMS_DEV_PORT ? 45000 : 12000);
+  page.on('request', req => {
+    const target = new URL(req.url());
+    if (!target.pathname.endsWith('/api/search')) return;
+    let body = {};
+    try { body = req.postDataJSON() ?? {}; } catch { /* only JSON search requests count */ }
+    aiRequests.push({ path: target.pathname, timeMs: body.timeMs });
+  });
   if (password) {
     page.on('request', req => { if (new URL(req.url()).port === '8083') problems.push('cloud accessed LAN'); });
     page.on('websocket', ws => {
@@ -170,6 +178,14 @@ const sounds = page => page.evaluate(() => window.roomAudio);
 const heard = (page, kind) => page.waitForFunction(name => window.roomAudio.at(-1) === name, kind, { timeout: 5000 });
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
+// Headless contexts stay visible even when the other player is in front.
+async function switchTab(page, hidden) {
+  await page.evaluate(background => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: background ? 'hidden' : 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+}
+
 const appears = (locator, timeout = 8000) =>
   locator.waitFor({ timeout }).then(() => true).catch(() => false);
 
@@ -191,6 +207,10 @@ try {
   const code = (await title.textContent()).replace(/\D/g, '');
   step(`房主建房成功，房间号 ${code}`);
   await host.getByText('AI 测试', { exact: true }).waitFor();
+  await host.getByText('AI 引擎', { exact: true }).waitFor();
+  await host.getByText('在线 Pikafish', { exact: true }).waitFor();
+  await host.getByRole('radio', { name: '1000', exact: true }).waitFor();
+  await host.getByRole('radio', { name: '500', exact: true }).click();
   await button(guest, '刷新房间列表').click();
   await guest.getByText(`房间 ${code}`, { exact: true }).waitFor();
   await guest.getByRole('radio', { name: '可执子' }).click();
@@ -207,7 +227,7 @@ try {
   step('对手查到房间并申请执子');
 
   await host.getByText('待处理的申请').waitFor();
-  await guest.getByRole('button', { name: '返回大厅' }).click();
+  await button(guest, '取消申请并返回大厅').click();
   await guest.getByText('已取消申请').waitFor();
   await host.getByText('待处理的申请').waitFor({ state: 'hidden' });
   await guest.getByText(`房间 ${code}`, { exact: true }).waitFor();
@@ -215,11 +235,51 @@ try {
   await guest.getByText('已提交申请').waitFor();
   step('撤回按号申请后可直接从房间列表重新申请');
 
-  // ---- 房主同意
-  await host.getByText('待处理的申请').waitFor({ timeout: 10_000 });
-  await host.getByRole('button', { name: '同意' }).click();
+  await button(host, '菜单').click();
+  await button(host, '退出房间').click();
+  await button(host, '确认退出').click();
+  await host.getByText(`回到房间 ${code}`).waitFor();
+  await host.getByText('待处理 1', { exact: true }).waitFor({ timeout: 6000 });
+  await switchTab(guest, true);
+  // Fetch the queue afresh while the applicant's tab remains hidden. A stale badge cannot pass.
+  await host.reload({ waitUntil: 'domcontentloaded' });
+  await host.getByText(`回到房间 ${code}`).waitFor();
+  await host.getByText('入房申请', { exact: true }).waitFor();
+  await host.getByText('待处理 1', { exact: true }).waitFor({ timeout: 6000 });
+  const applicant = host.getByText(password ? '云中棋友 申请执子' : /棋友\d{4} 申请执子/);
+  await applicant.waitFor();
+  await host.screenshot({ path: resolve(outDir, 'rooms-lobby-applications.png') });
+  await button(host, '拒绝').click();
+  await host.getByText('待处理 0', { exact: true }).waitFor();
+  await switchTab(guest, false);
+  await guest.getByText('房主拒绝了你的申请').waitFor();
+  step('申请人切走标签页，房主回大厅并刷新仍能看到昵称、身份和数量，可直接拒绝');
+
+  await switchTab(host, true);
+  await guest.getByText(`房间 ${code}`, { exact: true }).waitFor();
+  await button(guest, '申请观战').click();
+  await guest.getByText('已提交申请').waitFor();
+  await switchTab(guest, true);
+  await switchTab(host, false);
+  await host.getByText(password ? '云中棋友 申请观战' : /棋友\d{4} 申请观战/).waitFor();
+  await switchTab(guest, false);
+  await button(guest, '取消申请并返回大厅').click();
+  await host.getByText('暂无待处理申请').waitFor();
+  assert.equal(await button(host, '同意').count(), 0);
+  step('房主留在大厅时公开房间仍能申请，观战申请和撤回实时更新');
+
+  await button(guest, '申请执子').click();
+  await guest.getByText('已提交申请').waitFor();
+  await switchTab(guest, true);
+  await applicant.waitFor();
+  await button(host, '同意').click();
+  await host.getByText('待处理 0', { exact: true }).waitFor();
+  await switchTab(guest, false);
   await guest.getByRole('button', { name: '准备' }).waitFor({ timeout: 10_000 });
-  step('房主同意，对手进入棋手席位');
+  await host.getByText(`回到房间 ${code}`).click();
+  await button(host, '准备').waitFor();
+  assert.equal(await host.getByText('待处理的申请').count(), 0);
+  step('房主直接在大厅同意，对手进入棋手席位，回房后没有重复的申请');
 
   const start = async () => {
     await button(guest, '准备').click();
@@ -316,13 +376,16 @@ try {
 
   // ---- 聊天
   await black.getByRole('button', { name: /聊天/ }).click();
-  await black.getByLabel('聊天内容').fill('这一手走得漂亮');
+  await black.getByLabel('聊天内容').fill('这一手走得漂亮 ');
+  await black.getByRole('button', { name: '选择表情' }).click();
+  await black.getByRole('button', { name: '添加表情 🎉' }).click();
+  assert.equal(await black.getByLabel('聊天内容').inputValue(), '这一手走得漂亮 🎉');
   await black.getByRole('button', { name: '发送' }).click();
   await black.mouse.click(10, 10);
   await red.getByRole('button', { name: /聊天/ }).click();
-  await red.getByText('这一手走得漂亮').waitFor({ timeout: 10_000 });
+  await red.getByText('这一手走得漂亮 🎉').waitFor({ timeout: 10_000 });
   await red.mouse.click(10, 10);
-  step('聊天消息在两端可见');
+  step('聊天表情插入并随消息在两端可见');
 
   // ---- 观战：用房间号直达 /rooms/online
   const watcher = await newPage('watcher');
@@ -367,6 +430,11 @@ try {
   await button(black, '停止托管').click();
   await button(red, '停止托管').click();
   await watcher.getByText('第 8 手').waitFor();
+  assert.ok(aiRequests.length > 0, 'web AI must call the online engine');
+  assert.ok(aiRequests.every(item => item.path.endsWith('/api/search') && Number.isFinite(item.timeMs) && item.timeMs >= 50 && item.timeMs <= 1000),
+    'web AI requests must stay within the 1000 ms cap');
+  assert.ok(aiRequests.some(item => item.timeMs === 500), 'selected 500 ms budget reaches the online engine');
+  if (password) assert.ok(aiRequests.every(item => item.path === '/pikafish/api/search'), 'web AI uses the online Pikafish endpoint');
   step('AI 可单步、持续托管和取消，观战者只有棋谱与计时');
 
   // ---- 认输结算
@@ -394,6 +462,15 @@ try {
     if (await button(page, '红方在下').count()) await button(page, '红方在下').click();
   }
   step('双方换边再战，棋盘、AI 和回合已重置');
+
+  if (password) {
+    const lowTime = guest.getByTestId('room-low-time');
+    await lowTime.waitFor({ timeout: 26_000 });
+    assert.equal(await lowTime.evaluate(node => getComputedStyle(node).pointerEvents), 'none');
+    assert.match(await lowTime.textContent(), /^10秒$/);
+    await guest.screenshot({ path: resolve(outDir, 'rooms-low-time.png') });
+    step('当前手仅剩 10 秒时棋盘中央显示读秒，且不拦截落子');
+  }
 
   // A legal double-cannon mate. No test-only board or WebSocket shortcuts.
   const sequence = ['7747', '0304', '4743', '8384', '1715', '2324', '1545'];
@@ -435,12 +512,20 @@ try {
   await button(watcher, '返回大厅').click();
   await watcher.getByText('你已离开房间').waitFor();
   await button(host, '返回大厅').click();
+  await host.getByText(`回到房间 ${code}`).waitFor();
+  assert.equal(await guest.getByText('房间已解散').count(), 0);
+  await host.getByText(`回到房间 ${code}`).click();
+  await host.getByText('对局结束').first().waitFor();
+  await host.mouse.click(8, 8);
+  await button(host, '菜单').click();
+  await button(host, '解散房间').click();
+  await button(host, '确认解散').click();
   for (const page of [host, guest]) {
     await page.getByText('房间已解散').waitFor();
     assert.equal(await page.getByText(/回到房间/).count(), 0);
     assert.equal(await page.getByRole('button', { name: '创建房间' }).isEnabled(), true);
   }
-  step('房主解散后双方返回大厅，可重新建房');
+  step('房主退出时房间保留并可回到原席位，手动解散后双方返回大厅');
   // Build a separate ordinary room with the fresh guest's default AI setting.
   await guest.getByRole('button', { name: '创建房间' }).click();
   await guest.getByLabel('在房间列表中显示').click();
@@ -464,8 +549,12 @@ try {
     assert.equal(await button(page, 'AI 托管').count(), 0);
   }
   await button(host, '认输').click();
-  await button(guest, '返回大厅').click();
-  await host.getByText('房间已解散').waitFor();
+  await guest.getByText('胜', { exact: true }).waitFor();
+  await guest.mouse.click(8, 8);
+  await button(guest, '菜单').click();
+  await button(guest, '解散房间').click();
+  await button(guest, '确认解散').click();
+  for (const page of [host, guest]) await page.getByText('房间已解散').waitFor();
   step('未公开的普通房间可按房号加入，双方均无 AI 入口');
   if (archive) {
     assert.deepEqual(archive.aiSteps, [4, 5, 6, 7]);

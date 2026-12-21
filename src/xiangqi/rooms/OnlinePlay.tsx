@@ -22,6 +22,10 @@ import { namedMove } from '../studyInput';
 import { RoomBoardView } from './RoomBoardView';
 import { useRoomAI } from './useRoomAI';
 import {
+  defaultRoomAIPreference, normalizeRoomAIPreference, readRoomAIPreference, roomAIChoices, roomAIOnline,
+  roomAITimeOptions, saveRoomAIPreference, type RoomAIPreference,
+} from './roomAI';
+import {
   defaultSettings, errorText, overtimeOptions, reasonText, resultText, roomDestination, settingsSummary, type Color, type Role,
   type LookupView, type RoomPage, type RoomSettings,
 } from './protocol';
@@ -30,6 +34,8 @@ import {
 } from './useRoom';
 import { clockLeft, formatClock, formatElapsed, type RoomSession, type RoomSnapshot } from './session';
 import type { RoomsService } from './service';
+
+const roomEmojis = ['😀', '😂', '🤔', '😅', '😎', '🥳', '😭', '😤', '👍', '👏', '🙏', '🤝', '❤️', '🔥', '🎉', '🏆'];
 
 export function OnlinePlay({ lan = false }: { lan?: boolean }) {
   const rooms = useRoomsService(lan);
@@ -45,6 +51,7 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
   const seat = snapshot.recoverable;
   const [settings, setSettings] = useState<RoomSettings>(defaultSettings);
   const [creating, setCreating] = useState(false);
+  const [pendingPoll, setPendingPoll] = useState<{ roomId: string; count: number } | null>(null);
   const [code, setCode] = useState(typeof params.code === 'string' ? params.code : '');
   const [lookup, setLookup] = useState<Awaited<ReturnType<typeof rooms.service.lookup>> | null>(null);
   const [lookupError, setLookupError] = useState('');
@@ -135,7 +142,34 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
 
   const stage = snapshot.stage;
   const inRoom = stage === 'room' || stage === 'pending';
+  const seatRoomId = seat?.roomId;
+  const watchApplications = !inRoom && !!seat?.invite && rooms.service.supportsApplicationWatch;
+  const pendingApplications = watchApplications && snapshot.connection === 'online' ? snapshot.applications.length
+    : seatRoomId && pendingPoll?.roomId === seatRoomId
+    ? pendingPoll.count : seat?.pendingApplications ?? 0;
   const canFind = !!session && !busy && !seat && code.length === 6;
+
+  useEffect(() => {
+    if (watchApplications) {
+      session?.watchApplications();
+      return;
+    }
+    // Older account servers can report a pending count but cannot stream requests in the lobby.
+    if (lan || inRoom || !seatRoomId || !seat?.invite || !rooms.guest) return;
+    let cancelled = false;
+    const check = async () => {
+      try {
+        const current = await rooms.service.identity();
+        if (cancelled) return;
+        setPendingPoll({ roomId: seatRoomId, count: current.seat?.roomId === seatRoomId ? current.seat.pendingApplications ?? 0 : 0 });
+      } catch (error) {
+        if (!cancelled && (error as { code?: string }).code === 'AUTH_REQUIRED') setLookupError('AUTH_REQUIRED');
+      }
+    };
+    void check();
+    const timer = setInterval(() => void check(), 3000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [inRoom, lan, rooms.guest, rooms.service, seatRoomId, seat?.invite, session, watchApplications]);
 
   return <View style={styles.root}>
     {!inRoom && <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
@@ -150,7 +184,8 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
 
       <ServiceBar styles={styles} colors={colors} rooms={rooms}/>
 
-      {!!seat && <Pressable accessibilityRole="button" style={[styles.card, styles.resumeCard]} onPress={() => {
+      {!!seat && <Pressable accessibilityRole="button" style={[styles.card, styles.resumeCard,
+        pendingApplications > 0 && { borderColor: colors.accent, borderWidth: 1 }]} onPress={() => {
         if (!session) return;
         joined.current = true;
         void session.resume(seat);
@@ -158,10 +193,19 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
         <AppIcon name="history" color={colors.accent}/>
         <View style={styles.flex}>
           <Text style={styles.cardTitle}>回到房间 {seat.code}</Text>
-          <Text style={styles.muted}>恢复原来的席位和局面</Text>
+          <Text style={styles.muted}>{watchApplications ? '房主席位已保留' : seat.invite
+            ? pendingApplications > 0 ? `有 ${pendingApplications} 条入房申请，进入房间处理` : '进入房间处理入房申请和对局'
+            : '恢复原来的席位和局面'}</Text>
         </View>
+        {!watchApplications && pendingApplications > 0 && <Text style={[styles.badge, { color: colors.accent, backgroundColor: colors.tint }]}>
+          待处理 {pendingApplications}
+        </Text>}
         <AppIcon name="chevron" color={colors.secondaryText} size={16}/>
       </Pressable>}
+
+      {watchApplications && <ApplicationList styles={styles} snapshot={snapshot} session={session} lobby/>}
+      {!!snapshot.notice && <Banner styles={styles} tone="info" text={snapshot.notice} onClose={() => session?.dismissNotice()}/>}
+      {!!snapshot.error && <Banner styles={styles} tone="error" text={errorText(snapshot.error)} onClose={() => session?.dismissError()}/>}
 
       <View style={styles.card}>
         <Text style={styles.sectionLabel}>加入房间</Text>
@@ -190,8 +234,6 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
         </View>
       </Pressable>
 
-      {!!snapshot.notice && <Banner styles={styles} tone="info" text={snapshot.notice} onClose={() => session?.dismissNotice()}/>}
-      {!!snapshot.error && <Banner styles={styles} tone="error" text={errorText(snapshot.error)} onClose={() => session?.dismissError()}/>}
       {session && !seat && !code && (rooms.service.supportsLobby
         ? <RoomDirectory styles={styles} colors={colors} service={rooms.service} busy={!!busy} enter={enter} onAuthError={setLookupError}/>
         : <View style={styles.card}>
@@ -250,6 +292,43 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
 }
 
 type EnterRoom = (role: Role, room: LookupView) => Promise<void>;
+
+function ApplicationList({ styles, snapshot, session, lobby = false }: {
+  styles: Styles; snapshot: RoomSnapshot; session: RoomSession | null; lobby?: boolean;
+}) {
+  const [handling, setHandling] = useState('');
+  const online = snapshot.connection === 'online';
+  const disabled = !session || !online || !!handling;
+  async function review(id: string, accept: boolean) {
+    if (disabled) return;
+    setHandling(id);
+    try { await session?.approve(id, accept); }
+    finally { setHandling(''); }
+  }
+  return <View style={styles.card}>
+    <View style={styles.row}>
+      <Text accessibilityRole="header" style={[styles.cardTitle, styles.flex]}>{lobby ? '入房申请' : '待处理的申请'}</Text>
+      {online && <Text accessibilityLiveRegion="polite" style={styles.badge}>待处理 {snapshot.applications.length}</Text>}
+    </View>
+    {!online && lobby && (snapshot.connection === 'idle'
+      ? <Pressable accessibilityRole="button" style={styles.smallButton} onPress={() => session?.watchApplications()}>
+        <Text style={styles.smallButtonText}>重新连接申请列表</Text>
+      </Pressable>
+      : <Text style={styles.muted}>正在同步入房申请…</Text>)}
+    {online && !snapshot.applications.length && <Text style={styles.muted}>暂无待处理申请</Text>}
+    {snapshot.applications.map(item => <View key={item.applicationId} style={styles.row}>
+      <Text style={[styles.flex, styles.body]}>{item.nickname} 申请{item.role === 'player' ? '执子' : '观战'}</Text>
+      <Pressable accessibilityRole="button" disabled={disabled} style={[styles.smallButton, disabled && styles.disabled]}
+        onPress={() => void review(item.applicationId, true)}>
+        <Text style={styles.smallButtonText}>同意</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" disabled={disabled} style={[styles.smallButton, styles.ghost, disabled && styles.disabled]}
+        onPress={() => void review(item.applicationId, false)}>
+        <Text style={styles.smallButtonText}>拒绝</Text>
+      </Pressable>
+    </View>)}
+  </View>;
+}
 
 function RoomSummary({ styles, room, disabled, enter }: {
   styles: Styles; room: LookupView; disabled: boolean; enter: EnterRoom;
@@ -320,7 +399,7 @@ function RoomDirectory({ styles, colors, service, busy, enter, onAuthError }: {
 
 // ------------------------------------------------------------------ 房间
 
-type RoomPopup = 'times' | 'chat' | 'menu' | 'leave';
+type RoomPopup = 'times' | 'chat' | 'menu' | 'leave' | 'dissolve';
 
 function RoomView({ styles, colors, snapshot, session, saved }: {
   styles: Styles; colors: AppAppearance; snapshot: RoomSnapshot; session: RoomSession | null; saved: boolean;
@@ -332,9 +411,11 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
   const [popup, setPopup] = useState<{ name: RoomPopup; key: string } | null>(null);
   const [flipped, setFlipped] = useState<boolean | null>(null);
   const [draft, setDraft] = useState('');
+  const [showEmoji, setShowEmoji] = useState(false);
   const [copied, setCopied] = useState(false);
   const [dismissedId, setDismissedId] = useState('');
   const [completed, setCompleted] = useState<RoomSnapshot['feedback']>(null);
+  const [aiPreference, setAiPreference] = useState<RoomAIPreference>(defaultRoomAIPreference);
   const { game, board, feedback, settings, applications: ask, aiMode } = snapshot;
   const viewFlipped = flipped ?? snapshot.side === 'black';
   const notice = feedback?.label;
@@ -352,7 +433,35 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
   const defaultSound = useContext(SoundEffectsContext);
   const [sound, setSound] = useState(defaultSound);
   useGameAudio(false, sound, feedback ?? undefined, notice === '绝杀');
-  const thinking = useRoomAI(session, snapshot);
+  const thinking = useRoomAI(session, snapshot, aiPreference);
+  const outcome = game?.outcome;
+  const resultLabel = outcome ? resultText(outcome, snapshot.side ?? undefined) : '对局结束';
+  const resultTone = !outcome || outcome.result === '*' ? 'neutral'
+    : outcome.result === '1/2-1/2' ? 'draw'
+      : snapshot.side ? (resultLabel === '胜' ? 'win' : 'loss') : 'win';
+  const resultColor = resultTone === 'win' ? colors.switchOn : resultTone === 'loss' ? colors.danger : colors.accent;
+  const resultBackdrop = resultTone === 'win' ? colors.tint : colors.secondarySurface;
+  const resultIcon = resultTone === 'win' ? 'trophy' : resultTone === 'loss' ? 'flag'
+    : resultTone === 'draw' ? 'users' : 'info';
+  const rematching = snapshot.members.some(member => member.id === snapshot.memberId && member.rematch);
+
+  useEffect(() => {
+    let active = true;
+    void readRoomAIPreference().then(value => { if (active) setAiPreference(value); });
+    return () => { active = false; };
+  }, []);
+
+  function chooseAI(change: Partial<RoomAIPreference>) {
+    setAiPreference(current => {
+      const next = normalizeRoomAIPreference({ ...current, ...change });
+      void saveRoomAIPreference(next);
+      return next;
+    });
+  }
+
+  function addEmoji(emoji: string) {
+    setDraft(current => current.length + emoji.length <= 100 ? current + emoji : current);
+  }
 
   function submit() {
     const body = draft.trim();
@@ -397,25 +506,14 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
 
       {snapshot.stage === 'pending' && <View style={styles.card}>
         <Text style={styles.cardTitle}>已提交申请</Text>
-        <Text style={styles.muted}>等待房主确认{session ? '，确认后自动进入房间' : ''}。</Text>
+        <Text style={styles.muted}>等待房主确认，确认后自动进入房间。申请有效期为 60 秒。</Text>
         <Pressable accessibilityRole="button" style={[styles.smallButton, styles.ghost]} onPress={() => void session?.leave()}>
-          <Text style={styles.smallButtonText}>返回大厅</Text>
+          <Text style={styles.smallButtonText}>取消申请并返回大厅</Text>
         </Pressable>
       </View>}
 
       {snapshot.stage === 'room' && <>
-        {!!ask.length && <View style={styles.card}>
-          <Text style={styles.sectionLabel}>待处理的申请</Text>
-          {ask.map(item => <View key={item.applicationId} style={styles.row}>
-            <Text style={[styles.flex, styles.body]}>{item.nickname} 申请{item.role === 'player' ? '执子' : '观战'}</Text>
-            <Pressable accessibilityRole="button" style={styles.smallButton} onPress={() => void session?.approve(item.applicationId, true)}>
-              <Text style={styles.smallButtonText}>同意</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" style={[styles.smallButton, styles.ghost]} onPress={() => void session?.approve(item.applicationId, false)}>
-              <Text style={styles.smallButtonText}>拒绝</Text>
-            </Pressable>
-          </View>)}
-        </View>}
+        {!!ask.length && <ApplicationList styles={styles} snapshot={snapshot} session={session}/>}
         {playing && settings.allowAI && snapshot.role === 'player' && <View style={styles.actions}>
           <Pressable accessibilityRole="button" disabled={!session?.myTurn || aiMode === 'auto'}
             style={[styles.smallButton, styles.grow, (!session?.myTurn || aiMode === 'auto') && styles.disabled]}
@@ -462,6 +560,26 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
           </Pressable>}
         </View>
 
+        {settings.allowAI && snapshot.role === 'player' && <View style={styles.card}>
+          <View style={styles.row}>
+            <Text accessibilityRole="header" style={[styles.cardTitle, styles.flex]}>AI 引擎</Text>
+            <Text style={styles.badge}>{roomAIOnline ? '在线' : '本机'}</Text>
+          </View>
+          {roomAIChoices.length > 1
+            ? <Segmented styles={styles} colors={colors} value={aiPreference.engine}
+                options={roomAIChoices.map(choice => choice.value)}
+                labels={roomAIChoices.map(choice => choice.label)}
+                onChange={engine => chooseAI({ engine })}/>
+            : <Text style={styles.body}>{roomAIChoices[0].label}</Text>}
+          <Segmented styles={styles} colors={colors} label="每步计算上限（毫秒）" value={aiPreference.timeMs}
+            options={roomAITimeOptions} labels={roomAITimeOptions.map(String)}
+            onChange={timeMs => chooseAI({ timeMs })}/>
+          <Text style={styles.hint}>
+            {roomAIOnline ? '由线上 Pikafish 计算，每步不超过 1000 毫秒。'
+              : `由本机 ${roomAIChoices.find(choice => choice.value === aiPreference.engine)?.label ?? ''} 计算，每步不超过 1000 毫秒。`}
+          </Text>
+        </View>}
+
         {snapshot.role === 'player' && !!game?.drawOffer && game.drawOffer.side !== snapshot.side && game.phase === 'playing' && <View style={styles.card}>
           <Text style={styles.cardTitle}>对手提和</Text>
           <Text style={styles.muted}>剩余 {Math.ceil((game.drawOffer.leftMs ?? 0) / 1000)} 秒，超时视为拒绝</Text>
@@ -487,6 +605,7 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
       {width => <View style={[styles.boardWrap, { width }]}>
         <RoomBoardView width={width} flipped={viewFlipped} dark={colors.darkBoard} snapshot={snapshot} session={session}
           enabled={!!session?.myTurn && !aiMode}/>
+        <LowTimeBadge styles={styles} colors={colors} snapshot={snapshot}/>
         {notice && feedback !== completed && <CheckNotice key={`${game?.gameId}-${board.moves.length}`} label={notice} onComplete={noticeComplete}/>}
         {game?.phase === 'paused' && <View style={styles.pauseMask}>
           <Text style={styles.pauseTitle}>{game.replayRequired ? '局面校验中' : '对局暂停'}</Text>
@@ -500,27 +619,45 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
       </View>}
     </BoardWorkspace>}
 
-    <Sheet visible={!!visiblePopup} onClose={closePopup} alert={visiblePopup === 'leave'}>
-      {visiblePopup === 'result' && <ScrollView contentContainerStyle={styles.sheet}>
-        <Text accessibilityRole="header" style={styles.sheetTitle}>{game?.outcome ? resultText(game.outcome, snapshot.side ?? undefined) : '对局结束'}</Text>
-        <Text style={styles.muted}>{game?.outcome ? reasonText(game.outcome.reason) : ''} · 共 {board.moves.length} 手</Text>
-        <Text style={styles.muted}>
-          {saved ? '棋谱已存入我的棋谱' : snapshot.archive ? '棋谱已存档，可在菜单里查看' : '正在获取棋谱存档…'}
-        </Text>
-        {!!board.moves.length && <Pressable accessibilityRole="button" style={styles.smallButton}
-          onPress={() => { setDismissedId(game?.gameId ?? ''); openPopup('times'); }}>
-          <Text style={styles.smallButtonText}>查看每手用时</Text>
+    <Sheet visible={!!visiblePopup} onClose={closePopup} alert={visiblePopup === 'leave' || visiblePopup === 'dissolve'}>
+      {visiblePopup === 'result' && <ScrollView contentContainerStyle={[styles.sheet, styles.resultSheet]}>
+        <View style={[styles.resultHero, { backgroundColor: resultBackdrop }]}>
+          <View style={[styles.resultMedal, { backgroundColor: colors.surface, borderColor: resultColor }]}>
+            <AppIcon name={resultIcon} color={resultColor} size={32}/>
+          </View>
+          <Text accessibilityRole="header" style={[styles.resultLabel, { color: resultColor }]}>{resultLabel}</Text>
+          <Text style={styles.resultReason}>
+            {outcome ? reasonText(outcome.reason) : '对局结束'}{outcome?.result === '*' ? '' : ` · 共 ${board.moves.length} 手`}
+          </Text>
+        </View>
+        <View style={[styles.resultArchive, saved && { borderColor: colors.switchOn }]}>
+          {saved ? <AppIcon name="saved" color={colors.switchOn} size={20}/>
+            : snapshot.archive ? <AppIcon name="book" color={colors.secondaryText} size={20}/>
+              : <ActivityIndicator size="small" color={colors.secondaryText}/>}
+          <Text style={[styles.body, styles.flex, saved && { color: colors.switchOn }]}>
+            {saved ? '棋谱已存入我的棋谱' : snapshot.archive ? '棋谱已存档，可在菜单里查看' : '正在获取棋谱存档…'}
+          </Text>
+        </View>
+        {snapshot.role === 'player' && <Pressable accessibilityRole="button"
+          disabled={rematching} style={[styles.primary, rematching && styles.disabled]}
+          onPress={() => void session?.rematch(true)}>
+          <Text style={styles.primaryText}>{rematching ? '等待对手' : '再来一局'}</Text>
         </Pressable>}
-        <View style={styles.row}>
-          {snapshot.role === 'player' && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]}
-            disabled={snapshot.members.some(member => member.id === snapshot.memberId && member.rematch)}
-            onPress={() => void session?.rematch(true)}>
-            <Text style={styles.smallButtonText}>{snapshot.members.some(member => member.id === snapshot.memberId && member.rematch) ? '等待对手' : '再来一局'}</Text>
+        {snapshot.role !== 'player' && <Pressable accessibilityRole="button" style={styles.primary}
+          onPress={() => void session?.leave()}>
+          <Text style={styles.primaryText}>返回大厅</Text>
+        </Pressable>}
+        <View style={styles.resultActions}>
+          {!!board.moves.length && <Pressable accessibilityRole="button" style={[styles.resultAction, styles.grow]}
+            onPress={() => { setDismissedId(game?.gameId ?? ''); openPopup('times'); }}>
+            <AppIcon name="history" color={colors.accent} size={18}/>
+            <Text style={styles.smallButtonText}>查看每手用时</Text>
           </Pressable>}
-          <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow, styles.ghost]}
+          {snapshot.role === 'player' && <Pressable accessibilityRole="button" style={[styles.resultAction, styles.grow]}
             onPress={() => void session?.leave()}>
+            <AppIcon name="back" color={colors.accent} size={18}/>
             <Text style={styles.smallButtonText}>返回大厅</Text>
-          </Pressable>
+          </Pressable>}
         </View>
       </ScrollView>}
       {visiblePopup === 'times' && <View style={[styles.sheet, styles.shrink]}>
@@ -551,12 +688,24 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
           </Text>)}
         </ScrollView>
         <View style={styles.row}>
+          <Pressable accessibilityRole="button" accessibilityLabel={showEmoji ? '收起表情' : '选择表情'}
+            accessibilityState={{ expanded: showEmoji }}
+            style={[styles.emojiToggle, showEmoji && { backgroundColor: colors.tint }]}
+            onPress={() => setShowEmoji(value => !value)}>
+            <AppIcon name="smile" color={colors.accent} size={21}/>
+          </Pressable>
           <TextInput value={draft} onChangeText={setDraft} placeholder="说点什么…" placeholderTextColor={colors.secondaryText}
             maxLength={100} style={styles.input} accessibilityLabel="聊天内容" onSubmitEditing={submit}/>
           <Pressable accessibilityRole="button" style={styles.smallButton} onPress={submit}>
             <Text style={styles.smallButtonText}>发送</Text>
           </Pressable>
         </View>
+        {showEmoji && <View style={styles.emojiPanel}>
+          {roomEmojis.map(emoji => <Pressable key={emoji} accessibilityRole="button"
+            accessibilityLabel={`添加表情 ${emoji}`} style={styles.emojiButton} onPress={() => addEmoji(emoji)}>
+            <Text style={styles.emojiText}>{emoji}</Text>
+          </Pressable>)}
+        </View>}
       </View>}
       {visiblePopup === 'menu' && <ScrollView contentContainerStyle={styles.sheet}>
         <Text accessibilityRole="header" style={styles.sheetTitle}>房间 {snapshot.code}</Text>
@@ -575,12 +724,25 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
         </Pressable>}
         <Pressable accessibilityRole="button" style={[styles.smallButton, styles.ghost]}
           onPress={() => openPopup('leave')}>
-          <Text style={[styles.smallButtonText, { color: colors.danger }]}>{snapshot.host ? '解散房间' : '离开房间'}</Text>
+          <Text style={styles.smallButtonText}>退出房间</Text>
         </Pressable>
+        {snapshot.host && <Pressable accessibilityRole="button"
+          disabled={!!game && game.phase !== 'finished'}
+          style={[styles.smallButton, styles.ghost, !!game && game.phase !== 'finished' && styles.disabled]}
+          onPress={() => openPopup('dissolve')}>
+          <Text style={[styles.smallButtonText, { color: colors.danger }]}>
+            {!!game && game.phase !== 'finished' ? '解散房间（对局结束后）' : '解散房间'}
+          </Text>
+        </Pressable>}
       </ScrollView>}
       {visiblePopup === 'leave' && <View style={[styles.sheet, styles.shrink]}>
-        <Text accessibilityRole="header" style={styles.sheetTitle}>{snapshot.host ? '解散房间？' : '离开房间？'}</Text>
-        <Text style={styles.muted}>{game && game.phase !== 'finished' && snapshot.role === 'player' ? '对局中请先认输或等对局结束。' : snapshot.host ? '房间会立即关闭。' : '确定离开当前房间？'}</Text>
+        <Text accessibilityRole="header" style={styles.sheetTitle}>退出房间？</Text>
+        <Text style={styles.muted}>{game && game.phase !== 'finished' && snapshot.role === 'player'
+          ? '对局中请先认输或等对局结束。' : snapshot.host
+            ? session?.service.supportsApplicationWatch
+              ? '退出后房间和席位仍然保留。你可以在大厅直接处理入房申请。'
+              : '退出后房间仍然保留，点「回到房间」可处理入房申请。'
+            : '确定退出当前房间？房间不会因此关闭。'}</Text>
         <View style={styles.row}>
           <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]} onPress={closePopup}>
             <Text style={styles.smallButtonText}>取消</Text>
@@ -589,7 +751,22 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
             closePopup();
             void session?.leave();
           }}>
-            <Text style={[styles.smallButtonText, { color: colors.danger }]}>确认</Text>
+            <Text style={styles.smallButtonText}>确认退出</Text>
+          </Pressable>
+        </View>
+      </View>}
+      {visiblePopup === 'dissolve' && <View style={[styles.sheet, styles.shrink]}>
+        <Text accessibilityRole="header" style={styles.sheetTitle}>解散房间？</Text>
+        <Text style={styles.muted}>解散后所有成员会立即离开房间，席位和邀请链接都将失效。</Text>
+        <View style={styles.row}>
+          <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow]} onPress={closePopup}>
+            <Text style={styles.smallButtonText}>取消</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={[styles.smallButton, styles.grow, styles.ghost]} onPress={() => {
+            closePopup();
+            void session?.dissolve();
+          }}>
+            <Text style={[styles.smallButtonText, { color: colors.danger }]}>确认解散</Text>
           </Pressable>
         </View>
       </View>}
@@ -663,6 +840,26 @@ function ServiceBar({ styles, colors, rooms }: { styles: Styles; colors: AppAppe
         </Pressable>
       </View>
     </Sheet>
+  </View>;
+}
+
+function LowTimeBadge({ styles, colors, snapshot }: {
+  styles: Styles; colors: AppAppearance; snapshot: RoomSnapshot;
+}) {
+  const { game, receivedAt } = snapshot;
+  const active = snapshot.connection === 'online' && game?.phase === 'playing' && game.clock.running;
+  const now = useNow(!!active, 100);
+  const left = clockLeft(game, receivedAt, now).turn;
+  if (!active || left <= 0 || left > 10_000) return null;
+  const seconds = Math.ceil(left / 1000);
+  return <View pointerEvents="none" testID="room-low-time" style={styles.lowTimeLayer}>
+    <View style={[styles.lowTimeBadge, {
+      borderColor: colors.danger,
+      backgroundColor: colors.dark ? 'rgba(20,20,24,0.88)' : 'rgba(24,24,31,0.82)',
+    }]}>
+      <Text accessibilityLabel={`剩余 ${seconds} 秒`} style={styles.lowTimeText}>{seconds}</Text>
+      <Text style={styles.lowTimeUnit}>秒</Text>
+    </View>
   </View>;
 }
 
@@ -875,5 +1072,29 @@ function createStyles(colors: AppAppearance) {
     chatScroll: { maxHeight: 260 },
     chatLine: { fontSize: 14, lineHeight: 20, color: colors.text, paddingVertical: 3 },
     chatMine: { color: colors.accent },
+    emojiToggle: { width: 44, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: colors.secondarySurface },
+    emojiPanel: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, paddingTop: 2 },
+    emojiButton: { width: 44, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: colors.secondarySurface },
+    emojiText: { fontSize: 24, lineHeight: 30 },
+    lowTimeLayer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0,
+      alignItems: 'center', justifyContent: 'center' },
+    lowTimeBadge: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 3,
+      minWidth: 70, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 16, borderWidth: 2 },
+    lowTimeText: { color: '#fff', fontSize: 40, lineHeight: 44, fontWeight: '800', fontVariant: ['tabular-nums'] },
+    lowTimeUnit: { color: '#fff', fontSize: 14, fontWeight: '700', paddingBottom: 6 },
+    resultSheet: { paddingTop: 16, paddingBottom: 24 },
+    resultHero: { alignItems: 'center', gap: 7, paddingVertical: 22, paddingHorizontal: 16, borderRadius: 16 },
+    resultMedal: { width: 64, height: 64, borderRadius: 32, borderWidth: 2, alignItems: 'center', justifyContent: 'center',
+      marginBottom: 2 },
+    resultLabel: { fontSize: 36, lineHeight: 42, fontWeight: '800' },
+    resultReason: { fontSize: 14, lineHeight: 20, color: colors.secondaryText, textAlign: 'center' },
+    resultArchive: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12,
+      paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.separator,
+      backgroundColor: colors.secondarySurface },
+    resultActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    resultAction: { minHeight: 44, paddingHorizontal: 10, borderRadius: 10, flexDirection: 'row', alignItems: 'center',
+      justifyContent: 'center', gap: 6, backgroundColor: colors.tint },
   });
 }

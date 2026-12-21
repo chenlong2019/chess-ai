@@ -74,7 +74,7 @@ export const saveGuest = (origin: string, session: GuestSession) =>
 /** 公网席位通过已登录的 /session 恢复，无需落盘。 */
 export interface StoredSeat {
   origin: string; roomId: string; code: string; memberId: string;
-  resumeToken: string; savedAt: number; gameId?: string; invite?: string;
+  resumeToken: string; savedAt: number; gameId?: string; invite?: string; pendingApplications?: number;
 }
 
 async function readSeat(origin: string, memberId: string): Promise<StoredSeat | null> {
@@ -106,6 +106,7 @@ export class RoomsService {
   readonly origin: string;
   readonly lan: boolean;
   supportsLobby = false;
+  supportsApplicationWatch = false;
   private scope?: string;
   private guestToken?: string;
 
@@ -170,19 +171,21 @@ export class RoomsService {
   }
 
   async identity(signal?: AbortSignal): Promise<RoomIdentity> {
-    type Version = { protocolVersion: number; rulesVersion: number; lobbyVersion?: number };
+    type Version = { protocolVersion: number; rulesVersion: number; lobbyVersion?: number; applicationWatch?: boolean };
     if (!this.lan) {
       const user = await this.call<RoomIdentity & Version & { scope: string }>('/session', { method: 'GET', signal });
       if (user.protocolVersion !== protocolVersion || user.rulesVersion !== rulesVersion) throw new RoomsError('VERSION_MISMATCH');
       if (!user.scope || !user.guestId || !user.nickname) throw new RoomsError('BAD_JSON');
       this.scope = user.scope;
       this.supportsLobby = user.lobbyVersion === 1;
+      this.supportsApplicationWatch = user.applicationWatch === true;
       return { guestId: user.guestId, nickname: user.nickname,
         seat: user.seat && { ...user.seat, origin: this.origin, savedAt: Date.now() } };
     }
     const health = await this.call<Version>('/health', { method: 'GET', timeoutMs: 4000, signal });
     if (health.protocolVersion !== protocolVersion || health.rulesVersion !== rulesVersion) throw new RoomsError('VERSION_MISMATCH');
     this.supportsLobby = health.lobbyVersion === 1;
+    this.supportsApplicationWatch = health.applicationWatch === true;
     let guest = await readGuest(this.origin);
     if (!guest) {
       guest = await this.call<GuestSession>('/guests', { method: 'POST', body: {}, signal });
