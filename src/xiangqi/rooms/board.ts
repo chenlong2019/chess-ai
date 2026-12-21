@@ -29,6 +29,7 @@ export interface RoomHistoryStep {
 }
 
 export interface RoomBoard {
+  variant?: 'xiangqi';
   pieces: Piece[];
   turn: Color;
   history: RoomHistoryStep[];

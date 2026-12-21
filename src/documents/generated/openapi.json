@@ -6227,8 +6227,21 @@
       "get": {
         "operationId": "getRoomSession",
         "summary": "查询联网身份和可恢复席位",
-        "description": "身份和昵称来自当前游戏账号。已有席位时返回 seat，可从客户端恢复对局。",
+        "description": "身份和昵称来自当前游戏账号。返回指定棋种的身份与可恢复席位。揭棋客户端须确认 variant 为 jieqi 且 jieqiVersion 为 1。",
         "parameters": [
+          {
+            "name": "variant",
+            "in": "query",
+            "description": "棋种。普通象棋使用 xiangqi，揭棋使用 jieqi。省略时默认普通象棋。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "xiangqi",
+                "jieqi"
+              ],
+              "default": "xiangqi"
+            }
+          },
           {
             "name": "X-XQ-Scope",
             "in": "header",
@@ -6250,9 +6263,18 @@
                     "nickname",
                     "scope",
                     "protocolVersion",
-                    "rulesVersion"
+                    "rulesVersion",
+                    "variant",
+                    "jieqiVersion"
                   ],
                   "properties": {
+                    "variant": {
+                      "$ref": "#/components/schemas/RoomVariant"
+                    },
+                    "jieqiVersion": {
+                      "const": 1,
+                      "description": "支持服务端揭棋裁决和公开重放。"
+                    },
                     "guestId": {
                       "type": "string",
                       "description": "房间成员标识"
@@ -6320,6 +6342,8 @@
                   }
                 },
                 "example": {
+                  "variant": "xiangqi",
+                  "jieqiVersion": 1,
                   "guestId": "player-red",
                   "nickname": "棋友小林",
                   "scope": "<scope>",
@@ -6329,6 +6353,24 @@
                   "applicationWatch": true
                 }
               }
+            }
+          },
+          "400": {
+            "description": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "code": "BAD_MODE",
+                  "message": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。",
+                  "requestId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711"
+                }
+              }
+            },
+            "x-errors": {
+              "BAD_MODE": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。"
             }
           },
           "401": {
@@ -6347,6 +6389,24 @@
             },
             "x-errors": {
               "AUTH_REQUIRED": "请登录游戏账号，或核对账号、密码和当前会话。"
+            }
+          },
+          "422": {
+            "description": "请检查必填项、参数范围与 JSON 格式。请求体上限为 32 KiB。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "code": "INVALID_INPUT",
+                  "message": "请检查必填项、参数范围与 JSON 格式。请求体上限为 32 KiB。",
+                  "requestId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711"
+                }
+              }
+            },
+            "x-errors": {
+              "INVALID_INPUT": "请检查必填项、参数范围与 JSON 格式。请求体上限为 32 KiB。"
             }
           },
           "503": {
@@ -6413,8 +6473,21 @@
       "get": {
         "operationId": "listRooms",
         "summary": "查询可申请的公开房间",
-        "description": "只展示房主在房间或大厅在线且有可申请席位的公开房间。按建房顺序分页，每页最多 12 间。申请执子或观战仍需房主同意。每个账号每分钟最多查询 30 次。",
+        "description": "只展示指定棋种中房主在房间或大厅在线且有可申请席位的公开房间。按建房顺序分页，每页最多 12 间。申请执子或观战仍需房主同意。每个账号每分钟最多查询 30 次。",
         "parameters": [
+          {
+            "name": "variant",
+            "in": "query",
+            "description": "棋种。普通象棋使用 xiangqi，揭棋使用 jieqi。省略时默认普通象棋。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "xiangqi",
+                "jieqi"
+              ],
+              "default": "xiangqi"
+            }
+          },
           {
             "name": "X-XQ-Scope",
             "in": "header",
@@ -6485,6 +6558,7 @@
                   "items": [
                     {
                       "mode": "online",
+                      "variant": "xiangqi",
                       "roomId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711",
                       "code": "012345",
                       "host": "棋友小林",
@@ -6513,20 +6587,21 @@
             }
           },
           "400": {
-            "description": "请核对房间请求的字段类型和数值范围。",
+            "description": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 },
                 "example": {
-                  "code": "BAD_REQUEST",
-                  "message": "请核对房间请求的字段类型和数值范围。",
+                  "code": "BAD_MODE",
+                  "message": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。",
                   "requestId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711"
                 }
               }
             },
             "x-errors": {
+              "BAD_MODE": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。",
               "BAD_REQUEST": "请核对房间请求的字段类型和数值范围。",
               "BAD_ROLE": "席位筛选只接受 player 或 spectator，也可省略。"
             }
@@ -6647,8 +6722,21 @@
       "post": {
         "operationId": "createRoom",
         "summary": "创建联网房间",
-        "description": "每个账号仅能拥有一个席位。房主重试时返回已有房间，创建后可在联网对弈页面回到房间。",
+        "description": "同一账号在每个棋种中各可拥有一个席位。房主重试时返回已有房间，创建后可在联网对弈页面回到房间。",
         "parameters": [
+          {
+            "name": "variant",
+            "in": "query",
+            "description": "棋种。普通象棋使用 xiangqi，揭棋使用 jieqi。省略时默认普通象棋。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "xiangqi",
+                "jieqi"
+              ],
+              "default": "xiangqi"
+            }
+          },
           {
             "name": "X-XQ-Scope",
             "in": "header",
@@ -6740,6 +6828,7 @@
                           "type": "object",
                           "required": [
                             "mode",
+                            "variant",
                             "roomId",
                             "code",
                             "inviteToken",
@@ -6748,6 +6837,9 @@
                           "properties": {
                             "mode": {
                               "const": "online"
+                            },
+                            "variant": {
+                              "$ref": "#/components/schemas/RoomVariant"
                             },
                             "roomId": {
                               "type": "string",
@@ -6771,6 +6863,7 @@
                 },
                 "example": {
                   "mode": "online",
+                  "variant": "xiangqi",
                   "roomId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711",
                   "code": "012345",
                   "host": "棋友小林",
@@ -6794,6 +6887,7 @@
                   "inviteUrl": "https://example.invalid/rooms/online",
                   "invitation": {
                     "mode": "online",
+                    "variant": "xiangqi",
                     "roomId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711",
                     "code": "012345",
                     "inviteToken": "<inviteToken>",
@@ -6804,20 +6898,21 @@
             }
           },
           "400": {
-            "description": "请核对房间请求的字段类型和数值范围。",
+            "description": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 },
                 "example": {
-                  "code": "BAD_REQUEST",
-                  "message": "请核对房间请求的字段类型和数值范围。",
+                  "code": "BAD_MODE",
+                  "message": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。",
                   "requestId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711"
                 }
               }
             },
             "x-errors": {
+              "BAD_MODE": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。",
               "BAD_REQUEST": "请核对房间请求的字段类型和数值范围。",
               "BAD_SETTINGS": "房间设置包含不支持的字段。",
               "BAD_OVERTIME": "加时选项无效或超过每步时限。",
@@ -6979,8 +7074,21 @@
       "post": {
         "operationId": "lookupRoom",
         "summary": "按房间号或邀请查询房间",
-        "description": "提交六位房间号，或同时提交 roomId 和 invite。仅查询房间信息，不申请入座。",
+        "description": "提交六位房间号，或同时提交 roomId 和 invite。仅查询对应棋种的房间信息，不申请入座。",
         "parameters": [
+          {
+            "name": "variant",
+            "in": "query",
+            "description": "棋种。普通象棋使用 xiangqi，揭棋使用 jieqi。省略时默认普通象棋。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "xiangqi",
+                "jieqi"
+              ],
+              "default": "xiangqi"
+            }
+          },
           {
             "name": "X-XQ-Scope",
             "in": "header",
@@ -7070,6 +7178,7 @@
                 },
                 "example": {
                   "mode": "online",
+                  "variant": "xiangqi",
                   "roomId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711",
                   "code": "012345",
                   "host": "棋友小林",
@@ -7110,7 +7219,7 @@
               "BAD_REQUEST": "请核对房间请求的字段类型和数值范围。",
               "BAD_CODE": "请检查六位房间号，保留前导零。",
               "BAD_INVITE": "邀请信息与房间不匹配。",
-              "BAD_MODE": "账号房间只支持 online 模式。"
+              "BAD_MODE": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。"
             }
           },
           "401": {
@@ -7285,8 +7394,21 @@
       "post": {
         "operationId": "createRoomTicket",
         "summary": "申请一次性连接票据",
-        "description": "票据绑定当前游戏会话，有效期 20 秒。每次连接都要重新申请，通过 WebSocket 子协议提交。",
+        "description": "票据绑定当前游戏会话和棋种，有效期 20 秒。每次连接都要重新申请，通过 WebSocket 子协议提交。",
         "parameters": [
+          {
+            "name": "variant",
+            "in": "query",
+            "description": "棋种。普通象棋使用 xiangqi，揭棋使用 jieqi。省略时默认普通象棋。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "xiangqi",
+                "jieqi"
+              ],
+              "default": "xiangqi"
+            }
+          },
           {
             "name": "X-XQ-Scope",
             "in": "header",
@@ -7357,6 +7479,24 @@
                   "expiresAt": 1797570020000
                 }
               }
+            }
+          },
+          "400": {
+            "description": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "code": "BAD_MODE",
+                  "message": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。",
+                  "requestId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711"
+                }
+              }
+            },
+            "x-errors": {
+              "BAD_MODE": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。"
             }
           },
           "401": {
@@ -7496,7 +7636,7 @@
         "operationId": "connectRoom",
         "summary": "建立对弈 WebSocket 连接",
         "x-transport": "websocket",
-        "description": "先申请一次性连接票据，再用子协议列表 [xq-rooms-v1, ticket] 握手。实际对弈的第一条消息为 JOIN 或 RESUME。单条文本消息上限 8 KiB。\n支持 applicationWatch 时，房主在大厅可用 WATCH_APPLICATIONS 携带 roomId 和本人的 resumeToken 订阅。收到 APPLICATIONS 全量列表后，按 APPLICATION 和 APPLICATION_CLOSED 更新。此连接仅允许 APPROVE 或 REJECT，不会替换对弈连接。\n在线调试只检查握手，成功后立即断开，不加入房间，也不会替换现有席位。\n",
+        "description": "先申请一次性连接票据，再用子协议列表 [xq-rooms-v1, ticket] 握手。实际对弈的第一条消息为 JOIN 或 RESUME。单条文本消息上限 8 KiB。\n棋种随票据传入，握手地址不附加查询参数。揭棋 MOVE 提交 gameId、requestId、step、prevHash 和 from、to 两个坐标，测试房可用 ai=true 代替坐标。服务端裁决后以 COMMIT 返回 hash、reveals 和用时。未翻的底牌不会发送给客户端。\n支持 applicationWatch 时，房主在大厅可用 WATCH_APPLICATIONS 携带 roomId 和本人的 resumeToken 订阅。收到 APPLICATIONS 全量列表后，按 APPLICATION 和 APPLICATION_CLOSED 更新。此连接仅允许 APPROVE 或 REJECT，不会替换对弈连接。\n在线调试只检查握手，成功后立即断开，不加入房间，也不会替换现有席位。\n",
         "security": [
           {
             "roomTicket": []
@@ -7534,7 +7674,7 @@
       "get": {
         "operationId": "readRoomGame",
         "summary": "读取联网对局棋谱",
-        "description": "使用当前账号和该局分发给本人的 readToken。通过 Authorization 请求头以 Bearer 方式提交。终局归档保留 24 小时。",
+        "description": "使用当前账号、该局棋种和分发给本人的 readToken。揭棋棋谱仅记录公开着法与已揭示的身份。通过 Authorization 请求头以 Bearer 方式提交。终局归档保留 24 小时。",
         "security": [
           {
             "roomCookie": [],
@@ -7546,6 +7686,19 @@
           }
         ],
         "parameters": [
+          {
+            "name": "variant",
+            "in": "query",
+            "description": "棋种。普通象棋使用 xiangqi，揭棋使用 jieqi。省略时默认普通象棋。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "xiangqi",
+                "jieqi"
+              ],
+              "default": "xiangqi"
+            }
+          },
           {
             "name": "X-XQ-Scope",
             "in": "header",
@@ -7600,6 +7753,9 @@
                     },
                     "mode": {
                       "const": "online"
+                    },
+                    "variant": {
+                      "$ref": "#/components/schemas/RoomVariant"
                     },
                     "players": {
                       "type": "object",
@@ -7686,93 +7842,14 @@
                       }
                     },
                     "record": {
-                      "type": "object",
-                      "required": [
-                        "format",
-                        "version",
-                        "initialTurn",
-                        "turn",
-                        "cursor",
-                        "moves",
-                        "annotations",
-                        "result"
-                      ],
-                      "properties": {
-                        "format": {
-                          "const": "xiangqi-record"
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/XiangqiRoomRecord"
                         },
-                        "version": {
-                          "const": 1
-                        },
-                        "initialTurn": {
-                          "const": "red"
-                        },
-                        "turn": {
-                          "type": "string",
-                          "enum": [
-                            "red",
-                            "black"
-                          ]
-                        },
-                        "cursor": {
-                          "type": "integer"
-                        },
-                        "moves": {
-                          "type": "array",
-                          "description": "每步为执子方、起点列、起点行、终点列和终点行。黑方底线为第 0 行。",
-                          "items": {
-                            "type": "array",
-                            "minItems": 5,
-                            "maxItems": 5,
-                            "prefixItems": [
-                              {
-                                "type": "string",
-                                "enum": [
-                                  "red",
-                                  "black"
-                                ],
-                                "description": "执子方"
-                              },
-                              {
-                                "type": "integer",
-                                "minimum": 0,
-                                "maximum": 8,
-                                "description": "起点列"
-                              },
-                              {
-                                "type": "integer",
-                                "minimum": 0,
-                                "maximum": 9,
-                                "description": "起点行"
-                              },
-                              {
-                                "type": "integer",
-                                "minimum": 0,
-                                "maximum": 8,
-                                "description": "终点列"
-                              },
-                              {
-                                "type": "integer",
-                                "minimum": 0,
-                                "maximum": 9,
-                                "description": "终点行"
-                              }
-                            ]
-                          }
-                        },
-                        "annotations": {
-                          "type": "object"
-                        },
-                        "result": {
-                          "type": "string",
-                          "enum": [
-                            "*",
-                            "1-0",
-                            "0-1",
-                            "1/2-1/2"
-                          ]
+                        {
+                          "$ref": "#/components/schemas/JieqiRoomRecord"
                         }
-                      }
+                      ]
                     }
                   }
                 },
@@ -7780,6 +7857,7 @@
                   "gameId": "4b8b1294-5f88-4335-b9ae-48b88e8e4718",
                   "roomId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711",
                   "mode": "online",
+                  "variant": "xiangqi",
                   "players": {
                     "red": {
                       "id": "player-red",
@@ -7835,6 +7913,24 @@
                   }
                 }
               }
+            }
+          },
+          "400": {
+            "description": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "code": "BAD_MODE",
+                  "message": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。",
+                  "requestId": "4b8b1294-5f88-4335-b9ae-48b88e8e4711"
+                }
+              }
+            },
+            "x-errors": {
+              "BAD_MODE": "账号房间使用 online 模式，棋种须为 xiangqi 或 jieqi。"
             }
           },
           "401": {
@@ -12346,6 +12442,234 @@
           "requestId"
         ]
       },
+      "RoomVariant": {
+        "type": "string",
+        "enum": [
+          "xiangqi",
+          "jieqi"
+        ]
+      },
+      "XiangqiRoomRecord": {
+        "type": "object",
+        "required": [
+          "format",
+          "version",
+          "initialTurn",
+          "turn",
+          "cursor",
+          "moves",
+          "annotations",
+          "result"
+        ],
+        "properties": {
+          "format": {
+            "const": "xiangqi-record"
+          },
+          "version": {
+            "const": 1
+          },
+          "initialTurn": {
+            "const": "red"
+          },
+          "turn": {
+            "type": "string",
+            "enum": [
+              "red",
+              "black"
+            ]
+          },
+          "cursor": {
+            "type": "integer"
+          },
+          "moves": {
+            "type": "array",
+            "description": "每步为执子方、起点列、起点行、终点列和终点行。黑方底线为第 0 行。",
+            "items": {
+              "type": "array",
+              "minItems": 5,
+              "maxItems": 5,
+              "prefixItems": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "red",
+                    "black"
+                  ],
+                  "description": "执子方"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 8,
+                  "description": "起点列"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9,
+                  "description": "起点行"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 8,
+                  "description": "终点列"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9,
+                  "description": "终点行"
+                }
+              ]
+            }
+          },
+          "annotations": {
+            "type": "object"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "*",
+              "1-0",
+              "0-1",
+              "1/2-1/2"
+            ]
+          }
+        }
+      },
+      "JieqiRoomRecord": {
+        "type": "object",
+        "required": [
+          "format",
+          "version",
+          "initialTurn",
+          "turn",
+          "cursor",
+          "moves",
+          "result"
+        ],
+        "properties": {
+          "format": {
+            "const": "jieqi-record"
+          },
+          "version": {
+            "const": 1
+          },
+          "initialTurn": {
+            "const": "red"
+          },
+          "turn": {
+            "type": "string",
+            "enum": [
+              "red",
+              "black"
+            ]
+          },
+          "cursor": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "*",
+              "1-0",
+              "0-1",
+              "1/2-1/2"
+            ]
+          },
+          "moves": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "side",
+                "from",
+                "to",
+                "reveals"
+              ],
+              "properties": {
+                "side": {
+                  "type": "string",
+                  "enum": [
+                    "red",
+                    "black"
+                  ]
+                },
+                "from": {
+                  "$ref": "#/components/schemas/JieqiPoint"
+                },
+                "to": {
+                  "$ref": "#/components/schemas/JieqiPoint"
+                },
+                "reveals": {
+                  "type": "object",
+                  "description": "moving 为本手翻开的己方暗子，captured 为本手吃掉的对方暗子。未揭示新身份时对应字段为 null。",
+                  "required": [
+                    "moving",
+                    "captured"
+                  ],
+                  "properties": {
+                    "moving": {
+                      "$ref": "#/components/schemas/JieqiReveal"
+                    },
+                    "captured": {
+                      "$ref": "#/components/schemas/JieqiReveal"
+                    }
+                  }
+                }
+              }
+            },
+            "example": [
+              {
+                "side": "red",
+                "from": [
+                  1,
+                  7
+                ],
+                "to": [
+                  1,
+                  0
+                ],
+                "reveals": {
+                  "moving": "horse",
+                  "captured": "rook"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "JieqiPoint": {
+        "type": "array",
+        "description": "按列、行排列的坐标，黑方左上角为 [0, 0]。",
+        "minItems": 2,
+        "maxItems": 2,
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9
+          }
+        ]
+      },
+      "JieqiReveal": {
+        "enum": [
+          "rook",
+          "horse",
+          "elephant",
+          "advisor",
+          "cannon",
+          "pawn",
+          null
+        ]
+      },
       "RoomPlayer": {
         "type": "object",
         "required": [
@@ -12421,7 +12745,7 @@
           "allowAI": {
             "type": "boolean",
             "default": false,
-            "description": "允许双方在测试房使用本地 AI 代走己方棋子。"
+            "description": "允许双方使用 AI 代走。揭棋使用仅根据公开棋盘选着的服务端简易 AI。"
           }
         }
       },
@@ -12429,6 +12753,7 @@
         "type": "object",
         "required": [
           "mode",
+          "variant",
           "roomId",
           "code",
           "host",
@@ -12442,6 +12767,9 @@
         "properties": {
           "mode": {
             "const": "online"
+          },
+          "variant": {
+            "$ref": "#/components/schemas/RoomVariant"
           },
           "roomId": {
             "type": "string",

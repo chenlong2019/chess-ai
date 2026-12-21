@@ -218,6 +218,7 @@ function AppShell({archiveError}:{archiveError:string}) {
     {game.ready ? <Stack
       screenOptions={{headerShown:false, fullScreenGestureEnabled:Platform.OS==='ios', animation:'slide_from_right'}}>
       <Stack.Screen name="index" options={{gestureEnabled:false, animation:'none'}}/>
+      <Stack.Screen name="jieqi" options={{gestureEnabled:false, animation:'none'}}/>
       <Stack.Screen name="records" options={{gestureEnabled:false, animation:'none'}}/>
       <Stack.Screen name="profile" options={{gestureEnabled:false, animation:'none'}}/>
       <Stack.Screen name="admin" options={{gestureEnabled:false, animation:'none'}}/>

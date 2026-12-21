@@ -4,7 +4,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { cloudOrigin } from '../cloudApi';
 import {
-  protocolVersion, rulesVersion, type Activation, type ArchivedGame, type GuestSession,
+  protocolVersion, rulesVersion, type Activation, type RoomArchive, type RoomVariant, type GuestSession,
   type LookupView, type Role, type RoomPage, type RoomSettings,
 } from './protocol';
 
@@ -105,13 +105,16 @@ interface RequestOptions { token?: string; timeoutMs?: number; signal?: AbortSig
 export class RoomsService {
   readonly origin: string;
   readonly lan: boolean;
+  readonly variant: RoomVariant;
   supportsLobby = false;
   supportsApplicationWatch = false;
   private scope?: string;
   private guestToken?: string;
 
-  constructor(lanOrigin?: string) {
+  constructor(lanOrigin?: string, variant: RoomVariant = 'xiangqi') {
     this.lan = lanOrigin !== undefined;
+    this.variant = variant;
+    if (this.lan && variant === 'jieqi') throw new RoomsError('BAD_MODE');
     this.origin = lanOrigin ?? (Platform.OS === 'web' && typeof location !== 'undefined' ? location.origin : cloudOrigin);
   }
 
@@ -124,12 +127,9 @@ export class RoomsService {
   async socket(signal?: AbortSignal) {
     const ws = this.origin.replace(/^http/i, 'ws');
     if (this.lan) return { url: `${ws}/play?token=${encodeURIComponent(this.guestToken ?? '')}` };
-    const { ticket, devPort } = await this.call<{ ticket: string; devPort?: number }>('/tickets', { method: 'POST', body: {}, signal });
+    const { ticket } = await this.call<{ ticket: string }>('/tickets', { method: 'POST', body: {}, signal });
     if (!/^[\w-]{43}$/.test(ticket)) throw new RoomsError('BAD_JSON');
-    const direct = __DEV__ && Platform.OS === 'web' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(this.origin)
-      && devPort && Number.isInteger(devPort) && devPort > 0 && devPort <= 65535;
-    const socketOrigin = direct ? `ws://127.0.0.1:${devPort}` : ws;
-    return { url: `${socketOrigin}/api/v1/rooms/play`, protocols: ['xq-rooms-v1', ticket] };
+    return { url: `${ws}/api/v1/rooms/play`, protocols: ['xq-rooms-v1', ticket] };
   }
 
   private async call<T>(path: string, init: { method: 'GET' | 'POST'; body?: unknown } & RequestOptions): Promise<T> {
@@ -141,7 +141,8 @@ export class RoomsService {
     let response: Response;
     try {
       const token = init.token ?? this.guestToken;
-      response = await fetch(`${this.origin}${this.lan ? '' : '/api/v1/rooms'}${path}`, {
+      const variant = this.variant === 'jieqi' ? `${path.includes('?') ? '&' : '?'}variant=jieqi` : '';
+      response = await fetch(`${this.origin}${this.lan ? '' : '/api/v1/rooms'}${path}${variant}`, {
         method: init.method,
         credentials: this.lan ? 'omit' : 'include',
         redirect: 'error',
@@ -173,7 +174,8 @@ export class RoomsService {
   async identity(signal?: AbortSignal): Promise<RoomIdentity> {
     type Version = { protocolVersion: number; rulesVersion: number; lobbyVersion?: number; applicationWatch?: boolean };
     if (!this.lan) {
-      const user = await this.call<RoomIdentity & Version & { scope: string }>('/session', { method: 'GET', signal });
+      const user = await this.call<RoomIdentity & Version & { scope: string; variant?: RoomVariant; jieqiVersion?: number }>('/session', { method: 'GET', signal });
+      if (this.variant === 'jieqi' && (user.variant !== 'jieqi' || user.jieqiVersion !== 1)) throw new RoomsError('JIEQI_UNAVAILABLE');
       if (user.protocolVersion !== protocolVersion || user.rulesVersion !== rulesVersion) throw new RoomsError('VERSION_MISMATCH');
       if (!user.scope || !user.guestId || !user.nickname) throw new RoomsError('BAD_JSON');
       this.scope = user.scope;
@@ -195,24 +197,35 @@ export class RoomsService {
     return { guestId: guest.guestId, nickname: guest.nickname, seat: await readSeat(this.origin, guest.guestId) };
   }
 
-  createRoom({ listed, allowAI, ...base }: RoomSettings, id = requestId()) {
-    const settings = this.supportsLobby ? { ...base, listed, allowAI } : base;
-    return this.call<Activation>(this.lan ? '/rooms' : '', { method: 'POST', body: { settings, requestId: id } });
+  private verifyRoom<T extends LookupView>(room: T): T {
+    if ((room.variant ?? 'xiangqi') !== this.variant) throw new RoomsError('RULES_MISMATCH');
+    return room;
   }
 
-  list(role?: Role, offset = 0, signal?: AbortSignal) {
+  async createRoom({ listed, allowAI, ...base }: RoomSettings, id = requestId()) {
+    const settings = this.supportsLobby ? { ...base, listed, allowAI } : base;
+    return this.verifyRoom(await this.call<Activation>(this.lan ? '/rooms' : '', { method: 'POST', body: { settings, requestId: id } }));
+  }
+
+  async list(role?: Role, offset = 0, signal?: AbortSignal) {
     const query = new URLSearchParams({ offset: String(offset) });
     if (role) query.set('role', role);
-    return this.call<RoomPage>(`${this.lan ? '/rooms' : ''}?${query}`, { method: 'GET', signal });
+    const page = await this.call<RoomPage>(`${this.lan ? '/rooms' : ''}?${query}`, { method: 'GET', signal });
+    for (const room of page.items) this.verifyRoom(room);
+    return page;
   }
 
-  lookup(query: { code?: string } | { roomId: string; invite: string; code?: string }) {
-    return this.call<LookupView>(this.lan ? '/rooms/lookup' : '/lookup', { method: 'POST', body: { mode: 'online', ...query } });
+  async lookup(query: { code?: string } | { roomId: string; invite: string; code?: string }) {
+    return this.verifyRoom(await this.call<LookupView>(this.lan ? '/rooms/lookup' : '/lookup', { method: 'POST', body: { mode: 'online', ...query } }));
   }
 
-  archive(gameId: string, readToken: string) {
-    return this.call<ArchivedGame>(`/games/${encodeURIComponent(gameId)}`, {
+  async archive(gameId: string, readToken: string) {
+    const data = await this.call<RoomArchive>(`/games/${encodeURIComponent(gameId)}`, {
       method: 'GET', token: readToken, timeoutMs: 10_000,
     });
+    if (data.gameId !== gameId || (data.variant ?? 'xiangqi') !== this.variant || data.record?.format !== `${this.variant}-record`) {
+      throw new RoomsError('BAD_JSON');
+    }
+    return data;
   }
 }

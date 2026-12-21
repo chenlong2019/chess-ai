@@ -6,6 +6,7 @@ import { useAppearance } from './appearance';
 
 const tabs = [
   ['/', '首页', 'home'],
+  ['/jieqi', '揭棋', 'layers'],
   ['/records', '棋谱', 'book'],
   ['/admin', '管理', 'grid'],
   ['/profile', '我的', 'person'],

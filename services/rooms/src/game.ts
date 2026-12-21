@@ -1,4 +1,5 @@
 import { deadline, nextClock, pauseClock, readClock, startClock, type Clock } from './clock.ts';
+import { JieqiReferee } from './jieqi.ts';
 import { check, flag, hash, id, numberIn, opposite, point, win, type Color, type Fields } from './protocol.ts';
 import { Store, StorageError, type Header, type Move, type Outcome, type Snapshot } from './store.ts';
 
@@ -40,6 +41,7 @@ export class Game {
   private events: Events;
   private state: State;
   private moves: Move[] = [];
+  private readonly referee?: JieqiReferee;
   private verified = new Set<Color>();
   private drawCount = { red: 0, black: 0 };
   private offer: { side: Color; expires: number } | null = null;
@@ -48,6 +50,7 @@ export class Game {
   constructor(store: Store, header: Header, tokens: string[], at: number, events: Events) {
     this.store = store;
     this.header = header;
+    if (header.variant === 'jieqi') this.referee = new JieqiReferee();
     this.events = events;
     this.state = {
       clock: startClock(header.settings, at), pausedAt: null, protection: 30_000,
@@ -202,6 +205,8 @@ export class Game {
   }
 
   private dispute(input: Fields, at: number) {
+    // A stale Jieqi client can request a replay. It cannot freeze or truncate the server's game.
+    check(!this.referee, 'HASH_MISMATCH');
     this.events.mismatch();
     if (this.state.disputedFrom !== null) return this.interrupt('disagreement', at);
     const lastAgreed = input.agreedStep === undefined ? Math.max(0, this.moves.length - 1)
@@ -243,25 +248,36 @@ export class Game {
     const ai = input.ai === undefined ? false : flag(input.ai);
     check(!ai || this.header.settings.allowAI, 'AI_DISABLED');
     const advanced = nextClock(clock, at);
-    const move: Move = {
-      step: this.moves.length + 1, side, from: point(input.from), to: point(input.to),
-      hash: hash(input.hash), prevHash: hash(input.prevHash), requestId: id(input.requestId),
-      elapsedMs: advanced.used[side] - clock.used[side], ...(ai && { ai }),
-    };
-    check(move.from[0] !== move.to[0] || move.from[1] !== move.to[1], 'BAD_POINT');
-    if (move.prevHash !== this.hashAt(this.moves.length)) {
+    const [from, to] = ai && this.referee ? this.referee.choose() : [point(input.from), point(input.to)];
+    const claimedHash = this.referee ? undefined : hash(input.hash);
+    const prevHash = hash(input.prevHash);
+    const requestId = id(input.requestId);
+    check(from[0] !== to[0] || from[1] !== to[1], 'BAD_POINT');
+    if (prevHash !== this.hashAt(this.moves.length)) {
       this.dispute(input, at);
       check(false, 'HASH_MISMATCH');
     }
-    const pending = claim(input, side);
+    const judged = this.referee?.prepare(input, from, to, prevHash);
+    const move: Move = {
+      step: this.moves.length + 1, side, from, to, prevHash, requestId,
+      hash: judged ? judged.hash : claimedHash!, ...(judged && { reveals: judged.reveals }),
+      elapsedMs: advanced.used[side] - clock.used[side], ...(ai && { ai }),
+    };
+    const pending = judged ? null : claim(input, side);
+    const outcome = judged?.outcome ?? null;
     this.save({
-      ...this.state, clock: pending ? pauseClock(advanced, at) : advanced, pending,
+      ...this.state, clock: pending || outcome ? pauseClock(advanced, at) : advanced, pending, outcome,
       pausedAt: pending ? at : null,
     }, at, move);
+    judged?.commit();
     this.offer = null;
     this.verified.clear();
     const event = { type: 'COMMIT', ...move, ...this.view(at) };
     this.events.broadcast(event);
+    if (outcome) {
+      this.events.finished(outcome, at);
+      this.emit('FINISH', at, { players: this.header.players });
+    }
     return event;
   }
 

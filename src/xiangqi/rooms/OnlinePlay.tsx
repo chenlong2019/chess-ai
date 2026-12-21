@@ -20,6 +20,10 @@ import { SoundEffectsContext, useGameAudio } from '../useGameAudio';
 import { useWindowLayout } from '../windowLayout';
 import { namedMove } from '../studyInput';
 import { RoomBoardView } from './RoomBoardView';
+import { JieqiRoomBoardView } from '../../jieqi/RoomBoard';
+import { moveLabel } from '../../jieqi/labels';
+import { saveJieqiArchive } from '../../jieqi/archive';
+import type { Move as JieqiMove } from '../../../modules/jieqi-engine/rules';
 import { useRoomAI } from './useRoomAI';
 import {
   defaultRoomAIPreference, normalizeRoomAIPreference, readRoomAIPreference, roomAIChoices, roomAIOnline,
@@ -27,7 +31,7 @@ import {
 } from './roomAI';
 import {
   defaultSettings, errorText, overtimeOptions, reasonText, resultText, roomDestination, settingsSummary, type Color, type Role,
-  type LookupView, type RoomPage, type RoomSettings,
+  type LookupView, type RoomPage, type RoomSettings, type RoomVariant,
 } from './protocol';
 import {
   saveOnlineRecord, useNow, useRoomSession, useRoomsService,
@@ -37,9 +41,9 @@ import type { RoomsService } from './service';
 
 const roomEmojis = ['😀', '😂', '🤔', '😅', '😎', '🥳', '😭', '😤', '👍', '👏', '🙏', '🤝', '❤️', '🔥', '🎉', '🏆'];
 
-export function OnlinePlay({ lan = false }: { lan?: boolean }) {
-  const rooms = useRoomsService(lan);
-  return <RoomScreen key={rooms.origin} rooms={rooms} lan={lan}/>;
+export function OnlinePlay({ lan = false, variant = 'xiangqi' }: { lan?: boolean; variant?: RoomVariant }) {
+  const rooms = useRoomsService(lan, variant);
+  return <RoomScreen key={`${variant}-${rooms.origin}`} rooms={rooms} lan={lan}/>;
 }
 
 function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>; lan: boolean }) {
@@ -57,8 +61,10 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
   const [lookupError, setLookupError] = useState('');
   const [busy, setBusy] = useState('');
   const [savedId, setSavedId] = useState('');
+  const [failedSaveId, setFailedSaveId] = useState('');
 
-  const destination = roomDestination(params, lan);
+  const jieqi = rooms.service.variant === 'jieqi';
+  const destination = roomDestination(params, lan, rooms.service.variant);
   const loginRequired = !lan && (rooms.error === 'AUTH_REQUIRED' || snapshot.error === 'AUTH_REQUIRED' || lookupError === 'AUTH_REQUIRED');
   useEffect(() => {
     if (loginRequired) router.replace(`/login?next=${encodeURIComponent(destination)}` as never);
@@ -106,7 +112,11 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
 
   useEffect(() => {
     let active = true;
-    if (archived) void saveOnlineRecord(archived, me).then(() => { if (active) setSavedId(archived.gameId); }).catch(() => {});
+    if (archived) {
+      const save = archived.variant === 'jieqi' ? saveJieqiArchive(archived, me) : saveOnlineRecord(archived, me);
+      void save.then(() => { if (active) setSavedId(archived.gameId); })
+        .catch(() => { if (active) setFailedSaveId(archived.gameId); });
+    }
     return () => { active = false; };
   }, [archived, me]);
 
@@ -175,10 +185,10 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
     {!inRoom && <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
         <Pressable accessibilityRole="button" accessibilityLabel="返回" style={styles.iconButton}
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}>
+          onPress={() => (router.canGoBack() ? router.back() : router.replace(jieqi ? '/jieqi' : '/'))}>
           <AppIcon name="back" color={colors.accent} size={20}/>
         </Pressable>
-        <Text accessibilityRole="header" style={styles.title}>{lan ? '局域网对弈' : '联网对弈'}</Text>
+        <Text accessibilityRole="header" style={styles.title}>{jieqi ? '揭棋 · 联网对弈' : lan ? '局域网对弈' : '联网对弈'}</Text>
         <View style={styles.iconButton}/>
       </View>
 
@@ -247,7 +257,7 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
     </ScrollView>}
 
     {inRoom && <RoomView styles={styles} colors={colors} snapshot={snapshot} session={session}
-      saved={!!archived && savedId === archived.gameId}/>}
+      saved={!!archived && savedId === archived.gameId} saveFailed={!!archived && failedSaveId === archived.gameId}/>}
 
     <Sheet visible={creating} onClose={() => setCreating(false)}>
       <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
@@ -279,7 +289,7 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
           <Toggle styles={styles} colors={colors} label="允许 AI 测试" value={settings.allowAI}
             onChange={allowAI => setSettings(current => ({ ...current, allowAI }))}/>
           <Text style={styles.hint}>{settings.listed ? '其他棋友可查看房号和房主昵称，入房需你同意。' : '仅通过房间号或邀请链接申请加入。'}
-            {settings.allowAI ? '双方均可使用 AI 代走或托管。' : ''}</Text>
+            {settings.allowAI ? jieqi ? '双方可使用只看公开棋面的揭棋测试 AI。' : '双方均可使用 AI 代走或托管。' : ''}</Text>
         </>}
         <Pressable accessibilityRole="button" disabled={busy === 'create'} onPress={() => void create()}
           style={[styles.primary, busy === 'create' && styles.disabled]}>
@@ -401,8 +411,8 @@ function RoomDirectory({ styles, colors, service, busy, enter, onAuthError }: {
 
 type RoomPopup = 'times' | 'chat' | 'menu' | 'leave' | 'dissolve';
 
-function RoomView({ styles, colors, snapshot, session, saved }: {
-  styles: Styles; colors: AppAppearance; snapshot: RoomSnapshot; session: RoomSession | null; saved: boolean;
+function RoomView({ styles, colors, snapshot, session, saved, saveFailed }: {
+  styles: Styles; colors: AppAppearance; snapshot: RoomSnapshot; session: RoomSession | null; saved: boolean; saveFailed: boolean;
 }) {
   useKeepAwake(undefined, { suppressDeactivateWarnings: true });
   const layout = useWindowLayout();
@@ -417,10 +427,14 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
   const [completed, setCompleted] = useState<RoomSnapshot['feedback']>(null);
   const [aiPreference, setAiPreference] = useState<RoomAIPreference>(defaultRoomAIPreference);
   const { game, board, feedback, settings, applications: ask, aiMode } = snapshot;
+  const jieqi = board.variant === 'jieqi';
+  const rowHeight = layout.height < 660 ? 30 : layout.split ? 44 : 36;
+  const [landed, setLanded] = useState<JieqiMove | null>(null);
+  const motion = feedback?.motion && feedback.motion !== landed ? feedback.motion : null;
   const viewFlipped = flipped ?? snapshot.side === 'black';
-  const notice = feedback?.label;
+  const notice = !motion && feedback?.label;
   const noticeComplete = useCallback(() => setCompleted(feedback), [feedback]);
-  const animatingEnd = !!notice && notice !== '将军' && feedback !== completed;
+  const animatingEnd = (!!motion && game?.phase === 'finished') || (!!notice && notice !== '将军' && feedback !== completed);
   const resultVisible = game?.phase === 'finished' && !animatingEnd && dismissedId !== game.gameId;
   // Don't reopen a sheet from a previous round or before checkmate when the result closes.
   const popupKey = `${game?.gameId ?? ''}-${game?.phase === 'finished'}`;
@@ -432,7 +446,7 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
   }
   const defaultSound = useContext(SoundEffectsContext);
   const [sound, setSound] = useState(defaultSound);
-  useGameAudio(false, sound, feedback ?? undefined, notice === '绝杀');
+  useGameAudio(false, sound, motion && feedback?.label ? undefined : feedback ?? undefined, notice === '绝杀');
   const thinking = useRoomAI(session, snapshot, aiPreference);
   const outcome = game?.outcome;
   const resultLabel = outcome ? resultText(outcome, snapshot.side ?? undefined) : '对局结束';
@@ -446,10 +460,11 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
   const rematching = snapshot.members.some(member => member.id === snapshot.memberId && member.rematch);
 
   useEffect(() => {
+    if (jieqi) return;
     let active = true;
     void readRoomAIPreference().then(value => { if (active) setAiPreference(value); });
     return () => { active = false; };
-  }, []);
+  }, [jieqi]);
 
   function chooseAI(change: Partial<RoomAIPreference>) {
     setAiPreference(current => {
@@ -470,7 +485,7 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
     void session.send(body);
   }
 
-  const title = `房间 ${snapshot.code || ''}`;
+  const title = `${jieqi ? '揭棋 ' : ''}房间 ${snapshot.code || ''}`;
   const starting = snapshot.phase === 'starting' || snapshot.phase === 'countdown';
   const waiting = snapshot.phase === 'idle' && snapshot.connection === 'online';
   const canStart = snapshot.members.filter(member => member.role === 'player' && member.ready && member.connected).length === 2;
@@ -560,7 +575,12 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
           </Pressable>}
         </View>
 
-        {settings.allowAI && snapshot.role === 'player' && <View style={styles.card}>
+        {jieqi && <Text style={styles.hint} accessibilityLiveRegion="polite">
+          {board.position.moves.length ? `第 ${board.moves.length} 手 · ${moveLabel(board.position.moves.at(-1)!)}`
+            : '暗子按原位走第一步，落子后揭开。被吃的暗子以半透明显示。'}
+        </Text>}
+        {jieqi && settings.allowAI && snapshot.role === 'player' && <Text style={styles.hint}>揭棋测试 AI 在服务端根据公开棋面选择合法着法。</Text>}
+        {!jieqi && settings.allowAI && snapshot.role === 'player' && <View style={styles.card}>
           <View style={styles.row}>
             <Text accessibilityRole="header" style={[styles.cardTitle, styles.flex]}>AI 引擎</Text>
             <Text style={styles.badge}>{roomAIOnline ? '在线' : '本机'}</Text>
@@ -601,10 +621,12 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
   return <View style={[styles.root, !layout.split && styles.narrowRoom]}>
     <Stack.Screen options={{ gestureEnabled: false }}/>
     {snapshot.stage === 'pending' ? <>{header}{panel}</> : <BoardWorkspace layout={layout} header={header} footer={null}
-      fullBleed minPanelHeight={settings.allowAI ? 144 : 122} panel={() => panel}>
+      fullBleed boardInsetHeight={jieqi ? rowHeight * 2 : 0} minPanelHeight={settings.allowAI ? 144 : 122} panel={() => panel}>
       {width => <View style={[styles.boardWrap, { width }]}>
-        <RoomBoardView width={width} flipped={viewFlipped} dark={colors.darkBoard} snapshot={snapshot} session={session}
-          enabled={!!session?.myTurn && !aiMode}/>
+        {jieqi ? <JieqiRoomBoardView board={board} rowHeight={rowHeight} width={width} flipped={viewFlipped}
+          dark={colors.darkBoard} session={session} motion={motion} onMotionEnd={setLanded}/>
+          : <RoomBoardView width={width} flipped={viewFlipped} dark={colors.darkBoard} board={board} lastMove={snapshot.lastMove}
+            session={session} enabled={!!session?.myTurn && !aiMode}/>}
         <LowTimeBadge styles={styles} colors={colors} snapshot={snapshot}/>
         {notice && feedback !== completed && <CheckNotice key={`${game?.gameId}-${board.moves.length}`} label={notice} onComplete={noticeComplete}/>}
         {game?.phase === 'paused' && <View style={styles.pauseMask}>
@@ -635,7 +657,8 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
             : snapshot.archive ? <AppIcon name="book" color={colors.secondaryText} size={20}/>
               : <ActivityIndicator size="small" color={colors.secondaryText}/>}
           <Text style={[styles.body, styles.flex, saved && { color: colors.switchOn }]}>
-            {saved ? '棋谱已存入我的棋谱' : snapshot.archive ? '棋谱已存档，可在菜单里查看' : '正在获取棋谱存档…'}
+            {saved ? jieqi ? '棋谱已存入揭棋复盘' : '棋谱已存入我的棋谱'
+              : saveFailed ? '棋谱未能保存到本机，可查看本局着法和用时' : snapshot.archive ? '正在保存棋谱…' : '正在获取棋谱存档…'}
           </Text>
         </View>
         {snapshot.role === 'player' && <Pressable accessibilityRole="button"
@@ -670,17 +693,22 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
         <FlatList style={styles.timeList} data={board.moves} keyExtractor={item => String(item.step)}
           ListEmptyComponent={<Text style={styles.muted}>落子后将显示每手用时。</Text>}
           renderItem={({ item, index }) => {
-            const entry = board.history[index];
+            const notation = jieqi ? moveLabel(board.position.moves[index]) : namedMove(board.history[index].before, board.history[index].move).name;
             return <View style={styles.timeRow}>
               <Text style={styles.muted}>第 {item.step} 手</Text>
-              <Text style={[styles.body, styles.flex]}>{item.side === 'red' ? '红' : '黑'} · {namedMove(entry.before, entry.move).name}</Text>
+              <Text style={[styles.body, styles.flex]}>{item.side === 'red' ? '红' : '黑'} · {notation}</Text>
               {item.ai && <Text style={styles.aiBadge}>AI</Text>}
               <Text style={styles.digits}>{item.elapsedMs !== undefined ? formatElapsed(item.elapsedMs) : '—'}</Text>
             </View>;
           }}/>
       </View>}
       {visiblePopup === 'chat' && <View style={[styles.sheet, styles.shrink]}>
-        <Text accessibilityRole="header" style={styles.sheetTitle}>聊天</Text>
+        <View style={styles.row}>
+          <Text accessibilityRole="header" style={[styles.sheetTitle, styles.flex]}>聊天</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭聊天" style={styles.iconButtonWide} onPress={closePopup}>
+            <Text style={styles.smallButtonText}>关闭</Text>
+          </Pressable>
+        </View>
         <ScrollView style={styles.chatScroll}>
           {snapshot.chat.length === 0 && <Text style={styles.muted}>还没有消息</Text>}
           {snapshot.chat.map(line => <Text key={line.sequence} style={[styles.chatLine, line.mine && styles.chatMine]}>
@@ -719,8 +747,13 @@ function RoomView({ styles, colors, snapshot, session, saved }: {
           <Text style={styles.smallButtonText}>重新同步局面</Text>
         </Pressable>
         {!!snapshot.archive && <Pressable accessibilityRole="button" style={[styles.smallButton, styles.ghost]}
-          onPress={() => { closePopup(); router.push({ pathname: '/records/[id]', params: { id: `online-${snapshot.archive!.gameId}`, source: 'rooms' } }); }}>
-          <Text style={styles.smallButtonText}>查看本局棋谱</Text>
+          onPress={() => {
+            if (!saved) { openPopup('times'); return; }
+            closePopup();
+            if (jieqi) router.push({ pathname: '/jieqi/review', params: { id: snapshot.archive!.gameId } });
+            else router.push({ pathname: '/records/[id]', params: { id: `online-${snapshot.archive!.gameId}`, source: 'rooms' } });
+          }}>
+          <Text style={styles.smallButtonText}>{saved ? '查看本局棋谱' : '查看本局着法'}</Text>
         </Pressable>}
         <Pressable accessibilityRole="button" style={[styles.smallButton, styles.ghost]}
           onPress={() => openPopup('leave')}>
@@ -783,7 +816,7 @@ const unread = (snapshot: RoomSnapshot) => snapshot.unread;
 /** 邀请链接优先用当前页面的 origin：Web 上就是在浏览器里打开的那台机器。 */
 function inviteLink(snapshot: RoomSnapshot, lan: boolean) {
   const origin = typeof location !== 'undefined' && location.origin ? location.origin : lan ? 'xiangqi:/' : snapshot.origin;
-  return origin + roomDestination(snapshot, lan);
+  return origin + roomDestination(snapshot, lan, snapshot.board.variant);
 }
 
 const phaseText = (snapshot: RoomSnapshot) => {

@@ -12,7 +12,8 @@ import {
   guessOrigin, normalizeOrigin, readOrigin, RoomsError, RoomsService, saveOrigin,
   type RoomIdentity, type StoredSeat,
 } from './service';
-import type { ArchivedGame } from './protocol';
+import type { ArchivedGame, RoomVariant } from './protocol';
+import type { RoomBoard } from './board';
 
 export type ServiceStatus = 'loading' | 'ready' | 'error';
 
@@ -26,8 +27,8 @@ export interface RoomsHandle {
   connect: (input?: string) => Promise<boolean>;
 }
 
-export function useRoomsService(lan: boolean): RoomsHandle {
-  const [service, setService] = useState(() => new RoomsService(lan ? guessOrigin() : undefined));
+export function useRoomsService(lan: boolean, variant: RoomVariant = 'xiangqi'): RoomsHandle {
+  const [service, setService] = useState(() => new RoomsService(lan ? guessOrigin() : undefined, variant));
   const [guest, setGuest] = useState<RoomIdentity | null>(null);
   const [status, setStatus] = useState<ServiceStatus>('loading');
   const [error, setError] = useState('');
@@ -45,7 +46,7 @@ export function useRoomsService(lan: boolean): RoomsHandle {
         if (!target) throw new RoomsError('BAD_REQUEST');
         address.current = target;
       }
-      const next = new RoomsService(lan ? address.current : undefined);
+      const next = new RoomsService(lan ? address.current : undefined, variant);
       const session = await next.identity(controller.signal);
       if (controller.signal.aborted) return false;
       setService(next);
@@ -60,7 +61,7 @@ export function useRoomsService(lan: boolean): RoomsHandle {
       setStatus('error');
       return false;
     }
-  }, [lan]);
+  }, [lan, variant]);
 
   useEffect(() => {
     void load();
@@ -108,12 +109,11 @@ export function useNow(active: boolean, interval = 200) {
 
 /** 会话快照 → 现有棋盘组件的入参。 */
 export function boardStateOf(
-  snapshot: RoomSnapshot, selected: GridPoint | null, targets: GridPoint[],
+  board: RoomBoard, last: RoomSnapshot['lastMove'], selected: GridPoint | null, targets: GridPoint[],
 ): BoardState {
-  const last = snapshot.lastMove;
   return {
-    turn: snapshot.board.turn,
-    pieces: snapshot.board.pieces,
+    turn: board.turn,
+    pieces: board.pieces,
     selected,
     legalTargets: targets,
     lastMove: last

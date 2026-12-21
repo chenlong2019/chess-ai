@@ -1,10 +1,12 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { check, day, digest, type Color, type Fields, type Point, type Settings } from './protocol.ts';
+import type { Reveals } from '../../../modules/jieqi-engine/rules.ts';
+import { check, day, digest, type Color, type Fields, type Point, type Settings, type Variant } from './protocol.ts';
 import type { readClock } from './clock.ts';
 
 export interface Header {
+  variant?: Variant;
   gameId: string;
   roomId: string;
   initialBoard: string;
@@ -25,6 +27,7 @@ export interface Move {
   requestId: string;
   elapsedMs: number;
   ai?: boolean;
+  reveals?: Reveals;
 }
 export interface Snapshot {
   step: number;
@@ -111,11 +114,12 @@ export class Store {
     });
   }
 
-  read(game: string, token: string, now = Date.now()) {
+  read(game: string, token: string, now = Date.now(), variant: Variant = 'xiangqi') {
     const row = this.db.prepare(`SELECT header,snapshot,outcome,expires FROM games JOIN readers ON game=id
       WHERE id=? AND token=? AND (expires IS NULL OR expires>?)`).get(game, digest(token), now);
     check(row, 'RECORD_NOT_FOUND', 404);
     const header: Header = JSON.parse(String(row.header));
+    check((header.variant ?? 'xiangqi') === variant, 'RECORD_NOT_FOUND', 404);
     const snapshot: Snapshot = JSON.parse(String(row.snapshot));
     const outcome: Outcome | null = row.outcome ? JSON.parse(String(row.outcome)) : null;
     const step = outcome?.result === '*' ? snapshot.safeStep : snapshot.step;
@@ -126,7 +130,10 @@ export class Store {
       usedMs: snapshot.clock.usedMs, step, hash: moves.at(-1)?.hash ?? header.initialHash,
       moveTimesMs: moves.map(move => move.elapsedMs ?? null),
       aiSteps: moves.filter(move => move.ai).map(move => move.step),
-      record: {
+      record: variant === 'jieqi' ? {
+        format: 'jieqi-record', version: 1, initialTurn: 'red', turn: step % 2 ? 'black' : 'red',
+        cursor: step, moves: moves.map(({ side, from, to, reveals }) => ({ side, from, to, reveals })), result: outcome?.result ?? '*',
+      } : {
         format: 'xiangqi-record', version: 1, initialTurn: 'red', turn: step % 2 ? 'black' : 'red',
         cursor: step, moves: moves.map(m => [m.side, ...m.from, ...m.to]), annotations: {}, result: outcome?.result ?? '*',
       },

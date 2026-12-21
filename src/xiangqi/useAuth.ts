@@ -16,8 +16,8 @@ export function useAuthGate(path: string, enabled = true) {
       if (!alive) return;
       setRecordLibraryScope(null);
       setState('guest');
-      const next = (path === '/rooms' || path === '/rooms/online') && typeof location !== 'undefined'
-        ? roomDestination(Object.fromEntries(new URLSearchParams(location.search))) : path;
+      const next = (path === '/rooms' || path === '/rooms/online' || path === '/jieqi/online') && typeof location !== 'undefined'
+        ? roomDestination(Object.fromEntries(new URLSearchParams(location.search)), false, path === '/jieqi/online' ? 'jieqi' : 'xiangqi') : path;
       router.replace(`/login?next=${encodeURIComponent(next)}` as never);
     }
     void import('./arenaRemote.web').then(({request})=>request<Caps>('/capabilities'))

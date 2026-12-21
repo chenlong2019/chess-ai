@@ -5,7 +5,8 @@
 /scripts/learning/arena.mjs text eol=lf
 
 # chess-admin/vendor/manifest.json checks these source files byte for byte.
-# Keep mixed endings intact in the two original engine files marked -text.
+# Keep mixed endings intact in engine files marked -text.
+/modules/jieqi-engine/rules.ts -text whitespace=cr-at-eol
 /scripts/cpp-rule-history.mjs text eol=lf
 /scripts/cpp-search-quality.mjs text eol=lf
 /scripts/pikafish-protocol.mjs text eol=lf

@@ -12,13 +12,14 @@ interface Props {
   children: (width:number) => ReactNode;
   panel: (availableHeight:number) => ReactNode;
   minPanelHeight?: number;
+  boardInsetHeight?: number;
   fullBleed?: boolean;
   fullscreenControls?: {back: ReactNode; status: ReactNode};
 }
 
 /** In portrait the header and toolbar define the available height. In landscape
  * they stay in the rail so the board can use the full height of the window. */
-export function BoardWorkspace({layout, header, aboveBoard, footer, children, panel, minPanelHeight=0, fullBleed=false, fullscreenControls}: Props) {
+export function BoardWorkspace({layout, header, aboveBoard, footer, children, panel, minPanelHeight=0, boardInsetHeight=0, fullBleed=false, fullscreenControls}: Props) {
   const {roomy, gap, railWidth} = layout;
   const palette=useAppearance();
   const [frame,setFrame] = useState({width:0,height:0});
@@ -27,8 +28,8 @@ export function BoardWorkspace({layout, header, aboveBoard, footer, children, pa
   const margin = split ? 0 : roomy ? 24 : fullBleed ? 0 : 16;
   const caption = fullscreen ? undefined : aboveBoard;
   const reserved = split ? 0 : Math.min(minPanelHeight, frame.height * 0.46);
-  const boardWidth = fullscreen?.boardWidth ?? fitBoardWidth(frame.width - 2*margin, frame.height - (caption?.minHeight ?? 0) - reserved);
-  const spare = Math.max(0,frame.height - boardWidth * boardHeightPerWidth);
+  const boardWidth = fullscreen?.boardWidth ?? fitBoardWidth(frame.width - 2*margin, frame.height - (caption?.minHeight ?? 0) - reserved - boardInsetHeight);
+  const spare = Math.max(0,frame.height - boardWidth * boardHeightPerWidth - boardInsetHeight);
   // Give the caption any existing space above the board before shifting the board down.
   const offset = Math.max(caption?.minHeight ?? 0, !split && fullBleed && !roomy ? (spare - reserved)/2 : 0);
   return <View style={{flex:1,backgroundColor:palette.bg}}>

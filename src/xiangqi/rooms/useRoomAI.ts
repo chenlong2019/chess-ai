@@ -31,6 +31,10 @@ export function useRoomAI(session: RoomSession | null, snapshot: RoomSnapshot, p
     async function play() {
       if (!session || !current()) return;
       try {
+        if (board.variant === 'jieqi') {
+          if (remaining()) await session.requestJieqiAI();
+          return;
+        }
         const { turn, history } = board;
         const position = encode(board.pieces);
         const input: Input = {
@@ -48,7 +52,7 @@ export function useRoomAI(session: RoomSession | null, snapshot: RoomSnapshot, p
       }
     }
     // Keep automatic replies readable, and leave time to interrupt between plies.
-    const timer = setTimeout(() => void play(), Math.min(aiMode === 'auto' ? 600 : 80, remaining() / 4));
+    const timer = setTimeout(() => void play(), Math.min(board.variant === 'jieqi' ? 750 : aiMode === 'auto' ? 600 : 80, remaining() / 4));
     return () => { clearTimeout(timer); controller.abort(); };
   }, [active, aiMode, board, engine, gameId, session, timeMs]);
   return active;

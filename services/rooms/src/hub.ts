@@ -45,7 +45,7 @@ export class RoomHub {
       this.byCode.set(code, room);
     }
     check(room.host === guest, 'ALREADY_IN_ROOM', 409);
-    const invite = new URL('/rooms/online', origin);
+    const invite = new URL(room.variant === 'jieqi' ? '/jieqi/online' : '/rooms/online', origin);
     invite.searchParams.set('roomId', room.roomId);
     invite.searchParams.set('code', room.code);
     invite.searchParams.set('invite', room.invite);
@@ -62,6 +62,7 @@ export class RoomHub {
     const items = [];
     let total = 0;
     for (const room of this.rooms.values()) {
+      if (room.variant !== (guest.variant ?? 'xiangqi')) continue;
       const view = room.listing();
       if (!view || (role === 'player' && !view.playerSlots) || (role === 'spectator' && !view.spectatorSlots)) continue;
       if (total >= start && items.length < limit) items.push(view);
@@ -77,7 +78,7 @@ export class RoomHub {
     const code = typeof input.code === 'string' ? input.code.replace(/\s/g, '') : undefined;
     if (input.roomId !== undefined || input.invite !== undefined) {
       const room = this.rooms.get(String(input.roomId));
-      check(room && !room.closed, 'ROOM_NOT_FOUND', 404);
+      check(room && !room.closed && room.variant === (guest.variant ?? 'xiangqi'), 'ROOM_NOT_FOUND', 404);
       check(input.invite === room.invite, 'BAD_INVITE');
       check(room.inviteExpiresAt > Date.now(), 'INVITE_EXPIRED', 410);
       if (code) check(code === room.code, 'BAD_CODE');
@@ -85,12 +86,12 @@ export class RoomHub {
     }
     check(code && /^\d{6}$/.test(code), 'BAD_CODE');
     const room = this.byCode.get(code);
-    check(room && !room.closed, 'ROOM_NOT_FOUND', 404);
+    check(room && !room.closed && room.variant === (guest.variant ?? 'xiangqi'), 'ROOM_NOT_FOUND', 404);
     return room.lookup();
   }
 
   read(guest: Guest, game: string, token: string) {
-    return this.store.read(game, readerKey(guest, token));
+    return this.store.read(game, readerKey(guest, token), Date.now(), guest.variant ?? 'xiangqi');
   }
 
   connect(peer: Peer) {
@@ -106,7 +107,7 @@ export class RoomHub {
             if (input.protocolVersion !== undefined) check(input.protocolVersion === protocolVersion, 'VERSION_MISMATCH');
             if (input.rulesVersion !== undefined) check(input.rulesVersion === rulesVersion, 'RULES_MISMATCH');
             const target = this.rooms.get(String(input.roomId));
-            check(target && !target.closed, 'ROOM_NOT_FOUND', 404);
+            check(target && !target.closed && target.variant === (peer.guest.variant ?? 'xiangqi'), 'ROOM_NOT_FOUND', 404);
             target.join(peer, input, nowMs());
             room = target;
           }

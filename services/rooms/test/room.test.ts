@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Room, type Guest, type Peer, type Stats } from '../src/room.ts';
-import { Store } from '../src/store.ts';
+import { StorageError, Store } from '../src/store.ts';
+import { jieqiInitialBoard, jieqiInitialHash } from '../../../modules/jieqi-engine/rules.ts';
 import { RoomHub } from '../src/hub.ts';
 import { settings, type Fields, type Settings } from '../src/protocol.ts';
 const field = (value: unknown) => value as Fields;
@@ -22,14 +23,14 @@ interface Harness {
   last: (id: string, type: string) => Fields;
 }
 
-function harness(config: Partial<Settings> = {}): Harness {
+function harness(config: Partial<Settings> = {}, variant: Guest['variant'] = 'xiangqi'): Harness {
   const store = new Store(':memory:');
   const stats: Stats = { reconnects: 0, mismatches: 0, interruptions: {}, storageErrors: 0 };
   const sent = new Map<string, Fields[]>();
   const guests = new Map<string, Guest>();
   const peers = new Map<string, Peer>();
   const peer = (id: string, nickname = id): Peer => {
-    if (!guests.has(id)) guests.set(id, { id, nickname });
+    if (!guests.has(id)) guests.set(id, { id, nickname, variant });
     if (!sent.has(id)) sent.set(id, []);
     if (!peers.has(id)) peers.set(id, { guest: guests.get(id)!, send: data => sent.get(id)!.push(data) });
     return peers.get(id)!;
@@ -59,8 +60,9 @@ function started(h: Harness, at = 3000): { gameId: string } {
   h.cmd('guest', { type: 'READY', ready: true, revision: 1, requestId: 'ready-guest' }, 0);
   h.cmd('host', { type: 'START', revision: 1, requestId: 'start-1' }, 0);
   const gameId = h.last('host', 'START').gameId as string;
-  h.cmd('host', { type: 'START_OK', gameId, hash: HASH0, requestId: 'ok-host' }, 0);
-  h.cmd('guest', { type: 'START_OK', gameId, hash: HASH0, requestId: 'ok-guest' }, 0);
+  const hash = h.room.variant === 'jieqi' ? jieqiInitialHash : HASH0;
+  h.cmd('host', { type: 'START_OK', gameId, hash, requestId: 'ok-host' }, 0);
+  h.cmd('guest', { type: 'START_OK', gameId, hash, requestId: 'ok-guest' }, 0);
   assert.equal(h.last('host', 'COUNTDOWN').type, 'COUNTDOWN');
   h.room.tick(at);
   assert.equal(h.last('host', 'BEGIN').type, 'BEGIN');
@@ -70,6 +72,76 @@ function started(h: Harness, at = 3000): { gameId: string } {
 const move = (gameId: string, step: number, prevHash: string, hash: string, requestId: string,
   from: [number, number] = [7, 7], to: [number, number] = [4, 7]): Fields =>
   ({ type: 'MOVE', gameId, step, from, to, prevHash, hash, requestId });
+
+test('Jieqi only discloses committed reveals and rejects client-supplied outcomes or hands', t => {
+  const h = harness({}, 'jieqi');
+  t.after(() => h.store.close());
+  const { gameId } = started(h);
+  const begin = h.last('host', 'BEGIN');
+  assert.equal(begin.initialBoard, jieqiInitialBoard);
+  assert.equal(begin.initialHash, jieqiInitialHash);
+  const first = { type: 'MOVE', gameId, requestId: 'capture', step: 1, prevHash: jieqiInitialHash, from: [1, 7], to: [1, 0] };
+  assert.throws(() => h.cmd('guest', first, 3100), /NOT_YOUR_TURN/);
+  assert.throws(() => h.cmd('host', { ...first, to: [2, 6] }, 3100), /ILLEGAL_MOVE/);
+  assert.throws(() => h.cmd('host', { ...first, ai: true }, 3100), /AI_DISABLED/);
+  for (const extra of [{ hash: HASH1 }, { result: '1-0', reason: 'checkmate' }, { reveals: { moving: 'rook' } }, { deal: [] }]) {
+    assert.throws(() => h.cmd('host', { ...first, ...extra }, 3100), /BAD_REQUEST/);
+  }
+  assert.throws(() => h.cmd('host', { ...first, prevHash: HASH0 }, 3100), /HASH_MISMATCH/);
+  assert.throws(() => h.cmd('host', { type: 'DESYNC', gameId, requestId: 'dispute' }, 3100), /HASH_MISMATCH/);
+  assert.equal(h.room.phase, 'playing');
+  assert.equal(h.messages('guest', 'COMMIT').length, 0);
+  const save = t.mock.method(h.store, 'save', () => { throw new StorageError('STORAGE_UNAVAILABLE'); });
+  assert.throws(() => h.cmd('host', first, 3500), /STORAGE_UNAVAILABLE/);
+  assert.equal(h.room.phase, 'storage');
+  assert.equal(h.messages('host', 'COMMIT').length, 0);
+  const read = () => h.store.read(gameId, String(begin.readToken), Date.now(), 'jieqi');
+  assert.equal(read().step, 0);
+  assert.doesNotMatch(JSON.stringify(h.messages('guest')), /"(deal|reveals|before|seed)"/);
+  save.mock.restore();
+  h.room.tick(5500);
+  h.cmd('host', first, 5600);
+  const commit = h.last('guest', 'COMMIT');
+  assert.equal(commit.elapsedMs, 600);
+  const reveals = field(commit.reveals);
+  assert.deepEqual(Object.keys(reveals).sort(), ['captured', 'moving']);
+  assert.ok(reveals.moving && reveals.captured);
+  h.cmd('host', first, 5700);
+  assert.equal(h.last('host', 'COMMIT'), commit);
+  assert.equal(h.messages('guest', 'COMMIT').length, 1);
+  h.cmd('guest', { type: 'SYNC', gameId, requestId: 'sync', step: 0 }, 5800);
+  const sync = h.last('guest', 'SYNC');
+  assert.deepEqual((sync.moves as Fields[])[0].reveals, reveals);
+  assert.equal(read().record.format, 'jieqi-record');
+  assert.throws(() => h.store.read(gameId, String(begin.readToken)), /RECORD_NOT_FOUND/);
+  assert.doesNotMatch(JSON.stringify([read(), sync, ...h.messages('host')]), /"(deal|before|seed|keys|quietPlies)"/);
+});
+
+test('Jieqi server adjudicates threefold repetition atomically without waiting for END_OK', t => {
+  const h = harness({}, 'jieqi');
+  t.after(() => h.store.close());
+  const { gameId } = started(h);
+  let prevHash = jieqiInitialHash;
+  const cycle = [[9, 8], [0, 1], [8, 9], [1, 0]];
+  for (let i = 0; i < 8; ++i) {
+    const [from, to] = cycle[i % cycle.length];
+    h.cmd(i % 2 ? 'guest' : 'host', { type: 'MOVE', gameId, requestId: `m${i}`, step: i + 1, prevHash,
+      from: [4, from], to: [4, to] }, 4000 + 100 * i);
+    const commit = h.last('host', 'COMMIT');
+    assert.deepEqual(commit.reveals, { moving: null, captured: null });
+    prevHash = String(commit.hash);
+  }
+  assert.equal(h.room.phase, 'finished');
+  const final = h.last('guest', 'COMMIT');
+  assert.equal(final.pending, null);
+  assert.equal(field(final.clock).running, false);
+  assert.deepEqual(final.outcome, { result: '1/2-1/2', reason: 'repetition' });
+  assert.deepEqual(h.last('host', 'FINISH').outcome, final.outcome);
+  const archive = h.store.read(gameId, String(h.last('guest', 'BEGIN').readToken), Date.now(), 'jieqi');
+  assert.equal(archive.step, 8);
+  assert.equal(archive.hash, prevHash);
+  assert.deepEqual(archive.outcome, final.outcome);
+});
 
 test('creation and lookup expose seats, settings and a six-digit code with leading zeros', () => {
   const h = harness();

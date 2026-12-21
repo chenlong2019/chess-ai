@@ -1,9 +1,10 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { jieqiInitialBoard, jieqiInitialHash } from '../../../modules/jieqi-engine/rules.ts';
 import { Game } from './game.ts';
 import { Store, StorageError, type Header } from './store.ts';
 import {
   check, fingerprint, flag, hash, id, idleMs, initialBoard, Limit, maxSpectators, opposite,
-  rulesVersion, secret, settings, text, type Color, type Fields, type Role, type Settings,
+  rulesVersion, secret, settings, text, type Color, type Fields, type Role, type Settings, type Variant,
 } from './protocol.ts';
 
 const maxApplications = 24;
@@ -11,6 +12,8 @@ const maxApplications = 24;
 export interface Guest {
   id: string;
   nickname: string;
+  /** Selected by the authenticated transport. LAN and legacy clients default to Xiangqi. */
+  variant?: Variant;
   /** Private account scope for archives. Never part of the public profile. */
   readerScope?: string;
   room?: Room;
@@ -58,6 +61,7 @@ export class Room {
   readonly roomId = randomUUID();
   readonly code: string;
   readonly host: Guest;
+  readonly variant: Variant;
   readonly invite = secret();
   readonly inviteExpiresAt = Date.now() + idleMs;
   closed = false;
@@ -81,6 +85,7 @@ export class Room {
     this.stats = stats;
     this.code = code;
     this.host = host;
+    this.variant = host.variant ?? 'xiangqi';
     this.config = config;
     this.activity = at;
     this.seat(host, 'player');
@@ -92,6 +97,7 @@ export class Room {
     return this.setup ? (this.setup.startsAt === undefined ? 'starting' : 'countdown') : 'waiting';
   }
   get active() { return !!this.game && this.game.phase !== 'finished'; }
+  private get opening() { return this.variant === 'jieqi' ? jieqiInitialBoard : initialBoard; }
   private get players() { return [...this.members.values()].filter(m => m.role === 'player'); }
   private get spectators() { return [...this.members.values()].filter(m => m.role === 'spectator'); }
 
@@ -104,7 +110,7 @@ export class Room {
 
   lookup() {
     return {
-      mode: 'online', roomId: this.roomId, code: this.code, host: this.host.nickname, phase: this.phase,
+      mode: 'online', variant: this.variant, roomId: this.roomId, code: this.code, host: this.host.nickname, phase: this.phase,
       settings: this.config, revision: this.revision, rulesVersion,
       playerSlots: this.phase === 'waiting' ? 2 - this.players.length : 0,
       spectatorSlots: this.config.allowSpectators && this.phase !== 'finished' ? maxSpectators - this.spectators.length : 0,
@@ -114,7 +120,7 @@ export class Room {
   creation() {
     return {
       ...this.lookup(), memberId: this.host.id, resumeToken: this.members.get(this.host.id)!.resumeToken,
-      invitation: { mode: 'online', roomId: this.roomId, code: this.code, inviteToken: this.invite, expiresAt: this.inviteExpiresAt },
+      invitation: { mode: 'online', variant: this.variant, roomId: this.roomId, code: this.code, inviteToken: this.invite, expiresAt: this.inviteExpiresAt },
     };
   }
 
@@ -311,7 +317,7 @@ export class Room {
   private startInfo(at: number) {
     const { gameId, players, startsAt } = this.setup!;
     return {
-      type: startsAt === undefined ? 'START' : 'COUNTDOWN', gameId, players, rulesVersion, initialBoard,
+      type: startsAt === undefined ? 'START' : 'COUNTDOWN', gameId, players, rulesVersion, variant: this.variant, initialBoard: this.opening,
       revision: this.revision, settings: this.config, countdownMs: startsAt === undefined ? undefined : startsAt - at,
     };
   }
@@ -340,6 +346,10 @@ export class Room {
     if (input.type === 'CANCEL_START') return this.cancel('cancelled');
     check(setup.startsAt === undefined && !setup.hashes.has(member.guest.id), 'ALREADY_CONFIRMED');
     const initialHash = hash(input.hash);
+    if (this.variant === 'jieqi' && initialHash !== jieqiInitialHash) {
+      this.stats.mismatches++;
+      return this.cancel('initial_mismatch');
+    }
     setup.hashes.set(member.guest.id, initialHash);
     if (setup.hashes.size === 2) {
       if (new Set(setup.hashes.values()).size !== 1) {
@@ -353,7 +363,7 @@ export class Room {
 
   private begin(setup: Setup, at: number) {
     const header = {
-      gameId: setup.gameId, players: setup.players, roomId: this.roomId, initialBoard,
+      gameId: setup.gameId, players: setup.players, roomId: this.roomId, variant: this.variant, initialBoard: this.opening,
       initialHash: setup.hashes.get(this.host.id)!, rulesVersion, settings: this.config,
     };
     const members = [...this.members.values()];

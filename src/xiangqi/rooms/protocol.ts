@@ -6,11 +6,14 @@
  * 任何走子规则都不在这里，见 board.ts。
  */
 
+import type { Reveals } from '../../../modules/jieqi-engine/rules';
+
+export type RoomVariant = 'xiangqi' | 'jieqi';
 export const protocolVersion = 1;
 export const rulesVersion = 1;
 
 /** Only carry room fields through login; never take a server address or redirect from an invite. */
-export function roomDestination(params: { roomId?: string; code?: string; invite?: string }, lan = false) {
+export function roomDestination(params: { roomId?: string; code?: string; invite?: string }, lan = false, variant: RoomVariant = 'xiangqi') {
   const query = new URLSearchParams();
   if (typeof params.code === 'string' && /^\d{6}$/.test(params.code)) query.set('code', params.code);
   if (typeof params.roomId === 'string' && /^[a-f0-9-]{36}$/i.test(params.roomId)
@@ -19,7 +22,7 @@ export function roomDestination(params: { roomId?: string; code?: string; invite
     query.set('invite', params.invite);
   }
   const suffix = query.toString();
-  return (lan ? '/rooms/lan' : suffix ? '/rooms/online' : '/rooms') + (suffix ? `?${suffix}` : '');
+  return (variant === 'jieqi' ? '/jieqi/online' : lan ? '/rooms/lan' : suffix ? '/rooms/online' : '/rooms') + (suffix ? `?${suffix}` : '');
 }
 /** 与服务端 initialBoard 完全一致；行 0 为黑方底线。 */
 export const initialBoard =
@@ -108,6 +111,7 @@ export interface PlayerInfo {
 }
 
 export interface LookupView {
+  variant?: RoomVariant;
   mode: 'online';
   roomId: string;
   code: string;
@@ -130,7 +134,7 @@ export interface RoomPage {
 export interface Activation extends LookupView {
   memberId: string;
   resumeToken: string;
-  invitation: { mode: 'online'; roomId: string; code: string; inviteToken: string; expiresAt: number };
+  invitation: { mode: 'online'; variant?: RoomVariant; roomId: string; code: string; inviteToken: string; expiresAt: number };
   inviteUrl?: string;
 }
 
@@ -142,6 +146,7 @@ export interface GuestSession {
 }
 
 export interface ArchivedGame {
+  variant?: 'xiangqi';
   gameId: string;
   mode: 'online';
   players: Record<Color, PlayerInfo>;
@@ -163,8 +168,18 @@ export interface ArchivedGame {
   };
 }
 
+export interface JieqiArchive extends Omit<ArchivedGame, 'variant' | 'record'> {
+  variant: 'jieqi';
+  record: {
+    format: 'jieqi-record'; version: 1; initialTurn: 'red'; turn: Color; cursor: number; result: Score;
+    moves: { side: Color; from: Point; to: Point; reveals: Reveals }[];
+  };
+}
+export type RoomArchive = ArchivedGame | JieqiArchive;
+
 /** 服务端 COMMIT/SYNC 里的着法，字段顺序与 Store 一致。 */
 export interface WireMove {
+  reveals?: Reveals;
   step: number;
   side: Color;
   from: Point;
@@ -200,6 +215,7 @@ export const resultText = (outcome: Outcome | null | undefined, side?: Color) =>
 export const reasonText = (reason: string) => ({
   checkmate: '绝杀', stalemate: '困毙', no_legal_variation: '无着可走',
   insufficient_material: '子力不足', repetition: '循环重复', quiet_60: '六十回合无吃子',
+  bare_kings: '仅剩将帅', perpetual: '长将判负',
   draw_agreed: '双方议和', resignation: '认输',
   step_timeout: '本手超时', overtime_timeout: '加时超时', total_timeout: '总用时耗尽',
   server_restart: '服务重启', disconnect: '断线超时', sync_timeout: '同步超时',
@@ -223,6 +239,8 @@ export const errorText = (code: string | undefined) => !code ? '' : ({
   DISCONNECTED: '连接已断开',
   CLOSED: '连接已关闭',
   NO_SERVICE: '还没有连接房间服务',
+  JIEQI_UNAVAILABLE: '当前房间服务尚未支持揭棋，请更新后台后重试',
+  JIEQI_SYNC_FAILED: '揭棋局面未同步，请在菜单中重新同步局面',
   ILLEGAL_MOVE: '这一步不符合走棋规则',
   FORBIDDEN_REPETITION: '该着法会构成循环违规，须变着',
   NOT_YOUR_TURN: '还没到你的回合',

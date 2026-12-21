@@ -39,7 +39,7 @@ export function addExamples(operations, snapshot) {
   const json = body => body?.content?.['application/json'];
   const batch = json(op('createBatch').responses[201]).example;
   const settings = json(op('createRoom').requestBody).example.settings;
-  const room = { mode: 'online', roomId: id, code: '012345', host: nickname, phase: 'waiting', settings,
+  const room = { mode: 'online', variant: 'xiangqi', roomId: id, code: '012345', host: nickname, phase: 'waiting', settings,
     revision: 1, rulesVersion: 1, playerSlots: 1, spectatorSlots: 6 };
   const responses = {
     updateAccountProfile: profile, listBatches: { items: [batch], activeId: batch.id, nextCursor: null },
@@ -65,12 +65,12 @@ export function addExamples(operations, snapshot) {
       peakMB: 256, rssMB: 192, heapMB: 48, cpuPercent: 7, childRssMB: 48, childCpuPercent: 0, cgroupMB: null,
       sampledChildren: 1, instances: 1, busy: 0, slots: 4 } }, workers: { IDLE: 4 }, tasks: { SUCCEEDED: 1 }, windowSeconds: 3600,
       waiting: [], performance: [{ executorId, attempts: 1, meanMs: 120, p95Ms: 120, timeoutRate: 0, retryRate: 0 }] },
-    getRoomSession: { guestId: 'player-red', nickname, scope: '<scope>', protocolVersion: 1, rulesVersion: 1, lobbyVersion: 1, applicationWatch: true },
+    getRoomSession: { variant: room.variant, jieqiVersion: 1, guestId: 'player-red', nickname, scope: '<scope>', protocolVersion: 1, rulesVersion: 1, lobbyVersion: 1, applicationWatch: true },
     listRooms: { items: [room], total: 1, offset: 0, limit: 12 },
     createRoom: { ...room, memberId: 'player-red', resumeToken: '<resumeToken>', inviteUrl: 'https://example.invalid/rooms/online',
-      invitation: { mode: room.mode, roomId: id, code: room.code, inviteToken: '<inviteToken>', expiresAt: Date.parse(createdAt) + 600000 } },
+      invitation: { mode: room.mode, variant: room.variant, roomId: id, code: room.code, inviteToken: '<inviteToken>', expiresAt: Date.parse(createdAt) + 600000 } },
     lookupRoom: room, createRoomTicket: { ticket: '<ticket>', expiresAt: Date.parse(createdAt) + 20000 },
-    readRoomGame: { gameId, roomId: id, mode: room.mode, players: { red: { id: 'player-red', nickname }, black: { id: 'player-black', nickname: '棋友小江' } },
+    readRoomGame: { gameId, roomId: id, mode: room.mode, variant: room.variant, players: { red: { id: 'player-red', nickname }, black: { id: 'player-black', nickname: '棋友小江' } },
       initialBoard: '89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321',
       initialHash: '717603e6922979eb', rulesVersion: 1, settings, usedMs: { red: 1200, black: 0 }, step: 1, hash: 'fc996fac7e6a4320',
       moveTimesMs: [1200], aiSteps: [],

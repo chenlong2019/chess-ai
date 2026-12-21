@@ -9,10 +9,13 @@ const browser = await chromium.launch({args:['--no-proxy-server']});
 const errors = [];
 const paths = [];
 const assets = ()=>paths.filter(path=>path.startsWith('/endgames-data/'));
-async function open(width,height,theme) {
+async function open(width,height,theme,authenticated=true) {
   const page = await browser.newPage({viewport:{width,height},deviceScaleFactor:2,
     colorScheme:theme==='dark'?'light':'dark'});
   page.setDefaultTimeout(9000);
+  await page.route('**/api/v1/capabilities',route=>route.fulfill({json:{
+    enabled:true, authenticated, acceptNew:true, maxThreads:{cpp:1,js:1,pikafish:1},
+  }}));
   page.on('pageerror',e=>errors.push(e.message));
   page.on('request',r=>paths.push(new URL(r.url()).pathname));
   await page.addInitScript(colorMode=>localStorage.setItem('xiangqi.preferences',JSON.stringify({colorMode})),theme);
@@ -28,6 +31,23 @@ async function holdMain(page,path) {
 }
 const button = (page,name)=>page.getByRole('button',{name,exact:true});
 try {
+  // Guests leave the static home before the interactive home ever mounts.
+  for (const [w,h] of [[390,844],[1366,900]]) {
+    const guest=await open(w,h,'light',false);
+    const resume=await holdMain(guest,'/');
+    await guest.locator('#home-preview').waitFor();
+    assert.equal(await guest.locator('#root').evaluate(root=>root.inert),true);
+    resume();
+    await guest.waitForURL(url=>url.pathname==='/login');
+    await guest.locator('#home-preview').waitFor({state:'detached'});
+    assert.equal(await guest.locator('#root').evaluate(root=>root.inert),false,'Login must accept input after home redirect');
+    const username=guest.locator('input[name=username]');
+    await username.click();
+    assert.ok(await username.evaluate(el=>el===document.activeElement));
+    await button(guest,'登录').click({trial:true});
+    await guest.close();
+  }
+  console.log('Guest redirect and login controls verified at phone and desktop sizes');
   // No heavy data, board dependencies or theme flash before the app mounts.
   for (const [width,height,theme] of [[1366,900,'light'],[390,844,'dark']]) {
     const page=await open(width,height,theme);

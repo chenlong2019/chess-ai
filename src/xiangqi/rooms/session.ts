@@ -10,18 +10,18 @@
  * 所有对外操作都不抛异常：失败写进 snapshot.error，界面统一提示。
  */
 import type { GridPoint } from '../types';
-import {
-  appendRoomMove, applyRoomMove, claimAfterMove, hashOf, initialRoomHash, initialRoomBoard,
-  legalTargets, moveFeedback, MoveError, replayRoomMoves, type RoomBoard,
-} from './board';
+import { jieqiInitialBoard, jieqiInitialHash } from '../../../modules/jieqi-engine/rules';
+import { readReveals } from '../../jieqi/online';
+import { boardHash, MoveError } from './board';
+import { appendMove, feedbackFor, hashAtStep, opening, prepareMove, targetsFor, type MatchBoard, type MatchFeedback } from './match';
 import { asFlag, asList, asNumber, asRecord, asText, browserSocket, decodeMessage, openSocket, openState, type SocketFactory } from './client';
 import {
-  defaultSettings, initialBoard, opposite, protocolVersion, rulesVersion, type Activation, type ArchivedGame, type ChatLine, type ClockView,
+  defaultSettings, initialBoard, opposite, protocolVersion, rulesVersion, type Activation, type RoomArchive, type RoomVariant, type ChatLine, type ClockView,
   type Color, type GameView, type LookupView, type MemberView, type Outcome, type Phase, type PlayerInfo,
   type RoomSettings, type Role, type Point, type Score, type WireMove,
 } from './protocol';
 import { requestId, RoomsError, type RoomIdentity, type RoomsService, type StoredSeat } from './service';
-import { decodeSetup, encode } from '../setup';
+export { hashAtStep } from './match';
 
 export type Connection = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'replaced' | 'closed';
 export type Stage = 'idle' | 'pending' | 'room';
@@ -63,14 +63,14 @@ export interface RoomSnapshot {
   settings: RoomSettings;
   players: Record<Color, PlayerInfo> | null;
   game: GameView | null;
-  board: RoomBoard;
+  board: MatchBoard;
   initialText: string;
   lastMove: { from: Point; to: Point } | null;
-  feedback: ReturnType<typeof moveFeedback> | null;
+  feedback: MatchFeedback | null;
   submitting: boolean;
   aiMode: 'once' | 'auto' | null;
   chat: ChatLine[];
-  archive: ArchivedGame | null;
+  archive: RoomArchive | null;
   /** 一次性提示（房间解散、被移出、对手掉线等）。 */
   notice: string;
   /** 错误码，界面翻译成中文后调用 dismissError 清掉。 */
@@ -81,17 +81,12 @@ export interface RoomSnapshot {
   countdownMs: number;
 }
 
-const blank = (): RoomSnapshot => ({
+const blank = (variant: RoomVariant = 'xiangqi'): RoomSnapshot => ({
   connection: 'idle', stage: 'idle', phase: 'idle', origin: '', code: '', roomId: '', invite: '', inviteUrl: '',
   me: null, recoverable: null, memberId: '', role: null, side: null, host: false, members: [], applications: [], revision: 1,
-  settings: defaultSettings, players: null, game: null, board: initialRoomBoard(), initialText: initialBoard,
+  settings: defaultSettings, players: null, game: null, board: opening(variant), initialText: variant === 'jieqi' ? jieqiInitialBoard : initialBoard,
   lastMove: null, feedback: null, submitting: false, aiMode: null, chat: [], archive: null, notice: '', error: '', receivedAt: 0, unread: 0, countdownMs: 0,
 });
-
-/** 某个手数上的校验值：0 手取初始局面，其余取该手 COMMIT 里带的 hash。 */
-export function hashAtStep(board: RoomBoard, step: number) {
-  return step === 0 ? initialRoomHash() : (board.moves[step - 1]?.hash ?? '');
-}
 
 interface Pending {
   resolve: (message: Record<string, unknown>) => void;
@@ -111,7 +106,7 @@ export class RoomSession {
   private socket?: ReturnType<typeof browserSocket>;
   private listeners = new Set<() => void>();
   private pending = new Map<string, Pending>();
-  private snapshot: RoomSnapshot = blank();
+  private snapshot: RoomSnapshot;
   private resumeToken = '';
   private opening = 0;
   private joining?: { roomId: string; role: Role };
@@ -133,7 +128,7 @@ export class RoomSession {
     this.service = service;
     this.options = options;
     this.nickname = guest.nickname;
-    this.snapshot = { ...blank(), origin: service.origin, recoverable: guest.seat ?? null,
+    this.snapshot = { ...blank(service.variant), origin: service.origin, recoverable: guest.seat ?? null,
       me: { id: guest.guestId, nickname: guest.nickname }, settings: defaultSettings };
   }
 
@@ -185,6 +180,7 @@ export class RoomSession {
 
   /** 加入已有房间（通过房间号或邀请链接查到的房间）。 */
   async join(lookup: LookupView, role: Role) {
+    if ((lookup.variant ?? 'xiangqi') !== this.service.variant) return this.fail(new RoomsError('BAD_MODE'));
     this.patch({
       connection: 'connecting', error: '', notice: '', stage: 'room', roomId: lookup.roomId, code: lookup.code,
       settings: lookup.settings, revision: lookup.revision, invite: '',
@@ -403,6 +399,10 @@ export class RoomSession {
     try { await this.command(message); }
     catch (error) {
       const code = error instanceof RoomsError ? error.code : 'NETWORK';
+      if (this.service.variant === 'jieqi' && message.type === 'MOVE' && ['HASH_MISMATCH', 'BAD_STEP', 'TIMEOUT'].includes(code)) {
+        this.requestSync(true);
+        return;
+      }
       if (!quiet && code !== 'CLOSED') this.patch({ error: code });
     }
   }
@@ -417,6 +417,8 @@ export class RoomSession {
   private receive(message: Record<string, unknown>) {
     this.lastMessageAt = Date.now();
     const type = asText(message.type);
+    if (this.service.variant === 'jieqi' && ['START', 'COUNTDOWN', 'BEGIN', 'SYNC'].includes(type) &&
+        (message.variant !== 'jieqi' || message.initialBoard !== jieqiInitialBoard)) return this.exit('RULES_MISMATCH');
     if (typeof message.requestId === 'string') this.settle(message.requestId, message);
     switch (type) {
       case 'ERROR': {
@@ -514,7 +516,7 @@ export class RoomSession {
     if (!game && this.snapshot.game) {
       this.readToken = '';
       this.rememberGame(undefined);
-      this.patch({ players: null, archive: null, board: initialRoomBoard(), lastMove: null, feedback: null, submitting: false });
+      this.patch({ players: null, archive: null, board: opening(this.service.variant), lastMove: null, feedback: null, submitting: false });
     }
     this.patch({
       connection: 'online', stage: 'room',
@@ -598,9 +600,10 @@ export class RoomSession {
     });
     // 双方各自确认同一初始局面（PRD §7 START_OK）；不一致时服务端会取消开局。
     if (!countdown && this.snapshot.role === 'player') {
+      const board = this.boardFrom(text);
       void this.run({
         type: 'START_OK', gameId: asText(message.gameId),
-        hash: hashOf(encode(this.boardFrom(text).pieces), 'red'),
+        hash: board.variant === 'jieqi' ? jieqiInitialHash : boardHash(board),
       }, true);
     }
   }
@@ -651,35 +654,44 @@ export class RoomSession {
     const move = this.wireMove(message);
     if (!move || message.gameId !== this.snapshot.game?.gameId || move.step <= this.snapshot.board.moves.length) return; // 广播与回执会重复送达
     try {
-      const { board } = appendRoomMove(this.snapshot.board, move);
+      const board = appendMove(this.snapshot.board, move);
       const game = this.gameView({ ...this.snapshot.game, ...message });
       this.patch({
-        board, lastMove: { from: move.from, to: move.to }, feedback: moveFeedback(board), game, phase: game.phase, receivedAt: Date.now(),
+        board, lastMove: { from: move.from, to: move.to }, feedback: feedbackFor(board), game, phase: game.phase, receivedAt: Date.now(),
       });
       if (game.phase === 'confirming') void this.confirm();
     } catch (error) {
       // 本地重放与服务端不一致：请服务端下发可对齐的前缀。
       this.patch({ notice: `本地重放异常（${(error as Error).message}），正在重新同步` });
-      this.requestSync();
+      this.requestSync(this.service.variant === 'jieqi');
     }
   }
 
   private sync(message: Record<string, unknown>) {
     const fromStep = asNumber(message.fromStep);
+    const game = this.gameView({ ...this.snapshot.game, ...message });
     const moves = asList<Record<string, unknown>>(message.moves).map(item => this.wireMove(item)).filter((item): item is WireMove => !!item);
     let board = this.snapshot.board;
     try {
-      board = fromStep === 0 && moves.length >= board.moves.length
-        ? replayRoomMoves(moves)
-        : moves.reduce((state, move) => (move.step <= state.moves.length ? state : appendRoomMove(state, move).board), board);
+      if (fromStep === 0 && (this.service.variant === 'jieqi' || moves.length >= board.moves.length)) {
+        board = opening(this.service.variant);
+      }
+      for (const move of moves) if (move.step > board.moves.length) board = appendMove(board, move);
+      if (board.variant === 'jieqi' && (board.moves.length !== game.step || hashAtStep(board, game.step) !== game.hash)) {
+        throw new Error('JIEQI_SYNC_FAILED');
+      }
     } catch {
-      try { board = replayRoomMoves(this.snapshot.board.moves); } catch { board = this.boardFrom(asText(message.initialBoard) || initialBoard); }
+      if (this.service.variant === 'jieqi') {
+        if (fromStep) this.requestSync(true);
+        return this.patch({ game, phase: game.phase, error: 'JIEQI_SYNC_FAILED' });
+      }
+      board = this.snapshot.board;
     }
     const players = this.players(message.players) ?? this.snapshot.players;
-    const game = this.gameView({ ...this.snapshot.game, ...message });
     this.rememberGame(game.gameId);
     this.patch({
       board, game, phase: game.phase, players, receivedAt: Date.now(), settings: this.settings(message.settings),
+      ...(this.snapshot.error === 'JIEQI_SYNC_FAILED' && { error: '' }),
       feedback: game.gameId === this.snapshot.game?.gameId && game.step === this.snapshot.game.step &&
         game.hash === this.snapshot.game.hash ? this.snapshot.feedback : null,
       side: players ? (players.red.id === this.snapshot.memberId ? 'red' : players.black.id === this.snapshot.memberId ? 'black' : this.snapshot.side) : this.snapshot.side,
@@ -749,7 +761,7 @@ export class RoomSession {
       this.archived = this.paused = false;
       this.attempts = 0;
       const { me, error, notice, origin } = this.snapshot;
-      this.patch({ ...blank(), me, error, notice, origin, recoverable });
+      this.patch({ ...blank(this.service.variant), me, error, notice, origin, recoverable });
     }
   }
 
@@ -820,6 +832,7 @@ export class RoomSession {
     return {
       step, side: (asText(raw.side) as Color) || 'red', from, to,
       prevHash: asText(raw.prevHash), hash: asText(raw.hash),
+      ...(this.service.variant === 'jieqi' && { reveals: readReveals(asRecord(raw.reveals)) }),
       ...(typeof raw.elapsedMs === 'number' && raw.elapsedMs >= 0 && { elapsedMs: raw.elapsedMs }),
       ...(raw.ai === true && { ai: true }),
     };
@@ -828,7 +841,7 @@ export class RoomSession {
   private point(value: unknown): Point | null {
     if (!Array.isArray(value) || value.length !== 2) return null;
     const [x, y] = value;
-    return typeof x === 'number' && typeof y === 'number' ? [x, y] : null;
+    return Number.isInteger(x) && x >= 0 && x < 9 && Number.isInteger(y) && y >= 0 && y < 10 ? [x, y] : null;
   }
 
   private players(value: unknown): Record<Color, PlayerInfo> | null {
@@ -843,8 +856,7 @@ export class RoomSession {
   }
 
   private boardFrom(text: string) {
-    try { return { pieces: decodeSetup(text), turn: 'red' as Color, history: [], moves: [] }; }
-    catch { return initialRoomBoard(); }
+    return opening(this.service.variant, text);
   }
 
   private async fetchArchive() {
@@ -869,8 +881,11 @@ export class RoomSession {
     return true;
   }
 
-  /** 落子：本地先算好校验值与终局裁决，再交给服务端确认。 */
-  async move(from: GridPoint, to: GridPoint, ai = false) {
+  move(from: GridPoint, to: GridPoint, ai = false) { return this.submitMove([from, to], ai); }
+
+  requestJieqiAI() { return this.submitMove(null, true); }
+
+  private async submitMove(points: [GridPoint, GridPoint] | null, ai: boolean) {
     const { game, board, side } = this.snapshot;
     if (this.snapshot.submitting || !this.snapshotGuard() || !game || !side) return;
     if (this.snapshot.connection !== 'online') return;
@@ -881,14 +896,7 @@ export class RoomSession {
     if (game.step !== board.moves.length || game.hash !== hashAtStep(board, game.step)) { this.requestSync(); return; }
     let payload: Record<string, unknown>;
     try {
-      const applied = applyRoomMove(board, side, [from.col, from.row], [to.col, to.row]);
-      const claim = claimAfterMove(applied.board);
-      payload = {
-        type: 'MOVE', gameId: game.gameId, step: applied.move.step,
-        from: [from.col, from.row], to: [to.col, to.row],
-        prevHash: applied.move.prevHash, hash: applied.move.hash,
-        ...(ai && { ai }), ...(claim ?? {}),
-      };
+      payload = { type: 'MOVE', gameId: game.gameId, ...prepareMove(board, points, ai) };
     } catch (error) {
       this.patch({ error: error instanceof MoveError ? error.code : 'ILLEGAL_MOVE' });
       return;
@@ -900,7 +908,7 @@ export class RoomSession {
     }
   }
 
-  targets(from: GridPoint) { return legalTargets(this.snapshot.board, from); }
+  targets(from: GridPoint) { return targetsFor(this.snapshot.board, from); }
 
   setReady(ready: boolean) {
     return this.run({ type: 'READY', ready, revision: this.snapshot.revision });
@@ -937,7 +945,7 @@ export class RoomSession {
     return gameId ? this.run({ type: 'REMATCH', gameId, accept }) : Promise.resolve();
   }
 
-  syncNow() { this.requestSync(); }
+  syncNow() { this.requestSync(this.service.variant === 'jieqi'); }
 
   requestSeat() { return this.run({ type: 'REQUEST_SEAT' }); }
 
@@ -972,6 +980,7 @@ export class RoomSession {
 
   async leave() {
     const { host, roomId, stage } = this.snapshot;
+    this.dismissError();
     await this.run({ type: 'LEAVE' });
     // The server detaches a host instead of closing the room, so return to the lobby with the seat recoverable.
     if (host && stage === 'room' && this.snapshot.stage === 'room' && this.snapshot.roomId === roomId && !this.snapshot.error) {
@@ -983,12 +992,12 @@ export class RoomSession {
 
   dissolve() { return this.run({ type: 'DISSOLVE' }); }
 
-  private requestSync() {
+  private requestSync(full = false) {
     const { game, board } = this.snapshot;
     if (!game) return;
     this.post({
       type: 'SYNC', gameId: game.gameId, requestId: requestId(),
-      step: board.moves.length, hash: hashAtStep(board, board.moves.length),
+      step: full ? 0 : board.moves.length, hash: hashAtStep(board, full ? 0 : board.moves.length),
     });
   }
 

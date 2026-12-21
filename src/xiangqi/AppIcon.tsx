@@ -41,6 +41,9 @@ const paths = {
   smile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 9.5h.01M15.5 9.5h.01M8 14c1 1.5 2.4 2 4 2s3-.5 4-2',
   trophy: 'M8 4h8v5a4 4 0 0 1-8 0zM8 6H5v1a3 3 0 0 0 3 3m8-4h3v1a3 3 0 0 1-3 3M12 13v4m-3 3h6m-6 0v-3h6v3',
   flag: 'M5 21V4m0 0h11l-2.5 3.5L16 11H5',
+  globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18',
+  wifi: 'M4.5 9.5a11 11 0 0 1 15 0M7.5 12.5a6.5 6.5 0 0 1 9 0M10.3 15.5a2.5 2.5 0 0 1 3.4 0M12 19h.01',
+  layers: 'm12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5',
 };
 
 export function AppIcon({name, size = 22, color}: {name: keyof typeof paths; size?: number; color: string}) {

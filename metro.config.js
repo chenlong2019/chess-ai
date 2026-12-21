@@ -1,5 +1,6 @@
 const { getDefaultConfig } = require('expo/metro-config');
 const { prepareEndgames } = require('./scripts/prepare-endgames.cjs');
+const { installRoomProxy, sameOrigin } = require('./scripts/metro-room-proxy.cjs');
 const http = require('node:http');
 
 // Both Expo dev and export serve public/. Only the small catalog goes into JS.
@@ -12,15 +13,7 @@ const devProxy = [
   { prefix: '/pikafish', target: process.env.XQ_DEV_PIKAFISH_URL || 'http://127.0.0.1:8788', keepPrefix: false },
   { prefix: '/records-service', target: process.env.XQ_DEV_RECORDS_URL || 'http://127.0.0.1:8791', keepPrefix: false },
 ];
-function sameOrigin(origin, host) {
-  if (!origin || !host) return false;
-  try {
-    const url = new URL(origin);
-    return url.protocol === 'http:' && url.host.toLowerCase() === host.toLowerCase();
-  } catch {
-    return false;
-  }
-}
+const appOrigin = process.env.APP_ORIGIN || 'http://127.0.0.1:8081';
 
 function createDevProxy() {
   return (req, res, next) => {
@@ -29,14 +22,18 @@ function createDevProxy() {
     if (!rule) return next();
 
     const target = new URL(rule.target);
-    const requestHost = req.headers.host;
     const headers = { ...req.headers, host: target.host };
     delete headers['x-xq-background'];
     delete headers['x-xq-build'];
     delete headers['x-real-ip'];
     if (!rule.api) delete headers.cookie;
-    if (rule.api && sameOrigin(headers.origin, requestHost))
-      headers.origin = process.env.APP_ORIGIN || 'http://127.0.0.1:8081';
+    if (rule.api) {
+      installRoomProxy(req.socket.server, target, appOrigin);
+      if (sameOrigin(req)) headers.origin = appOrigin;
+    } else if (rule.prefix === '/pikafish' && sameOrigin(req)) {
+      // Pikafish compares Origin with Host, which the proxy has changed to the loopback service.
+      headers.origin = target.origin;
+    }
 
     const upstream = http.request({
       hostname: target.hostname,
@@ -66,7 +63,8 @@ config.server = {
     const next = typeof defaultEnhanceMiddleware === 'function'
       ? defaultEnhanceMiddleware(metroMiddleware, server)
       : metroMiddleware;
-    return (req, res, done) => createDevProxy()(req, res, () => next(req, res, done));
+    const proxy = createDevProxy();
+    return (req, res, done) => proxy(req, res, () => next(req, res, done));
   },
 };
 

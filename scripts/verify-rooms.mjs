@@ -14,10 +14,11 @@ import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { checkRoomPreview, checkRoomSockets } from './room-browser-checks.mjs';
 
 const url = process.argv.slice(2).find(arg => /^https?:\/\//.test(arg)) ?? 'http://localhost:8081';
 const password = process.env.ROOMS_TEST_PASSWORD;
-if (password) assert.equal(new URL(url).hostname, '127.0.0.1');
+if (password) checkRoomPreview(url);
 const outDir = resolve(process.env.VERIFY_OUT ?? 'screenshots');
 mkdirSync(outDir, { recursive: true });
 
@@ -43,6 +44,8 @@ async function newPage(label) {
     : label === 'watcher' ? { width: 844, height: 390 } : { width: 1000, height: 1100 };
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: label === 'guest' });
   await context.addInitScript(() => {
+    // Keep copied invitations in the test browser, including on HTTP LAN origins.
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { window.roomInvite = value; } } });
     // Track successful real HTML media playback, including detached Expo audio elements.
     window.roomAudio = [];
     const play = HTMLMediaElement.prototype.play;
@@ -57,7 +60,7 @@ async function newPage(label) {
     password ? 'http://127.0.0.1:8083' : process.env.ROOMS_ORIGIN || `${new URL(url).protocol}//${new URL(url).hostname}:8083`);
   const page = await context.newPage();
   pages.push(page);
-  page.setDefaultTimeout(process.env.ROOMS_DEV_PORT ? 45000 : 12000);
+  page.setDefaultTimeout(process.env.ROOMS_METRO === '1' ? 45000 : 12000);
   page.on('request', req => {
     const target = new URL(req.url());
     if (!target.pathname.endsWith('/api/search')) return;
@@ -67,12 +70,7 @@ async function newPage(label) {
   });
   if (password) {
     page.on('request', req => { if (new URL(req.url()).port === '8083') problems.push('cloud accessed LAN'); });
-    page.on('websocket', ws => {
-      const addr = new URL(ws.url());
-      if (process.env.ROOMS_DEV_PORT && addr.port === new URL(url).port && ['/hot', '/message', '/events'].includes(addr.pathname)) return;
-      if (addr.pathname !== '/api/v1/rooms/play' || addr.search) problems.push('unexpected socket URL');
-      if (addr.port !== (process.env.ROOMS_DEV_PORT || new URL(url).port)) problems.push('unexpected socket port');
-    });
+    checkRoomSockets(page, url, problems);
   }
   page.on('pageerror', error => problems.push(`[${label}] pageerror ${error.message}`));
   page.on('console', msg => {
@@ -236,6 +234,15 @@ try {
   step('撤回按号申请后可直接从房间列表重新申请');
 
   await button(host, '菜单').click();
+  let copiedInvite;
+  if (password) {
+    await button(host, '复制邀请链接').click();
+    await button(host, '邀请链接已复制').waitFor();
+    copiedInvite = new URL(await host.evaluate(() => window.roomInvite));
+    assert.equal(copiedInvite.origin, new URL(base).origin);
+    assert.equal(copiedInvite.pathname, '/rooms/online');
+    for (const key of ['roomId', 'code', 'invite']) assert.ok(copiedInvite.searchParams.get(key) === new URL(inviteUrl).searchParams.get(key));
+  }
   await button(host, '退出房间').click();
   await button(host, '确认退出').click();
   await host.getByText(`回到房间 ${code}`).waitFor();
@@ -389,7 +396,7 @@ try {
 
   // ---- 观战：用房间号直达 /rooms/online
   const watcher = await newPage('watcher');
-  await watcher.goto(inviteUrl || `${base}/rooms/lan?code=${code}`, { waitUntil: 'domcontentloaded' });
+  await watcher.goto(copiedInvite?.href || `${base}/rooms/lan?code=${code}`, { waitUntil: 'domcontentloaded' });
   if (password) {
     await login(watcher, 'viewer');
     await watcher.waitForURL(/\/rooms\/online\?/);

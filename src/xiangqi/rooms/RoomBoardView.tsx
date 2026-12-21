@@ -6,17 +6,16 @@ import { getPieceImage } from '../render/PieceLayer';
 import { pressPosition } from '../render/pressPosition';
 import { samePoint } from '../studyInput';
 import type { GridPoint, Piece } from '../types';
-import { legalTargets } from './board';
+import { legalTargets, type RoomBoard } from './board';
 import type { RoomSession, RoomSnapshot } from './session';
 import { boardStateOf } from './useRoom';
 
 type Gesture = { x: number; y: number; piece?: Piece; moved: boolean };
 
 /** The overlay owns both tap and drag. Dropping a piece never synthesizes a second tap. */
-export function RoomBoardView({ snapshot, session, width, flipped, dark, enabled }: {
-  snapshot: RoomSnapshot; session: RoomSession | null; width: number; flipped: boolean; dark: boolean; enabled: boolean;
+export function RoomBoardView({ board, lastMove, session, width, flipped, dark, enabled }: {
+  board: RoomBoard; lastMove: RoomSnapshot['lastMove']; session: RoomSession | null; width: number; flipped: boolean; dark: boolean; enabled: boolean;
 }) {
-  const { board } = snapshot;
   const metrics = useMemo(() => createBoardMetrics(width), [width]);
   const gesture = useRef<Gesture | null>(null);
   const [position] = useState(() => new Animated.ValueXY());
@@ -25,7 +24,7 @@ export function RoomBoardView({ snapshot, session, width, flipped, dark, enabled
   const pick = selection?.surface === surface ? selection.at : null;
   const drag = pick && selection?.drag;
   const targets = useMemo(() => pick ? legalTargets(board, pick) : [], [board, pick]);
-  const state = boardStateOf(snapshot, pick, targets);
+  const state = boardStateOf(board, lastMove, pick, targets);
   if (drag && enabled) state.pieces = board.pieces.filter(p => p !== drag);
   const size = metrics.pieceRadius * 3.3;
   const rotate = (p: GridPoint) => flipped ? { col: 8 - p.col, row: 9 - p.row } : p;

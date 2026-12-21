@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 
 export const protocolVersion = 1;
 export const rulesVersion = 1;
-// Same encoding as the app's recordFormat.ts. The service never runs the chess engine.
+// Ordinary Xiangqi uses the app's recordFormat.ts encoding. Jieqi has its own public opening.
 export const initialBoard = '89abcba98/000000000/0d00000d0/e0e0e0e0e/000000000/000000000/707070707/060000060/000000000/123454321';
 export const secret = () => randomBytes(32).toString('base64url');
 export const digest = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -11,6 +11,7 @@ export const day = 86_400_000;
 export const idleMs = 15 * 60_000;
 export const maxSpectators = 6;
 export type Fields = Record<string, unknown>;
+export type Variant = 'xiangqi' | 'jieqi';
 export type Color = 'red' | 'black';
 export type Role = 'player' | 'spectator';
 export type Point = [number, number];

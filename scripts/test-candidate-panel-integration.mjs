@@ -194,18 +194,19 @@ async function uiTests() {
   const failedRequests = [];
   const analysisRequests = [];
   const responses = [];
+  const isPikafishSearch = url => url.endsWith('/pikafish/api/search') || url.includes(':8788/api/search');
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', error => pageErrors.push(error.message));
   page.on('requestfailed', request => failedRequests.push({ url: request.url(), error: request.failure()?.errorText }));
   page.on('request', request => {
-    if (request.url().includes(':8788/api/search') && request.method() === 'POST') {
+    if (isPikafishSearch(request.url()) && request.method() === 'POST') {
       let body;
       try { body = request.postDataJSON(); } catch { body = {}; }
       analysisRequests.push({ at: performance.now(), body });
     }
   });
   page.on('response', response => {
-    if (response.url().includes(':8788/api/search')) {
+    if (isPikafishSearch(response.url())) {
       responses.push({ status: response.status, at: performance.now(),
         body: response.json().then(json => json).catch(() => null) });
     }

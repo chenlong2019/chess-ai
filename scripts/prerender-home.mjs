@@ -68,22 +68,28 @@ function activatePreview(variants) {
     pending=item;
     item.setAttribute('aria-busy','true');
   });
-  const observer = new MutationObserver(()=>{
-    const home=root.querySelector('[data-testid=home-page]');
-    if (!home) return;
+  // A guest can be redirected to login without ever mounting the home screen.
+  function finishPreview() {
+    clearInterval(leaving);
     observer.disconnect();
     window.removeEventListener('error',onScriptError,true);
     root.removeAttribute('inert');
+    remove();
+  }
+  const observer = new MutationObserver(()=>{
+    if (location.pathname!=='/') return finishPreview();
+    const home=root.querySelector('[data-testid=home-page]');
+    if (!home) return;
     const target=pending || preview.querySelector(':focus');
     const action=target && [...home.querySelectorAll('[aria-label]')].find(el=>el.getAttribute('aria-label')===target.getAttribute('aria-label'));
     home.firstElementChild.scrollTop=preview.firstElementChild.firstElementChild.scrollTop;
-    remove();
+    finishPreview();
     if (pending) action?.click();
     else action?.focus({preventScroll:true});
   });
   observer.observe(root,{childList:true,subtree:true});
   const leaving=setInterval(()=>{
-    if (location.pathname!=='/') { clearInterval(leaving); observer.disconnect(); remove(); }
+    if (location.pathname!=='/') finishPreview();
   },80);
   function onScriptError(event) {
     if (event.target?.tagName!=='SCRIPT' || !preview.isConnected) return;

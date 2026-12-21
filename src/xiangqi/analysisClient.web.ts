@@ -16,8 +16,11 @@ export const iosCloudBook: ReturnType<typeof import('./cloudBook').createCloudBo
 
 const serviceEndpoint = () => process.env.EXPO_PUBLIC_CHESS_CPP_URL ??
   `http://${window.location.hostname}:${process.env.EXPO_PUBLIC_CHESS_CPP_PORT ?? '8787'}`;
+// Metro and the deployed site both proxy /pikafish. A phone cannot access the PC's loopback port.
 const pikafishEndpoint = () => process.env.EXPO_PUBLIC_PIKAFISH_URL ??
-  `http://${window.location.hostname}:${process.env.EXPO_PUBLIC_PIKAFISH_PORT ?? '8788'}`;
+  (process.env.EXPO_PUBLIC_PIKAFISH_PORT
+    ? `http://${window.location.hostname}:${process.env.EXPO_PUBLIC_PIKAFISH_PORT}`
+    : '/pikafish');
 const cancelled = () => Object.assign(Error('Search cancelled'), {name:'AbortError'});
 
 /** Probe the selected services before a test, especially older fixed-thread Pikafish servers. */
