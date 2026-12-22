@@ -1,16 +1,8 @@
-import { changePassword, getCapabilities, signOut, updateAccountProfile } from './cloudApi';
+import { changePassword, cloudOrigin, signOut, updateAccountProfile } from './cloudApi';
 import { toAccountProfile, type AccountProfile } from './account.types';
 import { setRecordLibraryScope } from './recordLibrary';
 
-export async function readAccount(): Promise<AccountProfile | null> {
-  try {
-    const capabilities = await getCapabilities();
-    setRecordLibraryScope(capabilities.authenticated ? capabilities.scope ?? null : null);
-    return capabilities.authenticated && capabilities.account ? toAccountProfile(capabilities.account) : null;
-  } catch {
-    return null;
-  }
-}
+export const accountOrigin = cloudOrigin;
 
 export async function signOutAccount(): Promise<boolean> {
   try {

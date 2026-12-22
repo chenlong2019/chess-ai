@@ -116,6 +116,10 @@ function Console({ admin, expired }: { admin: Admin; expired: (message?: string)
                 {timeLabel(last)} 更新
               </small>
             )}
+            <button aria-label="返回象棋首页" title="返回象棋首页" onClick={() => router.dismissTo('/')}>
+              <Icon name="home" />
+              <span>首页</span>
+            </button>
             <button
               aria-label="刷新列表"
               title="刷新列表"

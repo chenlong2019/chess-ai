@@ -1,6 +1,6 @@
 import { router, usePathname } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useAppAccess } from '../admin/AppAccess';
+import { useAdminUsername } from '../admin/AppAccess';
 import { AppIcon } from './AppIcon';
 import { useAppearance } from './appearance';
 
@@ -15,7 +15,7 @@ const tabs = [
 export function Navigation() {
   const path = usePathname();
   const palette = useAppearance();
-  const access = useAppAccess()?.access;
+  const adminUsername = useAdminUsername();
   return (
     <View
       accessibilityRole="tablist"
@@ -23,7 +23,7 @@ export function Navigation() {
       style={[styles.bar, { borderColor: palette.separator, backgroundColor: palette.surface }]}
     >
       {tabs.map(([url, label, icon]) => {
-        if (url === '/admin' && (!access || access.admin?.mustChangePassword)) return null;
+        if (url === '/admin' && !adminUsername) return null;
         const selected = path === url;
         const color = selected ? palette.accent : palette.secondaryText;
         return (

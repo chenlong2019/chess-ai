@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { CloudApiError, getCapabilities, signIn, signOut } from '../xiangqi/cloudApi';
-import { toAccountProfile, type AccountProfile } from '../xiangqi/account.types';
+import { toAccountProfile, type AccountInfo, type AccountProfile } from '../xiangqi/account.types';
 import { setRecordLibraryScope } from '../xiangqi/recordLibrary';
 import { AdminError, adminRequest, type Admin } from './api';
 
@@ -185,6 +185,15 @@ function useAppSession() {
 
 const AppAccess = createContext<ReturnType<typeof useAppSession> | null>(null);
 export const useAppAccess = () => useContext(AppAccess);
+
+// The web game session only controls navigation. /admin checks its own HttpOnly cookie.
+export const WebAccountContext = createContext<AccountInfo | null>(null);
+export function useAdminUsername() {
+  const native = useAppAccess();
+  const web = useContext(WebAccountContext);
+  if (native) return native.access?.admin?.mustChangePassword ? undefined : native.access?.username;
+  return web?.isAdmin === true ? web.username : undefined;
+}
 
 export function AppAccessProvider({ children }: { children: ReactNode }) {
   const value = useAppSession();

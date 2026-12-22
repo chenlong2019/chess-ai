@@ -1,16 +1,8 @@
-import { request, type Caps } from './arenaRemote.web';
+import { request } from './arenaRemote.web';
 import { toAccountProfile, type AccountInfo, type AccountProfile } from './account.types';
 import { setRecordLibraryScope } from './recordLibrary';
 
-export async function readAccount(): Promise<AccountProfile | null> {
-  try {
-    const { data } = await request<Caps>('/capabilities');
-    setRecordLibraryScope(data?.authenticated ? data.scope ?? null : null);
-    return data?.authenticated && data.account ? toAccountProfile(data.account) : null;
-  } catch {
-    return null;
-  }
-}
+export const accountOrigin = typeof location === 'undefined' ? '' : location.origin;
 
 export async function signOutAccount() {
   try {

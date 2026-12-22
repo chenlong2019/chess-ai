@@ -6,12 +6,12 @@ import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } 
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { AppIcon } from '../AppIcon';
 import { useAppearance } from '../appearance';
+import { cloudOrigin as origin } from '../cloudApi';
 import { arenaNativeSavePayload, arenaSharePayload } from '../arenaShare';
 import { useAppAccess } from '../../admin/AppAccess';
 import { insertRecordIfAbsent } from '../recordLibrary';
 
 // The native page owns authentication; the cloud WebView must receive that session.
-const origin = process.env.EXPO_PUBLIC_ARENA_ORIGIN ?? 'https://203.195.197.183';
 const trusted = /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin);
 
 function isCloudUrl(url: string) {

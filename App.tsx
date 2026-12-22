@@ -52,11 +52,11 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { ColorModeContext, darkAppearance, lightAppearance, useAppearance, type AppAppearance, type ColorMode } from './src/xiangqi/appearance';
 import { AppIcon } from './src/xiangqi/AppIcon';
 import { Navigation } from './src/xiangqi/MainNavigation';
-import { useAppAccess } from './src/admin/AppAccess';
+import { useAdminUsername, useAppAccess, WebAccountContext } from './src/admin/AppAccess';
 import { localEndgame } from './src/xiangqi/endgame/builtin';
 import { PracticeScreen } from './src/xiangqi/endgame/PracticeScreen';
-import { readAccount, signOutAccount } from './src/xiangqi/account';
-import type { AccountProfile } from './src/xiangqi/account.types';
+import { accountOrigin, signOutAccount } from './src/xiangqi/account';
+import { toAccountProfile, type AccountInfo, type AccountProfile } from './src/xiangqi/account.types';
 import { useAuthGate } from './src/xiangqi/useAuth';
 
 const TextColorContext=createContext(lightAppearance.text);
@@ -173,7 +173,7 @@ export function GameLayout() {
   const [dialog,setDialog]=useState<Session['dialog']>(null);
   const [hold,setHold]=useState(false);
   const [editing,setEditing]=useState(false);
-  const game=useGame(!!dialog || hold || editing || path!=='/game' || (!publicRoute && auth!=='authenticated'), localEndgame);
+  const game=useGame(!!dialog || hold || editing || path!=='/game' || (!publicRoute && auth.state!=='authenticated'), localEndgame);
   const {cursor,setCursor}=game;
   const replayStart = useRef(false);
   function reviewFromStart() {
@@ -198,11 +198,13 @@ export function GameLayout() {
     }).catch(()=>{if(active)setArchiveError('历史棋谱保存失败，可手动保存');});
     return ()=>{active=false;};
   },[game.ready,game.finished,game.archived,game.id,game.body,cursor,path]); // eslint-disable-line react-hooks/exhaustive-deps
-  if(!publicRoute && auth!=='authenticated') return null;
+  if(!publicRoute && auth.state!=='authenticated') return null;
   return <SessionContext.Provider value={{reviewFromStart,game,hold,setHold,dialog,setDialog,editing,setEditing}}>
     <ColorModeContext.Provider value={game.settings.colorMode ?? 'system'}>
       <SoundEffectsContext.Provider value={game.settings.soundEffects}>
-        <AppShell archiveError={archiveError}/>
+        <WebAccountContext.Provider value={auth.account}>
+          <AppShell archiveError={archiveError}/>
+        </WebAccountContext.Provider>
       </SoundEffectsContext.Provider>
     </ColorModeContext.Provider>
   </SessionContext.Provider>;
@@ -650,12 +652,18 @@ function Chip({label,selected,press}:{label:string;selected:boolean;press:()=>vo
   return <Pressable accessibilityRole="radio" aria-checked={selected} accessibilityState={{checked:selected}} onPress={press} style={[styles.option,selected&&styles.active]}><Text style={selected&&styles.activeText}>{label}</Text></Pressable>;
 }
 export function ProfileScreen(){
+  const webAccount=useContext(WebAccountContext);
+  // Do not transfer an open profile editor to an account signed in from another tab.
+  return <ProfileDetails key={webAccount?.username} webAccount={webAccount}/>;
+}
+function ProfileDetails({webAccount}:{webAccount:AccountInfo|null}){
   const styles=useStyles();
   const session=useAppAccess();
-  const readProfile=session?.refresh ?? readAccount;
+  const readProfile=session?.refresh;
   const {rows,error}=useRecords();
   const [account,setAccount]=useState<AccountProfile|null>(null);
-  const isAdmin=!!account && session?.access?.username===account.username;
+  const adminUsername=useAdminUsername();
+  const isAdmin=!!account && adminUsername===account.username;
   const [accountLoaded,setAccountLoaded]=useState(false);
   const [accountNotice,setAccountNotice]=useState<{type:'success'|'error';message:string}|null>(null);
   const [accountEditor,setAccountEditor]=useState<'profile'|'password'|null>(null);
@@ -663,9 +671,14 @@ export function ProfileScreen(){
   useFocusEffect(useCallback(()=>{
     let active=true;
     setAccountNotice(null);
+    if (!readProfile) {
+      setAccount(webAccount ? toAccountProfile(webAccount) : null);
+      setAccountLoaded(true);
+      return;
+    }
     readProfile().catch(()=>null).then(profile=>{if(active){setAccount(profile);setAccountLoaded(true);}});
     return ()=>{active=false;};
-  },[readProfile]));
+  },[readProfile,webAccount]));
   async function logoutAccount(){
     if(accountBusy) return;
     setAccountBusy(true);
@@ -693,11 +706,13 @@ export function ProfileScreen(){
       {account ? <>
         <View style={styles.infoRow}><Text>用户名</Text><Text style={styles.status}>{account.username}</Text></View>
         <View style={styles.infoRow}><Text>昵称</Text><Text style={styles.status}>{account.nickname}</Text></View>
-        <View style={styles.infoRow}><Text>登录状态</Text><Text style={styles.status}>已登录</Text></View>
+        <View style={styles.infoRow}><Text>账号身份</Text><Text style={styles.status}>{isAdmin?'管理员':'普通用户'}</Text></View>
         <View style={styles.infoRow}><Text>{isAdmin?'游戏会话有效期':'会话有效期'}</Text><Text style={styles.status}>暂不失效</Text></View>
         <View style={styles.infoRow}><Text>云端功能</Text><Text style={styles.status}>任务、观战与报告</Text></View>
       </> : <View style={styles.infoRow}><Text>登录状态</Text><Text style={styles.status}>
         {accountLoaded ? '未登录' : '正在读取…'}</Text></View>}
+      <View style={styles.infoRow}><Text>账号服务</Text>
+        <Text selectable style={[styles.status,{marginLeft:12,textAlign:'right'}]}>{accountOrigin}</Text></View>
     </View>
     {!!accountNotice && <View accessibilityLiveRegion="polite"
       style={[styles.accountNotice,{backgroundColor:accountNotice.type==='error'?(palette.dark?'#3A1D22':'#FFF1F0'):palette.tint}]}>
