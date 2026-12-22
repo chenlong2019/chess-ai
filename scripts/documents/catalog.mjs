@@ -32,6 +32,7 @@ export const catalog = [
     ['arena-example', '云端对弈联调样例', '一份八手对局的请求、事件与棋谱数据样例。', 'admin/contracts/arena-v1.example.json'],
   ]],
   ['象棋引擎', [
+    ['jieqi-ai', '揭棋 AI V2.2 算法架构、搜索技术与数学模型', '用开局与实战算例，说明揭子概率、全明攻防评估和限时搜索如何影响选着。', 'docs/jieqi-ai-v2.2.md', { until: '附录 源码索引与复现' }],
     ['cpp', 'C++ 对局服务', '引擎选择、搜索参数、HTTP 接口与深度提示。', 'docs/cpp-service.md'],
     ['tablebase', '精确残局表', '精确查表、着法回退、离线数据与建表流程。', 'docs/xiangqi-tablebase.md'],
     ['selfplay', '引擎自对弈训练', '训练流程、权重学习、候选版本和晋级标准。', 'docs/xiangqi-selfplay.md'],
