@@ -26,8 +26,8 @@ export function readReport(report: Analysis | null, position: SearchPosition, en
   const { best, depth, complete, version, fullDepth } = report;
   const selective = depth > 2 && !complete;
   if (version === 2) {
-    // V2.0 即使全明也只选搜，V2.1 在起始盘面没有暗子时全宽加深。
-    const fullSearch = report.engineVersion === '2.1.0' && !position.board.some(p => p?.hidden);
+    // V2.0 即使全明也只选搜，从 V2.1 起在起始盘面没有暗子时全宽加深。
+    const fullSearch = (report.engineVersion === '2.1.0' || report.engineVersion === '2.2.0') && !position.board.some(p => p?.hidden);
     if (depth > 2 && complete !== fullSearch) return null;
     if (fullDepth !== (complete ? depth : selective ? 2 : Math.min(1, depth))) return null;
   } else if (version !== undefined || depth > 2) return null;

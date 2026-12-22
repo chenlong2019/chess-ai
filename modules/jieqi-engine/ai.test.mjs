@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, createPublicGame, endGame, legalTargets, playMove, saveGame, SQUARES } from './rules.ts';
+import { afterLegalMove, createGame, createPublicGame, endGame, legalTargets, playMove, saveGame, SQUARES } from './rules.ts';
 import { analyze, DEFAULT_TIME_MS, positionForAI, think } from './ai/engine.ts';
 import { distribution, kinds, material } from './ai/probability.ts';
-import { WIN } from './ai/evaluation.ts';
+import { MAX_DEPTH, MAX_EXTRA_PLIES } from './ai/limits.ts';
+import { REVEAL_WIN, revealValue, WIN } from './ai/evaluation.ts';
+import { assertRookChoice, capturedKinds, rookUnderCannon, swapColors } from './tests/rookSafety.mjs';
+import * as v21 from './release/v2.1.0/jieqi.mjs';
 import { canUndoTurn, defaultAI, playerMoves, restoreAIMatch, saveAIMatch, undoTurn } from './ai/match.ts';
 
 const ordered = () => createGame(() => 0.999);
@@ -194,7 +197,10 @@ test('V2 深搜找出三手杀，两种应将均可由实际裁判验证', () =>
   const input = positionForAI(game);
   const short = analyze(input, full);
   const deeper = analyze(input, { maxDepth: 3, now: () => 0 });
-  assert.deepEqual(short.best, { from: 25, to: 32 });
+  // 新评估在第二层就偏好封住中路，但此时尚不能报杀。
+  assert.deepEqual(v21.analyze(input, full).best, { from: 25, to: 32 });
+  assert.deepEqual(short.best, { from: 51, to: 49 });
+  assert.ok(short.score < WIN - 3);
   assert.equal(deeper.version, 2);
   assert.equal(deeper.fullDepth, 3);
   assert.equal(deeper.complete, true);
@@ -251,4 +257,64 @@ test('V2 不依赖真实底牌，所有候选保留该轮完整概率和独立�
   for (const maxDepth of [-1, 0, 1.2, 17, 1e6, Infinity, NaN, '2']) {
     assert.throws(() => analyze(p, { maxDepth }), RangeError);
   }
+});
+
+test('有暗子时小概率胜负不会掩盖确定的子力损失，真正的一步胜仍优先', () => {
+  assert.equal(revealValue(2 * material.rook), 2 * material.rook);
+  assert.equal(revealValue(WIN - 1), REVEAL_WIN - 1);
+  assert.ok(revealValue(WIN - 7) / 6 < material.rook - material.pawn);
+  const scale = [0, 100, 900, 1800, 1801, 3000, 6000, WIN - MAX_DEPTH - MAX_EXTRA_PLIES, WIN - 3, WIN - 1];
+  for (const [i, score] of scale.entries()) {
+    if (i) assert.ok(revealValue(score) > revealValue(scale[i - 1]));
+    assert.ok(revealValue(-score) === -revealValue(score));
+  }
+  const g = position([[85, 'king'], [49, 'pawn'], [10, 'rook'], [18, 'rook']], [[4, 'king']]);
+  g.board[89] = ordered().board[89];
+  const result = analyze(positionForAI(g), { maxDepth: 7, now: () => 0 });
+  assert.equal(result.score, REVEAL_WIN - 1);
+  assert.equal(result.depth, 2);
+  assert.equal(advance(g, [result.best.from, result.best.to]).result.winner, 'red');
+});
+
+test('马五进三后红炮已有炮架，黑车吃兵会丢车，吃马可以拆掉炮架', () => {
+  for (const taken of capturedKinds) {
+    const game = rookUnderCannon(taken);
+    const { own, enemy, enemyPublic } = positionForAI(game);
+    assert.equal(distribution(own).size, 6);
+    assert.equal(own.rook, 1);
+    assert.equal(distribution(enemy).size, 2);
+    assert.equal(distribution(enemyPublic).size, 3);
+    assert.ok(legalTargets(game, 49).includes(47));
+    assert.ok(legalTargets(game, 49).includes(31));
+    assert.ok(legalTargets(game, 49).includes(51));
+    const greedy = afterLegalMove(game, 49, 47, null);
+    assert.ok(legalTargets(greedy, 53).includes(47));
+    assert.ok(!legalTargets(afterLegalMove(game, 49, 51, null), 53).includes(51));
+    assertRookChoice(analyze(positionForAI(game), full));
+    assertRookChoice(analyze(positionForAI(swapColors(game)), full), true);
+  }
+});
+
+test('隔马吃车后碰巧翻车，回炮挡车可以化解原选搜误判的一步杀', () => {
+  let game = rookUnderCannon('cannon');
+  function move(g, from, to, kind = null) {
+    assert.ok(legalTargets(g, from).includes(to));
+    const child = afterLegalMove(g, from, to, kind);
+    return { ...child, moves: child.keys.length === 1 ? [] : [...g.moves, { side: g.turn, check: child.check }] };
+  }
+  for (const m of [[49, 47], [53, 47], [29, 38, 'rook'], [47, 49], [5, 13, 'pawn']]) game = move(game, ...m);
+  assert.equal(move(move(game, 51, 44), 38, 83).result?.reason, 'mate');
+  const defend = move(game, 49, 47);
+  assert.ok(!legalTargets(defend, 38).includes(83));
+  for (const [from, p] of defend.board.entries()) {
+    if (p?.side !== 'black' || p.hidden) continue;
+    for (const to of legalTargets(defend, from)) assert.notEqual(move(defend, from, to).result?.winner, 'black');
+  }
+});
+
+test('TypeScript 第七层复查实局，宁可吃马保车也不赌下一次翻车', () => {
+  const report = analyze(positionForAI(rookUnderCannon('cannon')), { maxDepth: 7, now: () => 0 });
+  assert.equal(report.depth, 7);
+  assertRookChoice(report);
+  assert.ok(candidate(report, 49, 47).score < 2 * material.pawn);
 });

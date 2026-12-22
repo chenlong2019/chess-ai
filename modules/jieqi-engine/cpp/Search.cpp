@@ -17,6 +17,11 @@ Analysis search(const Input& input, const Cancelled& cancelled) {
   const auto expired = [&] { return (cancelled && cancelled()) || elapsed() >= budget; };
   const Bag own(input.own), enemy(input.enemy), visible(input.enemyPublic);
   const auto& pos = input.position;
+  const bool open = std::none_of(pos.board.begin(), pos.board.end(), [](Piece p) { return p.hidden; });
+  const auto featuresOf = [&](const Position& board, int ply) {
+    return open ? Features{double(evaluateOpen(board, pos.red, ply))} : evaluate(board, pos.red, ply);
+  };
+  const auto utility = [&](double score) { return open ? score : revealValue(score); };
   const auto choices = orderedMoves(pos, enemy.mean());
   Analysis result;
   auto finish = [&]() -> Analysis {
@@ -53,7 +58,7 @@ Analysis search(const Input& input, const Cancelled& cancelled) {
       const auto child = advance(pos, path.back(), move, kind, &history);
       ++result.nodes;
       const double remaining = own.remaining(kind);
-      const double score = evaluate(child, pos.red, 1).value(remaining, enemy.mean());
+      const double score = utility(featuresOf(child, 1).value(remaining, enemy.mean()));
       if (child.result == Playing && input.depth >= 2) {
         lines.push_back({child, std::move(history), roots.size(), root.branches.size(), remaining, {}});
       }
@@ -77,9 +82,9 @@ Analysis search(const Input& input, const Cancelled& cancelled) {
         visible.each(line.board.board[move.from].hidden, [&](Kind kind) {
           const auto leaf = advance(line.board, line.history, move, kind, nullptr);
           ++result.nodes;
-          const auto features = evaluate(leaf, pos.red, 2);
-          publicExpected += visible.probability(kind) * features.value(line.ownMean, visible.remaining(kind));
-          expected += enemy.probability(kind) * features.value(line.ownMean, enemy.remaining(kind));
+          const auto features = featuresOf(leaf, 2);
+          publicExpected += visible.probability(kind) * utility(features.value(line.ownMean, visible.remaining(kind)));
+          expected += enemy.probability(kind) * utility(features.value(line.ownMean, enemy.remaining(kind)));
         });
         if (input.depth > 2) line.ranked.emplace_back(publicExpected, move);
         if (better(line.minimum, publicExpected)) {
@@ -93,7 +98,7 @@ Analysis search(const Input& input, const Cancelled& cancelled) {
     publish(2, complete);
     if (complete) break;
   }
-  if (input.depth > 2 && result.score < Win - 1 - 1e-7 && !expired()) {
+  if (input.depth > 2 && result.score < utility(Win - 1) - 1e-7 && !expired()) {
     deepen(input, result, lines, expired);
   }
   return finish();

@@ -12,19 +12,20 @@ import { boardHeightPerWidth as boardRatio } from '../xiangqi/layout';
 import { CheckNotice } from '../xiangqi/render/CheckNotice';
 import { SoundEffectsContext, useGameAudio } from '../xiangqi/useGameAudio';
 import { AICandidates, CandidateSheet } from './AICandidates';
-import { AISetup } from './AISetup';
+import { AIControlSheet, AISetup } from './AISetup';
 import { CaptureRow } from './CapturedPieces';
 import { GameDialog, type Dialog } from './GameDialog';
 import { JieqiBoard } from './JieqiBoard';
 import { moveFeedback, resultTitle, sideName } from './labels';
-import { loadAIGame, loadLocalGame, reportFor, storeLocalGame } from './localSession';
+import { aiSides, loadAIGame, loadLocalGame, reportFor, storeLocalGame, type LocalAISettings } from './localSession';
 import { useAIReply } from './useAIReply';
 
 function goBack() {
   router.dismissTo('/jieqi');
 }
 
-type Session = { game: Game; ai?: AISettings; setup?: boolean };
+type Session = { game: Game; ai?: LocalAISettings; setup?: boolean };
+type MatchDialog = Dialog | 'setup' | 'settings' | 'candidates';
 
 function newSession(vsAI: boolean): Session {
   return vsAI ? { game: createGame(), ai: defaultAI, setup: true } : { game: createGame() };
@@ -56,7 +57,8 @@ export default function LocalGameScreen({ vsAI = false }: { vsAI?: boolean }) {
 }
 
 const tools = [
-  ['flip', '翻转', 'flip'], ['undo', '悔棋', 'undo'], ['history', '着法', 'menu'], ['restart', '重开', 'history'],
+  ['flip', '翻转', 'flip'], ['undo', '悔棋', 'undo'], ['history', '着法', 'menu'],
+  ['settings', '设置', 'sliders'], ['restart', '重开', 'history'],
 ] as const;
 
 function Match({ initial }: { initial: Session }) {
@@ -86,7 +88,7 @@ function Match({ initial }: { initial: Session }) {
   const [flipped, setFlipped] = useState(ai?.side === 'black');
   const [selected, setSelected] = useState<number | null>(null);
   const [notice, setNotice] = useState('');
-  const [dialog, setDialog] = useState<Dialog | 'setup' | 'candidates' | null>(initial.setup ? 'setup' : null);
+  const [dialog, setDialog] = useState<MatchDialog | null>(initial.setup ? 'setup' : null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [feedback, setFeedback] = useState<ReturnType<typeof moveFeedback>>();
   const [motion, setMotion] = useState<Move | null>(null);
@@ -101,9 +103,13 @@ function Match({ initial }: { initial: Session }) {
   const visibleDialog = dialog === 'result' && (motion || feedback?.label) ? null : dialog;
   const { board, turn, check, result } = game;
   const moves = useMemo(() => ai ? playerMoves(game, ai.side) : game.moves, [ai, game]);
-  const undoable = ai ? canUndoTurn(game, ai.side) : canUndo(game);
-  const aiTurn = ai && !result && turn !== ai.side;
-  const locked = !!result || !!dialog || (!!ai && (!!aiTurn || !!motion));
+  const sides = ai && aiSides(ai);
+  const player = sides && sides.red !== sides.black ? (sides.red ? 'black' : 'red') : undefined;
+  const selfPlay = sides?.red && sides.black;
+  const undoable = player ? canUndoTurn(game, player) : canUndo(game);
+  const aiTurn = !result && !!sides?.[turn];
+  const thinking = aiTurn && !ai?.paused && !dialog;
+  const locked = !!result || !!dialog || aiTurn || (!!ai && !!motion);
   const captures = useMemo(() => capturedPieces(moves), [moves]);
   // 两排按较多的一排统一缩放，给棋子两侧和阴影留出余量。
   const captureSize = Math.min(captureHeight - 12, (size - 8) / Math.max(1, captures.red.length, captures.black.length));
@@ -112,6 +118,10 @@ function Match({ initial }: { initial: Session }) {
   const effects = useContext(SoundEffectsContext);
   useGameAudio(false, effects, active, active?.label === '绝杀');
 
+  const save = useCallback((next: Game | null, settings?: LocalAISettings) => {
+    setAI(settings);
+    storeLocalGame(next, settings).then(() => setSaveFailed(false)).catch(() => setSaveFailed(true));
+  }, []);
   const update = useCallback((next: Game | null, move?: Move, settings = ai) => {
     setSelected(null);
     setNotice('');
@@ -119,14 +129,22 @@ function Match({ initial }: { initial: Session }) {
     setMotion(move ?? null);
     setGame(next ?? createGame());
     setDialog(next?.result ? 'result' : null);
-    storeLocalGame(next, settings).then(() => setSaveFailed(false)).catch(() => setSaveFailed(true));
-  }, [ai]);
-  const cancelAI = useAIReply(game, aiTurn && !dialog && !motion && !feedback?.label ? ai.timeMs : undefined, update);
+    save(next, settings);
+  }, [ai, save]);
+  const cancelAI = useAIReply(game, thinking && !motion && !feedback?.label ? ai?.timeMs : undefined, update);
+
+  function configure(settings: LocalAISettings) {
+    cancelAI();
+    setSelected(null);
+    setNotice('');
+    save(game, settings);
+  }
 
   function undo() {
     if (!undoable) return;
     cancelAI();
-    update(ai ? undoTurn(game, ai.side) : undoMove(game));
+    // 双方都由 AI 控制时先暂停，否则刚撤回的一手会立即重走。
+    update(player ? undoTurn(game, player) : undoMove(game), undefined, ai && selfPlay ? { ...ai, paused: true } : ai);
   }
 
   function onPoint(at: number) {
@@ -161,26 +179,28 @@ function Match({ initial }: { initial: Session }) {
 
   function startAI(settings: AISettings) {
     cancelAI();
-    setAI(settings);
     setFlipped(settings.side === 'black');
     update(createAIGame(settings), undefined, settings);
   }
 
-  function showDialog(next: Dialog) {
+  function showDialog(next: MatchDialog) {
+    if (dialog) return;
     cancelAI();
     setDialog(next);
   }
 
   const warning = saveFailed ? '本机保存失败，进度可能丢失' : notice || (selected != null && !targets.length ? '无合法落点，请换子' : '');
   const hidden = (side: Side) => board.filter(p => p?.side === side && p.hidden).length;
-  const title = result ? resultTitle(result) : aiTurn ? `${current} AI 思考中`
-    : `${current}${ai ? ' · 你' : ''}${check ? '应将' : '走棋'}`;
+  const title = result ? resultTitle(result) : aiTurn ? `${current} AI${selfPlay || !thinking ? '' : ' 思考中'}`
+    : `${current}${player ? ' · 你' : ''}${check ? '应将' : '走棋'}`;
+  const last = game.moves.at(-1);
+  const reply = reportFor(game);
   const analysis = ai && {
-    board: game.moves[game.moves.length - 1]?.before.board ?? board, side: opposite(ai.side),
-    ply: game.moves.length, reply: reportFor(game),
+    board: reply && last ? last.before.board : board, side: reply && last ? last.side : player ? opposite(player) : turn,
+    ply: game.moves.length, reply,
   };
-  const panel = ai && analysis && <AICandidates {...analysis} thinking={!!aiTurn} wide={split} rows={rows} timeMs={ai.timeMs} finished={!!result}
-    open={() => { if (!dialog) setDialog('candidates'); }} />;
+  const panel = ai && analysis && <AICandidates {...analysis} thinking={thinking} wide={split} rows={rows} timeMs={ai.timeMs} finished={!!result}
+    idleText={aiTurn && !thinking ? 'AI 已暂停' : !player && !selfPlay ? '双方手动走棋' : undefined} open={() => showDialog('candidates')} />;
   const header = <View style={[styles.header, compact && styles.compactRow]}>
     <Pressable accessibilityRole="button" accessibilityLabel="返回揭棋" style={styles.link} onPress={() => { cancelAI(); goBack(); }}>
       <AppIcon name="back" color={palette.accent} size={20} />
@@ -192,11 +212,18 @@ function Match({ initial }: { initial: Session }) {
       <Text style={[styles.linkText, { color: palette.accent }]}>规则</Text>
     </Pressable>
   </View>;
-  const status = <View style={[styles.status, compact && styles.compactRow, { backgroundColor: palette.surface }]}>
-    <View style={styles.turn}>
+  const status = <View style={[styles.status, compact && styles.compactRow, selfPlay && styles.playbackStatus, { backgroundColor: palette.surface }]}>
+    {ai && selfPlay && !result ? <Pressable accessibilityRole="button" accessibilityLabel={ai.paused ? '继续 AI 对弈' : '暂停 AI 对弈'}
+      style={styles.playback} onPress={() => configure({ ...ai, paused: !ai.paused })}>
+      <Text testID="jieqi-turn" style={[styles.heading, { color: turn === 'red' ? palette.danger : palette.text }]}>{title}</Text>
+      <View style={[styles.playAction, { backgroundColor: palette.tint }]}>
+        <AppIcon name={ai.paused ? 'play' : 'pause'} color={palette.accent} size={15} />
+        <Text style={[styles.total, { color: palette.accent }]}>{ai.paused ? '继续' : '暂停'}</Text>
+      </View>
+    </Pressable> : <View style={styles.turn}>
       <View style={[styles.dot, { backgroundColor: result ? palette.accent : turn === 'red' ? palette.danger : palette.text }]} />
       <Text testID="jieqi-turn" accessibilityLiveRegion="polite" style={[styles.heading, { color: check && !result ? palette.danger : palette.text }]}>{title}</Text>
-    </View>
+    </View>}
     {warning ? <Text accessibilityRole="alert" style={[styles.caption, { color: palette.danger }]}>{warning}</Text>
       : game.open ? <Text testID="jieqi-open" style={[styles.total, { color: palette.accent }]}>随机全明</Text> : <View style={styles.counts}>
       <Text style={[styles.caption, { color: palette.secondaryText }]}>暗子</Text>
@@ -214,10 +241,11 @@ function Match({ initial }: { initial: Session }) {
   </View>;
   const bar = <View style={[styles.tools, { backgroundColor: palette.surface }]}>
     {tools.map(([key, name, icon]) => {
-      const disabled = key === 'undo' && !undoable;
+      if (key === 'settings' && !ai) return null;
+      const disabled = (key === 'undo' && !undoable) || (key === 'settings' && !!result);
       const label = result && key === 'restart' ? '再来一局' : name;
       const color = disabled ? palette.secondaryText : palette.accent;
-      const description = key === 'flip' ? '翻转棋盘' : key === 'history' ? '着法列表' : label;
+      const description = key === 'flip' ? '翻转棋盘' : key === 'history' ? '着法列表' : key === 'settings' ? 'AI 设置' : label;
       return <Pressable key={key} accessibilityRole="button" accessibilityLabel={description}
         disabled={disabled} accessibilityState={{ disabled }}
         onPress={() => {
@@ -253,6 +281,9 @@ function Match({ initial }: { initial: Session }) {
     </View>
     {visibleDialog === 'candidates'
       ? analysis?.reply && <CandidateSheet {...analysis} reply={analysis.reply} close={() => setDialog(null)} />
+      : visibleDialog === 'settings'
+      ? ai && sides && <AIControlSheet sides={sides} paused={!!ai.paused} close={() => setDialog(null)}
+          change={controls => configure({ ...ai, controls, paused: false })} />
       : ai && (visibleDialog === 'setup' || visibleDialog === 'restart')
       ? <AISetup current={ai} restarting={visibleDialog === 'restart' && !result} start={startAI}
           close={visibleDialog === 'setup' ? goBack : () => setDialog(null)} />
@@ -275,6 +306,9 @@ const styles = StyleSheet.create({
   heading: { fontSize: 18, fontWeight: '700', lineHeight: 25 },
   status: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 9, gap: 6, minHeight: 52, borderRadius: 16 },
   turn: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  playbackStatus: { paddingVertical: 0 },
+  playback: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 },
+  playAction: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, minHeight: 30, borderRadius: 15, gap: 2 },
   dot: { width: 11, height: 11, borderRadius: 6 },
   counts: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   caption: { fontSize: 14, lineHeight: 21 },

@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'JieqiEngine'
-  s.version = '2.1.0'
+  s.version = '2.2.0'
   s.summary = 'Local hidden-piece Chinese chess search'
   s.homepage = 'https://localhost/jieqi-engine'
   s.license = 'MIT'

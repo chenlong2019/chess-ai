@@ -1,5 +1,6 @@
-import { afterLegalMove, inCheck, opposite, type Role, type RulePosition } from '../rules.ts';
-import { evaluator, value, WIN } from './evaluation.ts';
+import { afterLegalMove, inCheck, leafAfterMove, legalTargets, opposite, type Role, type RulePosition } from '../rules.ts';
+import { evaluator, REVEAL_WIN, revealValue, value, WIN } from './evaluation.ts';
+import { MAX_EXTRA_PLIES } from './limits.ts';
 import { orderedMoves, type Choice } from './moveOrder.ts';
 import { distribution, kinds, material, type Counts, type SearchPosition } from './probability.ts';
 import type { Analysis, Line } from './search.ts';
@@ -16,9 +17,9 @@ const outcomeOrder: Role[] = ['pawn', 'rook', 'horse', 'elephant', 'advisor', 'c
 function planFor(hidden: number) {
   if (hidden >= 20) return { roots: 6, replies: 3, width: 2, extra: 2 };
   if (hidden >= 10) return { roots: 7, replies: 4, width: 3, extra: 2 };
-  if (hidden) return { roots: 8, replies: 5, width: 4, extra: 3 };
+  if (hidden) return { roots: 8, replies: 5, width: 4, extra: MAX_EXTRA_PLIES };
   // 没有暗子时，保留全部合法着法。只允许有上下界保证的 Alpha-Beta 剪枝。
-  return { roots: Infinity, replies: Infinity, width: Infinity, extra: 3 };
+  return { roots: Infinity, replies: Infinity, width: Infinity, extra: MAX_EXTRA_PLIES };
 }
 
 function selectMoves(pos: Board, targetMean: number, tactical: boolean, width: number) {
@@ -43,11 +44,25 @@ function selectMoves(pos: Board, targetMean: number, tactical: boolean, width: n
   return ranked.sort((a, b) => b.score - a.score).slice(0, tactical ? 1 : width);
 }
 
+// 假设对手现在就能走，检查是否已有明子一步杀。只用于补搜防守，
+// 这个假设本身不作为合法着法，不改变轮次、历史和牌池。
+function mateThreat(pos: Board) {
+  const probe = { ...pos, turn: opposite(pos.turn), keys: [], moves: [] };
+  for (let from = 0; from < pos.board.length; from++) {
+    const p = pos.board[from];
+    if (!p || p.hidden || p.side !== probe.turn) continue;
+    for (const to of legalTargets(probe, from)) {
+      if (leafAfterMove(probe, from, to, null).result?.reason === 'mate') return true;
+    }
+  }
+  return false;
+}
+
 /** 第二层的公开应手排序和所有揭子分支保留下来。每次迭代都从同一组根着开始。
  * 生成器在递归内部也让出主线程，过期时丢弃整轮临时评分。 */
 export function* deepen(position: SearchPosition, report: Analysis, lines: Line[], limit: number, timeout: () => boolean) {
-  const bot = position.turn, evaluate = evaluator(bot), stats = report.stats!;
   const hidden = position.board.filter(p => p?.hidden).length;
+  const bot = position.turn, evaluate = evaluator(bot, !hidden), stats = report.stats!;
   const plan = planFor(hidden);
   const table = new Map<string, Entry>();
   let tableChars = 0;
@@ -89,22 +104,22 @@ export function* deepen(position: SearchPosition, report: Analysis, lines: Line[
     if (!pos.board[move.from]!.hidden) return yield* visit(null, alpha, beta);
     const bag = ours ? pools.own : pools.enemy;
     let left = bag.size, sum = 0;
-    // 未访问棋种的总分介于 ±left * WIN。只有整个期望已越界时才截断。
+    // 未访问棋种的总分介于 ±left * REVEAL_WIN。只有整个期望已越界时才截断。
     for (const kind of outcomeOrder) {
       const n = bag.counts[kind];
       if (!n) continue;
       left -= n;
-      const lo = Math.max(-WIN, (alpha * bag.size - sum - left * WIN) / n - epsilon);
-      const hi = Math.min(WIN, (beta * bag.size - sum + left * WIN) / n + epsilon);
+      const lo = Math.max(-REVEAL_WIN, (alpha * bag.size - sum - left * REVEAL_WIN) / n - epsilon);
+      const hi = Math.min(REVEAL_WIN, (beta * bag.size - sum + left * REVEAL_WIN) / n + epsilon);
       const score = yield* visit(kind, lo, hi);
       if (score <= lo || score >= hi) {
         if (left) ++stats.chanceCuts;
         return score <= lo ? alpha : beta;
       }
       sum += n * score;
-      if (left && (sum + left * WIN <= alpha * bag.size || sum - left * WIN >= beta * bag.size)) {
+      if (left && (sum + left * REVEAL_WIN <= alpha * bag.size || sum - left * REVEAL_WIN >= beta * bag.size)) {
         ++stats.chanceCuts;
-        return sum + left * WIN <= alpha * bag.size ? alpha : beta;
+        return sum + left * REVEAL_WIN <= alpha * bag.size ? alpha : beta;
       }
     }
     return sum / bag.size;
@@ -112,7 +127,10 @@ export function* deepen(position: SearchPosition, report: Analysis, lines: Line[
 
   function* solve(pos: Board, pools: Pools, ply: number, depth: number, alpha: number, beta: number,
     prepared?: Choice[]): Generator<void, Result> {
-    const stand = () => value(evaluate(pos, ply), pools.own.mean, pools.enemy.mean);
+    const stand = () => {
+      const score = value(evaluate(pos, ply), pools.own.mean, pools.enemy.mean);
+      return hidden ? revealValue(score) : score;
+    };
     if (pos.result || depth <= -plan.extra) return { score: stand(), move: null };
     const ours = pos.turn === bot;
     const checks = pos.moves.map(m => (m.side === 'red' ? 2 : 0) + Number(m.check)).join('');
@@ -142,12 +160,19 @@ export function* deepen(position: SearchPosition, report: Analysis, lines: Line[
         const at = moves.findIndex(m => m.from === entry.move!.from && m.to === entry.move!.to);
         if (at > 0) moves.unshift(...moves.splice(at, 1));
       }
-      for (const m of moves) {
-        const v = yield* play(pos, pools, ply, depth, m, alpha, beta);
-        if (ours ? v > score + epsilon : v < score - epsilon) { best = m; score = v; }
-        if (ours) alpha = Math.max(alpha, score);
-        else beta = Math.min(beta, score);
-        if (alpha >= beta) { ++stats.cutoffs; break; }
+      for (let pass = 0; pass < 2; pass++) {
+        // 已有一步杀威胁时，补入被吃子和将军挤掉的其他明子防守。
+        if (pass && (!hidden || depth < 2 || pos.check || !mateThreat(pos))) break;
+        const choices = pass ? orderedMoves(pos, 0).filter(m => !pos.board[m.from]!.hidden &&
+          !moves.some(seen => m.from === seen.from && m.to === seen.to)) : moves;
+        for (const m of choices) {
+          const v = yield* play(pos, pools, ply, depth, m, alpha, beta);
+          if (ours ? v > score + epsilon : v < score - epsilon) { best = m; score = v; }
+          if (ours) alpha = Math.max(alpha, score);
+          else beta = Math.min(beta, score);
+          if (alpha >= beta) { ++stats.cutoffs; break; }
+        }
+        if (alpha >= beta) break;
       }
     }
     const result: Entry = { move: best, score, depth, bound: score <= startAlpha ? 'upper' : score >= startBeta ? 'lower' : 'exact' };

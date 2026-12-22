@@ -1,11 +1,12 @@
 import { afterLegalMove, leafAfterMove, type Role, type RulePosition } from '../rules.ts';
-import { evaluator, value, WIN } from './evaluation.ts';
+import { evaluator, revealValue, value, WIN } from './evaluation.ts';
+import { MAX_DEPTH } from './limits.ts';
 import { deepen } from './deepSearch.ts';
 import { orderedMoves, type Choice } from './moveOrder.ts';
 import { distribution, type SearchPosition } from './probability.ts';
 
 export const DEFAULT_TIME_MS = 1000;
-export const MAX_DEPTH = 16;
+export { MAX_DEPTH };
 export function searchDepth(depth = MAX_DEPTH) {
   if (!Number.isInteger(depth) || depth < 1 || depth > MAX_DEPTH) throw new RangeError('Invalid Jieqi search depth');
   return depth;
@@ -18,7 +19,7 @@ export type Candidate = Choice & { branches: Branch[]; score: number; depth?: nu
 export type SearchStats = { ttHits: number; cutoffs: number; chanceCuts: number; tacticalNodes: number };
 export type Analysis = {
   // V1 archives have no version, per-candidate depth, fullDepth or stats.
-  version?: 2; engineVersion?: '2.1.0'; fullDepth?: number; stats?: SearchStats;
+  version?: 2; engineVersion?: '2.1.0' | '2.2.0'; fullDepth?: number; stats?: SearchStats;
   best: Choice | null; score: number | null; depth: number; complete: boolean;
   nodes: number; elapsedMs: number; candidates: Candidate[];
 };
@@ -51,11 +52,13 @@ export function* search(position: SearchPosition, options: SearchOptions = {}): 
   const end = start + time - Math.min(8, time / 20);
   const own = distribution(position.own), enemy = distribution(position.enemy), visible = distribution(position.enemyPublic);
   const choices = orderedMoves(position, enemy.mean);
-  const bot = position.turn, evaluate = evaluator(bot);
+  const open = !position.board.some(p => p?.hidden);
+  const bot = position.turn, evaluate = evaluator(bot, open);
+  const utility = (score: number) => open ? score : revealValue(score);
   const lines: Line[] = [], roots: Candidate[] = [];
   let nextYield = 0;
   const first = choices[0];
-  const result: Analysis = { version: 2, engineVersion: '2.1.0', fullDepth: 0, stats: { ttHits: 0, cutoffs: 0, chanceCuts: 0, tacticalNodes: 0 },
+  const result: Analysis = { version: 2, engineVersion: '2.2.0', fullDepth: 0, stats: { ttHits: 0, cutoffs: 0, chanceCuts: 0, tacticalNodes: 0 },
     best: first ? { from: first.from, to: first.to } : null,
     score: null, depth: 0, complete: !first, nodes: 0, elapsedMs: 0, candidates: [] };
   const finish = () => ({ ...result, elapsedMs: Math.max(0, now() - start) });
@@ -80,10 +83,10 @@ export function* search(position: SearchPosition, options: SearchOptions = {}): 
     for (const { kind, probability, remainingMean } of outcomes) {
       const child = afterLegalMove(position, from, to, kind);
       result.nodes++;
-      // 吃掉的暗子与其余暗子可交换，线性估值下积分等于减少一格，均值不变。
+      // 先对未知暗吃按牌池均值估价。两车以内保持线性，更大优势再做近似压缩。
       // 对手不可按被吃暗子的真实身份分别选择应手。
       const branch: Branch = { revealed: kind, probability, check: child.check,
-        score: value(evaluate(child, 1), remainingMean, enemy.mean), reply: null };
+        score: utility(value(evaluate(child, 1), remainingMean, enemy.mean)), reply: null };
       branches.push(branch);
       if (!child.result && maxDepth !== 1) {
         const moves = child.keys.length === 1 ? [] : [...position.moves, { side: bot, check: child.check }];
@@ -123,8 +126,8 @@ export function* search(position: SearchPosition, options: SearchOptions = {}): 
           const leaf = leafAfterMove(board, from, to, outcome.kind);
           result.nodes++;
           const features = evaluate(leaf, 2);
-          publicExpected += outcome.publicP * value(features, ownMean, outcome.publicMean);
-          expected += outcome.p * value(features, ownMean, outcome.mean);
+          publicExpected += outcome.publicP * utility(value(features, ownMean, outcome.publicMean));
+          expected += outcome.p * utility(value(features, ownMean, outcome.mean));
         }
         if (maxDepth > 2) line.ranked.push({ move: { from, to }, score: publicExpected });
         if (better(line.minimum, publicExpected)) {
@@ -137,7 +140,7 @@ export function* search(position: SearchPosition, options: SearchOptions = {}): 
     publish(2, complete);
     if (complete) break;
   }
-  if (maxDepth > 2 && result.score! < WIN - 1 - 1e-7 && now() < end) {
+  if (maxDepth > 2 && result.score! < utility(WIN - 1) - 1e-7 && now() < end) {
     yield* deepen(position, result, lines, maxDepth, () => now() >= end);
   }
   return finish();

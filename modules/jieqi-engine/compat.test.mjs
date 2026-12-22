@@ -41,7 +41,7 @@ test('V2 几何加速与归档 V1 裁判逐手一致，支持原棋谱和只吃�
   console.log(`与 V1 裁判核对 ${positions} 个局面`);
 });
 
-test('V2 限制为两层时保持 V1 的评分和应手，兼容旧版 JQ1 请求', () => {
+test('正常揭棋的常规开局两层评分和应手与 V1 一致，兼容旧版 JQ1 请求', () => {
   let game = createGame(() => .999);
   const options = { maxDepth: 2, now: () => 0 };
   for (const move of [null, [64, 1], [25, 88]]) {

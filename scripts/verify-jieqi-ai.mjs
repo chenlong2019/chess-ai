@@ -9,6 +9,7 @@ import { createGame, createOpenGame, legalTargets, playMove, restoreGame, saveGa
 import { saveAIMatch } from '../modules/jieqi-engine/ai/match.ts';
 import { MAX_DEPTH, positionForAI } from '../modules/jieqi-engine/ai/engine.ts';
 import { nativeInput } from '../modules/jieqi-engine/ai/native.ts';
+import { assertRookChoice, rookUnderCannon } from '../modules/jieqi-engine/tests/rookSafety.mjs';
 
 const base = new URL(process.argv[2] || 'http://127.0.0.1:8081');
 const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname);
@@ -37,7 +38,7 @@ async function client(width, height, colorScheme, fallback = false) {
       window.searches.push(search);
       options.signal.addEventListener('abort', () => { search.stopped = true; }, { once: true });
       if (fallback) return new Response('', { status: 503 });
-      if (window.holdAI) return new Promise((_, reject) => {
+      if (window.holdAI || window.holdAt === window.searches.length) return new Promise((_, reject) => {
         options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
       });
       const response = await send(url, options);
@@ -48,6 +49,7 @@ async function client(width, height, colorScheme, fallback = false) {
   }, { local, fallback });
   const button = name => page.getByRole('button', { name, exact: true });
   const radio = name => page.getByRole('radio', { name, exact: true });
+  const aiSwitch = side => page.getByRole('switch', { name: `${side}方 AI`, exact: true });
   const square = at => page.getByTestId(`jieqi-at-${at}`);
   const home = page.getByRole('tab', { name: 'AI 对战', exact: true });
   const shot = async name => {
@@ -56,19 +58,174 @@ async function client(width, height, colorScheme, fallback = false) {
     await page.screenshot({ path: resolve(out, `${name}.png`), animations: 'disabled' });
   };
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('jieqi.ai.v1')));
-  const wait = async (plies, side) => {
+  const wait = async (plies, side, mode = 'player') => {
     await page.waitForFunction(plies => {
       const stored = JSON.parse(localStorage.getItem('jieqi.ai.v1'));
       return stored && JSON.parse(stored.game).moves.length === plies;
     }, plies);
-    await page.getByTestId('jieqi-turn').filter({ hasText: `${side}方 · 你` }).waitFor();
+    const suffix = mode === 'player' ? ' · 你' : mode === 'paused' ? ' AI' : '走棋';
+    await page.getByTestId('jieqi-turn').filter({ hasText: `${side}方${suffix}` }).waitFor();
+    if (mode === 'paused') await button('继续 AI 对弈').waitFor();
     await page.getByTestId('jieqi-reveal').or(page.getByTestId('jieqi-slide')).waitFor({ state: 'hidden' });
     assert.ok(restoreGame((await saved()).game));
     assert.equal(await page.evaluate(() => localStorage.getItem('jieqi.local.v1')), local);
   };
-  return { page, shot, button, radio, square, home, saved, wait };
+  return { page, shot, button, radio, aiSwitch, square, home, saved, wait };
 }
+
+async function verifyControls() {
+  const { page, button, aiSwitch, square, shot, saved, wait } = await client(390, 844, 'light');
+  const initial = saveAIMatch(createGame(() => 0.999), { side: 'red', timeMs: 1000 });
+  await page.addInitScript(raw => {
+    if (!localStorage.getItem('jieqi.ai.v1')) localStorage.setItem('jieqi.ai.v1', raw);
+  }, initial);
+  await page.goto(new URL('/jieqi/ai', base).href);
+  await wait(0, '红');
+  const firstBoard = await page.getByTestId('jieqi-board').boundingBox();
+  await page.evaluate(() => { window.holdAI = true; });
+  await square(54).tap();
+  await square(45).tap();
+  await page.waitForFunction(() => window.searches.length === 1);
+  const afterRed = await saved();
+  await button('AI 设置').tap();
+  assert.ok(await page.evaluate(() => window.searches[0].stopped), '进入设置应取消在途计算');
+  assert.equal(await aiSwitch('红').isChecked(), false);
+  assert.equal(await aiSwitch('黑').isChecked(), true);
+  await shot('phone-controls');
+  await aiSwitch('黑').tap();
+  await button('完成').tap();
+  await wait(1, '黑', 'manual');
+  await page.waitForTimeout(1350);
+  assert.deepEqual(await saved(), { ...afterRed, controls: { red: false, black: false } });
+  assert.equal(await page.evaluate(() => window.searches.length), 1);
+  await page.reload();
+  await wait(1, '黑', 'manual');
+  await page.getByTestId('jieqi-candidates').filter({ hasText: '双方手动走棋' }).waitFor();
+  await square(27).tap();
+  await square(36).tap();
+  await wait(2, '红', 'manual');
+  await button('悔棋').tap();
+  await wait(1, '黑', 'manual');
+  await button('悔棋').tap();
+  await wait(0, '红', 'manual');
+  assert.equal((await saved()).game, JSON.parse(initial).game);
+  assert.equal(await page.evaluate(() => window.searches.length), 0);
+  await button('AI 设置').tap();
+  await aiSwitch('红').tap();
+  await button('关闭 AI 设置').tap();
+  await wait(1, '黑');
+  const first = await saved();
+  assert.deepEqual(first.controls, { red: true, black: false });
+  assert.equal(first.report.engine, 'C++');
+  await page.reload();
+  await wait(1, '黑');
+  await button('查看 AI 候选着法').tap();
+  await page.getByRole('heading', { name: '红方 AI · 第 1 手' }).waitFor();
+  await button('关闭候选面板').tap();
+  assert.equal(await page.evaluate(() => window.searches.length), 0);
+
+  // 让黑、红分别计算一手，下一次轮到黑方时暂停，逐手核对实际发送给引擎的可见局面。
+  await page.evaluate(() => { window.holdAt = 3; });
+  await button('AI 设置').tap();
+  await aiSwitch('黑').tap();
+  await shot('phone-both-on');
+  assert.deepEqual((await saved()).game, first.game, '设置面板打开期间不能走棋');
+  assert.equal(await page.evaluate(() => window.searches.length), 0);
+  await button('完成').tap();
+  await page.waitForFunction(() => window.searches.length === 3);
+  await button('暂停 AI 对弈').tap();
+  await wait(3, '黑', 'paused');
+  assert.ok(await square(27).isDisabled());
+  const paused = await saved();
+  assert.equal(paused.paused, true);
+  assert.deepEqual(paused.controls, { red: true, black: true });
+  const searches = await page.evaluate(() => window.searches);
+  assert.ok(searches[2].stopped);
+  let position = restoreGame(first.game);
+  for (const search of searches.slice(0, 2)) {
+    assert.equal(search.input, nativeInput(positionForAI(position)));
+    position = playMove(position, search.report.best.from, search.report.best.to).game;
+  }
+  assert.equal(paused.game, saveGame(position));
+  assert.deepEqual(await page.getByTestId('jieqi-board').boundingBox(), firstBoard);
+  await shot('phone-autoplay-paused');
+  await page.reload();
+  await wait(3, '黑', 'paused');
+  assert.equal(await page.evaluate(() => window.searches.length), 0);
+  await page.evaluate(() => { window.holdAI = true; });
+  await button('继续 AI 对弈').tap();
+  await page.waitForFunction(() => window.searches.length === 1);
+  await button('查看 AI 候选着法').tap();
+  await page.getByRole('heading', { name: '红方 AI · 第 3 手' }).waitFor();
+  assert.ok(await page.evaluate(() => window.searches[0].stopped));
+  await button('关闭候选面板').tap();
+  await page.waitForFunction(() => window.searches.length === 2);
+  await button('悔棋').tap();
+  await wait(2, '红', 'paused');
+  assert.ok(await page.evaluate(() => window.searches[1].stopped));
+  assert.equal((await saved()).game, saveGame(undoMove(position)));
+  await button('AI 设置').tap();
+  await aiSwitch('红').tap();
+  await button('完成').tap();
+  await wait(2, '红');
+  assert.deepEqual((await saved()).controls, { red: false, black: true });
+  await button('悔棋').tap();
+  await wait(0, '红');
+  assert.equal((await saved()).game, JSON.parse(initial).game);
+  await page.close();
+  console.log('红黑 AI 独立开关、切换中止计算、双方手动、连续自弈、暂停续局、候选执方和悔棋通过');
+}
+
+async function verifyRookSafety() {
+  const { page, square, wait, button, saved, shot } = await client(393, 852, 'light');
+  const game = rookUnderCannon('cannon');
+  const save = saveAIMatch(undoMove(game), { side: 'red', timeMs: 1000 });
+  await page.addInitScript(raw => localStorage.setItem('jieqi.ai.v1', raw), save);
+  await page.goto(new URL('/jieqi/ai', base).href);
+  await wait(game.moves.length - 1, '红');
+  await square(58).tap();
+  await square(51).tap();
+  await page.waitForFunction(() => window.searches.length > 0);
+  await shot('rook-before');
+  await wait(game.moves.length + 1, '红');
+  assert.match(await page.getByTestId('jieqi-captured-red').getAttribute('aria-label'), /暗子、明马、明车、明马/);
+  assert.match(await page.getByTestId('jieqi-captured-black').getAttribute('aria-label'), /明卒、明炮/);
+  const answer = await saved();
+  const actual = restoreGame(answer.game);
+  assert.deepEqual(actual.board, playMove(game, 49, 51).game.board);
+  assert.equal(answer.report.engine, 'C++');
+  assert.equal(answer.report.analysis.engineVersion, '2.2.0');
+  assertRookChoice(answer.report.analysis);
+  assert.equal((await page.evaluate(() => window.searches[0])).input, nativeInput(positionForAI(game)));
+  await shot('rook-safe');
+  await button('查看 AI 候选着法').tap();
+  await page.getByTestId('jieqi-candidate-0').waitFor();
+  assert.match(await page.getByTestId('jieqi-candidate-0').getAttribute('aria-label'), /车5平7.*实走/);
+  await shot('rook-candidates');
+  await page.close();
+
+  // 另一份独立存档验证旧走法的后果。让人类玩家实际点炮吃车。
+  const other = await client(393, 852, 'light');
+  const greedy = playMove(game, 49, 47).game;
+  await other.page.addInitScript(raw => {
+    localStorage.setItem('jieqi.ai.v1', raw);
+    window.holdAI = true;
+  }, saveAIMatch(greedy, { side: 'red', timeMs: 1000 }));
+  await other.page.goto(new URL('/jieqi/ai', base).href);
+  await other.wait(greedy.moves.length, '红');
+  await other.shot('rook-greedy');
+  await other.square(53).tap();
+  await other.square(47).tap();
+  await other.page.waitForFunction(() => window.searches.length > 0);
+  assert.deepEqual(restoreGame((await other.saved()).game).board, playMove(greedy, 53, 47).game.board);
+  await other.shot('rook-lost');
+  await other.page.close();
+  console.log('43 手合法复原，旧着吃兵后红炮可吃车，新版 C++ 吃马保车，候选首项与实走一致');
+}
+
 try {
+  await verifyRookSafety();
+  await verifyControls();
   const { page, shot, button, radio, square, home, saved, wait } = await client(390, 844, 'light');
   await page.goto(new URL('/jieqi', base).href);
   await home.waitFor();
@@ -259,10 +416,21 @@ try {
   await restoreReport({ ...report, candidates: report.candidates.slice(0, -1) });
   assert.equal(await desk.page.getByTestId('jieqi-depth').count(), 0, '缺少合法候选的报告不能显示为全搜');
   const taken = playMove(playMove(createGame(() => 0.999), 64, 1).game, 25, 88).game;
-  await desk.page.evaluate(raw => localStorage.setItem('jieqi.ai.v1', raw), saveAIMatch(taken, { side: 'red', timeMs: 1000 }));
+  const takenSave = JSON.parse(saveAIMatch(taken, { side: 'red', timeMs: 1000 }));
+  await desk.page.evaluate(value => localStorage.setItem('jieqi.ai.v1', JSON.stringify(value)), {
+    ...takenSave, controls: { red: 'on', black: false }, paused: true,
+  });
   await desk.page.reload();
   await desk.wait(2, '红');
   assert.match(await desk.page.getByTestId('jieqi-captured-red').getAttribute('aria-label'), /暗子$/);
+  await desk.button('AI 设置').click();
+  assert.equal(await desk.aiSwitch('红').isChecked(), false, '损坏的开关应回退到原来选择的执方');
+  assert.equal(await desk.aiSwitch('黑').isChecked(), true);
+  await desk.aiSwitch('黑').click();
+  await desk.shot('desktop-controls');
+  await desk.button('完成').click();
+  await desk.wait(2, '红', 'manual');
+  assert.match(await desk.page.getByTestId('jieqi-captured-red').getAttribute('aria-label'), /暗子$/, '切换控制方不公开暗吃信息');
   await desk.button('着法列表').click();
   await desk.page.getByText(/吃暗子/).waitFor();
   assert.equal(await desk.page.getByText(/吃暗马/).count(), 1);
@@ -298,6 +466,16 @@ try {
   await desk.wait(6, '红');
   assert.deepEqual(await desk.saved(), JSON.parse(preMateSave));
   assert.match(await lost.getAttribute('aria-label'), /暗子$/);
+  const mateInOne = playMove(preMate, 64, 1).game;
+  const autoMate = { ...JSON.parse(saveAIMatch(mateInOne, { side: 'black', timeMs: 500 })), controls: { red: true, black: true } };
+  await desk.page.evaluate(value => localStorage.setItem('jieqi.ai.v1', JSON.stringify(value)), autoMate);
+  await desk.page.reload();
+  await detail.waitFor();
+  assert.equal(await desk.saved(), null);
+  assert.equal(await desk.page.evaluate(() => window.searches.length), 1, '自动对弈在终局停止');
+  await desk.button('悔棋').click();
+  await desk.wait(7, '黑', 'paused');
+  assert.deepEqual(await desk.saved(), { ...autoMate, paused: true });
   await desk.page.close();
   console.log('桌面暗色、执黑拖动、AI 绝杀、终局公开双方暗子和悔棋恢复视角通过');
 
@@ -336,7 +514,7 @@ try {
   await open.wait(0, '红');
   await open.square(87).tap();
   await open.square(33).tap();
-  await open.page.getByTestId('jieqi-slide').waitFor();
+  await open.page.waitForFunction(() => !!document.querySelector('[data-testid="jieqi-slide"]'));
   assert.equal(await open.page.getByTestId('jieqi-reveal').count(), 0);
   await open.wait(2, '红');
   const afterOpen = await open.saved();
@@ -347,7 +525,7 @@ try {
   assert.equal(openSearch.input, nativeInput(positionForAI(undoMove(openGame))));
   assert.equal(afterOpen.report.engine, 'C++');
   const full = afterOpen.report.analysis;
-  assert.equal(full.engineVersion, '2.1.0');
+  assert.equal(full.engineVersion, '2.2.0');
   assert.ok(full.complete && full.depth >= 3 && full.fullDepth === full.depth);
   assert.ok(full.candidates.every(c => c.depth === full.depth && c.branches.length === 1 &&
     c.branches[0].revealed === null && c.branches[0].probability === 1));
@@ -359,17 +537,45 @@ try {
   assert.equal(await open.page.getByTestId('jieqi-branches').count(), 0);
   assert.doesNotMatch(await open.page.getByTestId('jieqi-candidate-list').innerText(), /揭子|概率|100%|期望分/);
   assert.match(await open.page.getByTestId('jieqi-candidate-0').getAttribute('aria-label'), /实走.*局面分/);
+  assert.ok(await open.page.getByText('C++ V2.2', { exact: true }).count());
   await open.shot('open-panel');
   await open.button('关闭候选面板').tap();
   await open.page.reload();
   await open.wait(2, '红');
   assert.deepEqual(await open.saved(), afterOpen);
+  // V2.1 的全明存档仍应恢复原版的完整候选，不触发重新计算。
+  const previousOpen = structuredClone(afterOpen);
+  previousOpen.report.analysis.engineVersion = '2.1.0';
+  await open.page.evaluate(v => localStorage.setItem('jieqi.ai.v1', JSON.stringify(v)), previousOpen);
+  await open.page.reload();
+  await open.wait(2, '红');
+  assert.deepEqual(await open.saved(), previousOpen);
+  await open.button('查看 AI 候选着法').tap();
+  await open.page.getByText('C++ V2.1', { exact: true }).first().waitFor();
+  await open.button('关闭候选面板').tap();
   assert.match(await open.page.getByTestId('jieqi-depth').innerText(), /全搜/);
   assert.equal(await open.page.evaluate(() => window.searches.length), 0);
   await open.button('悔棋').tap();
   await open.wait(0, '红');
   assert.deepEqual(await open.saved(), JSON.parse(fixtureSave));
   await open.page.setViewportSize({ width: 320, height: 568 });
+  await open.button('AI 设置').tap();
+  await open.aiSwitch('红').tap();
+  await open.shot('open-narrow-controls');
+  await open.page.evaluate(() => { window.holdAt = 2; });
+  await open.button('完成').tap();
+  await open.page.waitForFunction(() => !!document.querySelector('[data-testid="jieqi-slide"]'));
+  await open.button('暂停 AI 对弈').tap();
+  await open.wait(1, '黑', 'paused');
+  const pausedOpen = await open.saved();
+  assert.equal(pausedOpen.report.engine, 'C++');
+  assert.equal(pausedOpen.report.analysis.stats.chanceCuts, 0);
+  assert.equal(saveGame(undoMove(restoreGame(pausedOpen.game))), saveGame(fixture));
+  assert.ok((await open.button('查看 AI 候选着法').boundingBox()).height <= 45, '小屏候选信息应保持一行');
+  await open.shot('open-narrow-paused');
+  await open.page.evaluate(() => { window.holdAt = undefined; });
+  await open.button('悔棋').tap();
+  await open.wait(0, '红', 'paused');
   await open.button('重开').tap();
   assert.equal(await open.radio('随机全明').getAttribute('aria-checked'), 'true');
   await open.radio('执黑后手').tap();
@@ -378,6 +584,7 @@ try {
   await open.wait(1, '黑');
   const blackOpen = await open.saved();
   assert.ok(restoreGame(blackOpen.game).open);
+  assert.equal(blackOpen.controls, undefined, '重开按新选择的执方初始化开关');
   assert.notDeepEqual(restoreGame(blackOpen.game).deal, fixture.deal);
   assert.ok(await open.button('悔棋').isDisabled());
   await open.shot('open-narrow');
@@ -401,6 +608,7 @@ try {
   await small.button('开始对战').click();
   await small.wait(1, '黑');
   assert.match(await small.page.getByTestId('jieqi-candidates').innerText(), /TypeScript/);
+  assert.ok((await small.button('查看 AI 候选着法').boundingBox()).height <= 45, '小屏离线候选信息应保持一行');
   await small.shot('small-game');
   await small.button('查看 AI 候选着法').click();
   await small.page.getByTestId('jieqi-branches').waitFor();
@@ -411,6 +619,13 @@ try {
   await small.button('确认重开').click();
   await small.wait(1, '黑');
   await small.shot('landscape-game');
+  await small.button('AI 设置').click();
+  assert.equal(await small.aiSwitch('红').isChecked(), true);
+  assert.equal(await small.aiSwitch('黑').isChecked(), false);
+  await small.aiSwitch('红').click();
+  await small.shot('landscape-controls');
+  await small.button('完成').click();
+  await small.wait(1, '黑', 'manual');
   await small.page.close();
   const offline = await client(1152, 720, 'light', 'offline');
   await offline.page.goto(new URL('/jieqi/ai', base).href);
@@ -431,6 +646,7 @@ try {
   await offline.page.goto(new URL('/jieqi/local', base).href);
   await offline.page.getByTestId('jieqi-local').waitFor();
   assert.equal(await offline.page.getByTestId('jieqi-candidates').count(), 0);
+  assert.equal(await offline.button('AI 设置').count(), 0);
   assert.deepEqual(problems, []);
   console.log('小屏横竖切换、C++ 服务离线、Worker 不可用时的应手和双人模式隔离通过');
 } catch (err) {

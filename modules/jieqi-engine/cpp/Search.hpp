@@ -1,9 +1,25 @@
 #pragma once
 #include "Model.hpp"
+#include <cmath>
 #include <limits>
 #include <utility>
 
 namespace jieqi {
+// A mate sentinel is suitable for deterministic minimax, but averaging
+// 100000 over a single lucky reveal can make even a lost rook look cheap.
+// Keep normal positions linear through two rooks. Approach the ceiling
+// monotonically. Reserve a pawn below the win base for mate distance.
+constexpr int RevealWin = 4 * Material[Rook];
+inline double revealValue(double score) {
+  const double magnitude = std::abs(score);
+  constexpr double linear = 2 * Material[Rook], tail = RevealWin - linear - Material[Pawn];
+  if (magnitude <= linear) return score;
+  const double excess = magnitude - linear;
+  const double scaled = magnitude >= Win - MaxDepth - MaxExtraPlies
+      ? RevealWin - (Win - magnitude) : linear + tail * excess / (tail + excess);
+  return std::copysign(scaled, score);
+}
+
 struct Bag {
   Counts counts;
   int size = 0, total = 0;

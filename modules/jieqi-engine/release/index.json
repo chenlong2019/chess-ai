@@ -46,5 +46,21 @@
       "jieqi.mjs": "5de408375431731cfe39b56c9e56221a310578a612858cacb3cd03dfc1c43e1d",
       "jieqi-ai.exe": "9bd4758948b3a6da4ad3931e9fd7f19e8d57a2873a12cabf1959a250ad54fed8"
     }
+  },
+  {
+    "version": "2.2.0",
+    "note": "全明攻防估值与全宽搜索提速，修复小概率杀棋高估和漏算明子防守",
+    "builtAt": "2026-12-22T08:21:21.915Z",
+    "platform": "win32",
+    "arch": "x64",
+    "source": {
+      "kind": "working-tree",
+      "baseCommit": "8d3d91ee1b84c6b72e4b1adf8c228198eac4ade7"
+    },
+    "sourceSha256": "509daf5c7a6242f5e3c86f45e08fe58fdf2d5362b174198ac9e04dcaf0dbcba6",
+    "sha256": {
+      "jieqi.mjs": "ae2db6945efef34b577bf17e8a64642b2b587d613ccc9e880421dc6ebf40f2a5",
+      "jieqi-ai.exe": "185a4132e3f626d4562d05a77bb9b4198e2441153fa8f92b341a6ff965f956cc"
+    }
   }
 ]

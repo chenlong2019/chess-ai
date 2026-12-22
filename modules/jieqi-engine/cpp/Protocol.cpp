@@ -83,7 +83,7 @@ void writeReport(std::ostream& out, const Analysis& result) {
   out << ",\"score\":";
   if (result.depth) out << result.score;
   else out << "null";
-  out << ",\"version\":2,\"engineVersion\":\"2.1.0\",\"fullDepth\":" << result.fullDepth
+  out << ",\"version\":2,\"engineVersion\":\"2.2.0\",\"fullDepth\":" << result.fullDepth
       << ",\"stats\":{\"ttHits\":" << result.ttHits << ",\"cutoffs\":" << result.cutoffs
       << ",\"chanceCuts\":" << result.chanceCuts << ",\"tacticalNodes\":" << result.tacticalNodes << '}'
       << ",\"depth\":" << result.depth << ",\"complete\":" << result.complete << ",\"nodes\":" << result.nodes

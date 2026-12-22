@@ -1,8 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { positionForAI } from '../../modules/jieqi-engine/ai/engine';
 import { restoreAIMatch, saveAIMatch, type AISettings } from '../../modules/jieqi-engine/ai/match';
-import { restoreGame, saveGame, undoMove, type Game, type Move } from '../../modules/jieqi-engine/rules';
+import { restoreGame, saveGame, undoMove, type Game, type Move, type Side } from '../../modules/jieqi-engine/rules';
 import { readReport, type AIReply } from './aiReport';
+
+export type AISides = Readonly<Record<Side, boolean>>;
+export type LocalAISettings = AISettings & { controls?: AISides; paused?: boolean };
+
+// side 始终记录开局视角。未修改过设置的对局和旧存档默认由对方 AI 走棋。
+export function aiSides({ side, controls }: LocalAISettings): AISides {
+  return controls ?? { red: side === 'black', black: side === 'red' };
+}
 
 // 两种本机对局各保留一盘，串行写入，避免快速悔棋和重开时旧存档覆盖新进度。
 const key = 'jieqi.local.v1';
@@ -19,11 +27,12 @@ export function reportFor(game: Game) {
   return reports.get(game.moves[game.moves.length - 1]);
 }
 
-function saveWithReport(game: Game, ai: AISettings) {
+function saveWithReport(game: Game, ai: LocalAISettings) {
   const raw = saveAIMatch(game, ai);
   const reply = reportFor(game);
-  if (!reply?.analysis) return raw;
-  return JSON.stringify({ ...JSON.parse(raw), report: { engine: reply.engine, analysis: reply.analysis } });
+  if (!ai.controls && !reply?.analysis) return raw;
+  const report = reply?.analysis ? { engine: reply.engine, analysis: reply.analysis } : undefined;
+  return JSON.stringify({ ...JSON.parse(raw), controls: ai.controls, paused: ai.paused || undefined, report });
 }
 
 export async function loadLocalGame() {
@@ -36,7 +45,7 @@ export async function loadLocalGame() {
 }
 
 // 重开传 null 清除旧局。悔到第 0 手仍要保存原底牌，离开再回来也不能重新洗牌。
-export function storeLocalGame(game: Game | null, ai?: AISettings) {
+export function storeLocalGame(game: Game | null, ai?: LocalAISettings) {
   const slot = ai ? aiKey : key;
   const save = pending.then(() => !game || game.result
     ? AsyncStorage.removeItem(slot) : AsyncStorage.setItem(slot, ai ? saveWithReport(game, ai) : saveGame(game)));
@@ -50,11 +59,16 @@ export async function loadAIGame() {
   if (!raw) return null;
   const saved = restoreAIMatch(raw);
   if (!saved) return null;
-  const last = saved.game.moves[saved.game.moves.length - 1];
-  const report = JSON.parse(raw).report;
-  if (last && last.side !== saved.ai.side && (report?.engine === 'C++' || report?.engine === 'TypeScript')) {
+  const { controls, paused, report } = JSON.parse(raw);
+  const ai: LocalAISettings = saved.ai;
+  if (typeof controls?.red === 'boolean' && typeof controls?.black === 'boolean') {
+    ai.controls = { red: controls.red, black: controls.black };
+    ai.paused = controls.red && controls.black && paused === true;
+  }
+  const last = saved.game.moves.at(-1);
+  if (last && (report?.engine === 'C++' || report?.engine === 'TypeScript')) {
     const reply = readReport(report.analysis, positionForAI(undoMove(saved.game)), report.engine);
     if (reply) rememberReply(last, reply);
   }
-  return saved;
+  return { game: saved.game, ai };
 }

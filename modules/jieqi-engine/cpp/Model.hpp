@@ -5,7 +5,7 @@
 #include <vector>
 
 namespace jieqi {
-constexpr int Files = 9, Squares = 90, Win = 100000, MaxDepth = 16;
+constexpr int Files = 9, Squares = 90, Win = 100000, MaxDepth = 16, MaxExtraPlies = 3;
 enum Kind : std::uint8_t { Rook, Horse, Elephant, Advisor, Cannon, Pawn, King, Empty };
 enum Result : std::uint8_t { Playing, RedWins, BlackWins, Draw };
 constexpr int Material[] = {900, 400, 200, 200, 500, 100, 0};
@@ -78,9 +78,12 @@ struct Analysis {
 };
 bool reaches(const Board&, Piece, int from, int to);
 const std::vector<int>& steps(Piece, int from);
+std::vector<Move> openMoves(const Position&, bool capturesOnly);
 std::vector<Move> orderedMoves(const Position&, double hiddenValue, bool capturesOnly = false);
 bool givesCheck(const Position&, Move);
+bool hasMateThreat(const Position&);
 Position advance(const Position&, const Path&, Move, Kind revealed, Path* next);
 Features evaluate(const Position&, bool red, int ply);
+int evaluateOpen(const Position&, bool red, int ply);
 Analysis search(const Input&, const Cancelled&);
 }  // namespace jieqi

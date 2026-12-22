@@ -1,14 +1,19 @@
 import { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { thinkTimes, type AISettings } from '../../modules/jieqi-engine/ai/match';
 import { AppIcon } from '../xiangqi/AppIcon';
 import { useAppearance } from '../xiangqi/appearance';
 import { getPieceImage } from '../xiangqi/render/PieceLayer';
 import { Sheet } from '../xiangqi/render/Sheet';
+import { sideName } from './labels';
+import type { AISides } from './localSession';
 
 type Props = {
   current: AISettings; restarting: boolean; close: () => void; start: (settings: AISettings) => void;
 };
+
+// Web 的开、关滑块颜色分别设置。原生端沿用系统开关的尺寸和滑块。
+const webSwitch = Platform.OS === 'web' ? { activeThumbColor: '#FFFFFF', thumbColor: '#FFFFFF', style: { height: 24 } } : {};
 
 export function AISetup({ current, restarting, close, start }: Props) {
   const palette = useAppearance();
@@ -65,6 +70,43 @@ export function AISetup({ current, restarting, close, start }: Props) {
   </Sheet>;
 }
 
+export function AIControlSheet({ sides, paused, change, close }: {
+  sides: AISides; paused: boolean; change: (sides: AISides) => void; close: () => void;
+}) {
+  const palette = useAppearance();
+  const note = sides.red && sides.black ? (paused ? '双方 AI 已暂停，回到棋盘点「继续」。' : '双方 AI 将从当前局面自动对弈。')
+    : sides.red ? '你执黑，红方由 AI 走棋。' : sides.black ? '你执红，黑方由 AI 走棋。' : '双方均由你手动走棋。';
+  return <Sheet visible alert onClose={close} style={styles.card}>
+    <ScrollView contentContainerStyle={styles.content}>
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>AI 设置</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭 AI 设置" style={styles.close} onPress={close}>
+          <AppIcon name="close" color={palette.secondaryText} size={20} />
+        </Pressable>
+      </View>
+      <View style={[styles.switches, { backgroundColor: palette.bg }]}>
+        {(['red', 'black'] as const).map(side => {
+          const label = `${sideName[side]} AI`;
+          const set = (value: boolean) => change({ ...sides, [side]: value });
+          return <View key={side} style={[styles.row, side === 'black' && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.separator }]}>
+            <Pressable accessible={false} focusable={false} style={styles.side} onPress={() => set(!sides[side])}>
+              <Image accessible={false} source={getPieceImage(side, 'king', palette.darkBoard)} style={styles.piece} />
+              <Text style={[styles.label, { color: palette.text }]}>{label}</Text>
+            </Pressable>
+            <Switch {...webSwitch} accessibilityLabel={label} value={sides[side]} onValueChange={set}
+              trackColor={{ true: palette.switchOn, false: palette.separator }} />
+          </View>;
+        })}
+      </View>
+      <Text accessibilityLiveRegion="polite" style={[styles.note, { color: palette.secondaryText }]}>{note}</Text>
+      <Pressable accessibilityRole="button" onPress={close}
+        style={({ pressed }) => [styles.start, { backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 }]}>
+        <Text style={[styles.label, { color: palette.onAccent }]}>完成</Text>
+      </Pressable>
+    </ScrollView>
+  </Sheet>;
+}
+
 const styles = StyleSheet.create({
   card: { maxWidth: 388, borderRadius: 22 },
   content: { paddingHorizontal: 20, paddingBottom: 20, paddingTop: 10 },
@@ -74,6 +116,10 @@ const styles = StyleSheet.create({
   choices: { flexDirection: 'row', gap: 10 },
   choice: { flex: 1, alignItems: 'center', borderRadius: 16, borderWidth: 1.5, paddingBottom: 12, paddingTop: 4 },
   king: { width: 74, height: 74, marginBottom: -3 },
+  switches: { borderRadius: 16, paddingHorizontal: 14 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  side: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  piece: { width: 50, height: 50, marginLeft: -6 },
   label: { fontSize: 16, lineHeight: 22, fontWeight: '600', fontVariant: ['tabular-nums'] },
   check: { position: 'absolute', top: 8, right: 8 },
   caption: { marginTop: 14, marginBottom: 6, fontSize: 14, lineHeight: 20, fontWeight: '500' },

@@ -10,7 +10,7 @@ import { ranked, type AIReply } from './aiReport';
 import { glyph, moveNotation, sideName } from './labels';
 
 type Props = {
-  board: Board; side: Side; ply: number; reply?: AIReply; thinking: boolean;
+  board: Board; side: Side; ply: number; reply?: AIReply; thinking: boolean; idleText?: string;
   wide: boolean; rows: number; timeMs: number; finished: boolean; open: () => void;
 };
 
@@ -35,8 +35,10 @@ function depth(analysis: Analysis, compact = false) {
 
 function Stats({ engine, report }: { engine: string; report: Analysis }) {
   const p = useAppearance();
+  const version = report.engineVersion === '2.2.0' ? '2.2' : report.engineVersion === '2.1.0' ? '2.1'
+    : report.version === 2 ? '2.0' : '';
   return <View style={styles.stats}>
-    <Text style={[styles.engine, { backgroundColor: p.tint, color: p.accent }]}>{engine}{report.engineVersion === '2.1.0' ? ' V2.1' : report.version === 2 ? ' V2.0' : ''}</Text>
+    <Text style={[styles.engine, { backgroundColor: p.tint, color: p.accent }]}>{engine}{version && ` V${version}`}</Text>
     <Text testID="jieqi-depth" style={[styles.strong, { color: p.text }]}>{depth(report)}</Text>
     <Text style={[styles.small, { color: p.secondaryText }]}>{Math.round(report.elapsedMs)} ms · {report.nodes.toLocaleString('en-US')} 节点</Text>
   </View>;
@@ -53,31 +55,32 @@ function Line({ item, rank, board, chosen, showDepth }: { item: Candidate; rank:
   </>;
 }
 
-export function AICandidates({ board, reply, side, ply, thinking, wide, rows, timeMs, finished, open }: Props) {
+export function AICandidates({ board, reply, side, ply, thinking, idleText, wide, rows, timeMs, finished, open }: Props) {
   const p = useAppearance();
   const report = reply?.analysis;
   const openBoard = !board.some(piece => piece?.hidden);
   const count = report?.candidates.length ?? 0;
-  const compact = !wide && !!report && !report.complete;
+  const tight = !wide && reply?.engine === 'TypeScript';
   // 棋盘右侧预留统计行和排名高度，切换思考状态时不挪动悔棋、重开等操作。
   const minHeight = wide ? (rows ? 112 + rows * 36 : 74) : 44;
   const placeholder = wide && rows >= 2 && !report;
-  const empty = thinking ? '正在搜索…' : reply && !report ? '当前引擎仅返回落点'
-    : report ? '未完成首层' : finished ? '本局已结束' : ply ? '下次 AI 落子后显示' : '等待 AI 落子';
+  const timeLimit = `${timeMs} ms 上限`;
+  const empty = reply && !report ? '当前引擎仅返回落点' : report ? '未完成首层' : finished ? '本局已结束'
+    : idleText ?? (thinking ? '正在搜索…' : ply ? '下次 AI 落子后显示' : '等待 AI 落子');
   return <Pressable testID="jieqi-candidates" accessibilityRole="button" accessibilityLabel="查看 AI 候选着法"
     disabled={!count} onPress={open} style={({ pressed }) => [styles.card, { minHeight, backgroundColor: pressed ? p.secondarySurface : p.surface }]}>
-    <View style={styles.header}>
-      {!compact && <AppIcon name="chart" color={p.accent} size={18} />}
-      <Text style={[styles.title, { color: p.text }]}>{wide ? 'AI 候选着法' : compact ? '候选' : 'AI 候选'}</Text>
+    <View style={[styles.header, tight && styles.tightHeader]}>
+      {(wide || !report) && <AppIcon name="chart" color={p.accent} size={18} />}
+      <Text style={[styles.title, tight && styles.tightTitle, { color: p.text }]}>{wide ? 'AI 候选着法' : report ? `${sideName[side]}候选` : 'AI 候选'}</Text>
       {!wide && reply && report && <>
-        <Text style={[styles.engine, { color: p.accent, backgroundColor: p.tint }]}>{reply.engine}</Text>
+        <Text style={[styles.engine, tight && styles.tightEngine, { color: p.accent, backgroundColor: p.tint }]}>{reply.engine}</Text>
         <Text testID="jieqi-depth" style={[styles.strong, { color: p.text }]}>{depth(report, true)}</Text>
       </>}
       <View style={styles.space} />
       {count ? <View style={styles.link}>
         <Text style={[styles.strong, { color: p.accent }]}>{wide ? `全部 ${count}` : `${count} 着`}</Text>
         <AppIcon name="chevron" color={p.accent} size={15} />
-      </View> : <Text style={[styles.small, { color: p.secondaryText }]}>{placeholder ? `${sideName[side]} · ${timeMs} ms 上限` : empty}</Text>}
+      </View> : <Text style={[styles.small, { color: p.secondaryText }]}>{placeholder ? (idleText ? timeLimit : `${sideName[side]} · ${timeLimit}`) : empty}</Text>}
     </View>
     {placeholder && <View style={styles.waiting}>
       <View style={[styles.icon, { backgroundColor: p.tint }]}>
@@ -180,6 +183,9 @@ const styles = StyleSheet.create({
   waiting: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 7, paddingBottom: 20 },
   icon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 26, marginBottom: 4 },
   header: { flexDirection: 'row', alignItems: 'center', alignContent: 'center', minHeight: 44, gap: 6, flexWrap: 'wrap' },
+  tightHeader: { gap: 3 },
+  tightTitle: { fontSize: 14 },
+  tightEngine: { paddingHorizontal: 4 },
   space: { flex: 1 },
   title: { fontSize: 16, fontWeight: '700' },
   link: { flexDirection: 'row', alignItems: 'center', gap: 2 },

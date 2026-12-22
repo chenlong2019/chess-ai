@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -14,7 +14,8 @@ const variants = {
   base: [200, 200, 0], lift: [260, 230, 0], active: [200, 200, 1], both: [260, 230, 1],
   high: [300, 270, 0], ele: [230, 260, 0], low: [170, 160, 0],
 };
-const cpp = fileURLToPath(new URL('../../../modules/jieqi-engine/cpp/', import.meta.url));
+const repo = fileURLToPath(new URL('../../../', import.meta.url));
+const revision = '8d3d91ee1b84c6b72e4b1adf8c228198eac4ade7';
 const [sample = '1', parallel = '4'] = process.argv.slice(2);
 const count = sample === 'all' ? 256 : Number(sample), jobs = Number(parallel);
 assert.ok(Number.isInteger(count) && count >= 1 && count <= 256 && Number.isInteger(jobs) && jobs > 0 && jobs <= 16);
@@ -22,10 +23,15 @@ const records = readFileSync(new URL('values.jsonl', import.meta.url), 'utf8').t
 const games = records.filter(g => g.seed < (g.depthLimit === 3 ? 262200 : 481276) + count);
 assert.equal(games.length, 12 * Math.min(count, 64) + 4 * count);
 
-function compile(exe) {
+function compile(exe, cpp) {
+  // 全明评估和搜索都已迭代。历史实验只编译当时的源码，不依赖当前工作树。
+  for (const name of ['Jieqi.hpp', 'Model.hpp', 'Search.hpp', 'Rules.cpp', 'Evaluation.cpp', 'Search.cpp', 'DeepSearch.cpp', 'Protocol.cpp']) {
+    const source = execFileSync('git', ['show', `${revision}:modules/jieqi-engine/cpp/${name}`], { cwd: repo, windowsHide: true });
+    writeFileSync(join(cpp, name), source);
+  }
   let source = readFileSync(join(cpp, 'Evaluation.cpp'), 'utf8');
   function replace(key, value) {
-    assert.equal(source.split(key).length, 2, `当前源码与实验版本不匹配 ${key}`);
+    assert.equal(source.split(key).length, 2, `历史源码与实验版本不匹配 ${key}`);
     source = source.replace(key, value);
   }
   replace('int moves = 0;', 'int moves = 0, pressure = 0;');
@@ -92,7 +98,7 @@ async function worker(exe) {
 const temp = mkdtempSync(join(tmpdir(), 'jieqi-v21-values-'));
 try {
   const exe = join(temp, process.platform === 'win32' ? 'values.exe' : 'values');
-  compile(exe);
+  compile(exe, temp);
   const workers = await Promise.allSettled(Array.from({ length: Math.min(jobs, games.length) }, () => worker(exe)));
   for (const result of workers) if (result.status === 'rejected') throw result.reason;
   console.log(`已独立重算 ${games.length} 盘共 ${checked} 手，所有着法与记录一致。`);

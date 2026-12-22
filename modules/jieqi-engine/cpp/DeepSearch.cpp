@@ -53,7 +53,7 @@ std::uint64_t keyOf(const Position& board, const Path& history, const Pools& poo
 // Opening turns can have six outcomes per move. As pieces are revealed we
 // widen the set. In check we always retain every legal evasion.
 struct Plan {
-  int roots = 0, replies = 0, width = 0, extra = 3;
+  int roots = 0, replies = 0, width = 0, extra = MaxExtraPlies;
   const bool full;
   explicit Plan(int hidden) : full(!hidden) {
     if (hidden >= 20) { roots = 6; replies = 3; width = 2; extra = 2; }
@@ -90,6 +90,38 @@ std::vector<Move> selectMoves(const Position& board, double targetMean, bool tac
   return moves;
 }
 
+// Quiet cutoffs from similar lines are useful ordering hints, never filters.
+// Keep this state local to a single full-width search, away from root tie breaks.
+class OpenOrder {
+  std::array<std::array<Move, 2>, MaxDepth + MaxExtraPlies + 1> killers{};
+  std::array<std::array<int, Squares>, 14> history{};
+  int& weight(const Position& pos, Move m) {
+    return history[pos.board[m.from].kind + (pos.red ? 7 : 0)][m.to];
+  }
+  static bool same(Move a, Move b) { return a.from == b.from && a.to == b.to; }
+public:
+  void record(const Position& pos, Move m, int ply, int depth) {
+    if (depth <= 0 || pos.board[m.to]) return;
+    auto& pair = killers[ply];
+    if (!same(pair[0], m)) { pair[1] = pair[0]; pair[0] = m; }
+    auto& score = weight(pos, m);
+    score += depth * depth;
+    if (score > 4096) for (auto& piece : history) for (auto& n : piece) n /= 2;
+  }
+  void sort(const Position& pos, std::vector<Move>& moves, int ply) {
+    const auto& pair = killers[ply];
+    auto rank = [&](Move m) {
+      const auto victim = pos.board[m.to];
+      const int center = 4 - std::abs(m.to % Files - 4);
+      if (victim) return 10000 + Material[victim.kind] * 10 - Material[pos.board[m.from].kind] + center;
+      if (same(pair[0], m)) return 9000;
+      if (same(pair[1], m)) return 8000;
+      return weight(pos, m) + center;
+    };
+    std::sort(moves.begin(), moves.end(), [&](Move a, Move b) { return rank(a) > rank(b); });
+  }
+};
+
 class Tree {
   const bool bot;
   const Plan plan;
@@ -97,6 +129,7 @@ class Tree {
   const Cancelled& expired;
   std::vector<Entry> table;
   int furthest = 0;
+  OpenOrder order;
 
   double play(const Position& board, const Path& history, const Pools& pools,
               int ply, int depth, Move move, double alpha, double beta) {
@@ -108,6 +141,7 @@ class Tree {
       ++report.nodes;
       if (depth <= 0) ++report.tacticalNodes;
       furthest = std::max(furthest, ply + 1);
+      if (plan.full) return solve(child, path, pools, ply + 1, depth - 1, lo, hi);
       auto next = pools;
       next.reveal(ours, kind, board.board[move.to].hidden);
       return solve(child, path, next, ply + 1, depth - 1, lo, hi);
@@ -124,17 +158,17 @@ class Tree {
       const int n = bag.counts[kind];
       if (!n) continue;
       left -= n;
-      const double lo = std::max(-double(Win), (alpha * bag.size - sum - left * Win) / n - Epsilon);
-      const double hi = std::min(double(Win), (beta * bag.size - sum + left * Win) / n + Epsilon);
+      const double lo = std::max(-double(RevealWin), (alpha * bag.size - sum - left * RevealWin) / n - Epsilon);
+      const double hi = std::min(double(RevealWin), (beta * bag.size - sum + left * RevealWin) / n + Epsilon);
       const double value = visit(kind, lo, hi);
       if (value <= lo || value >= hi) {
         if (left) ++report.chanceCuts;
         return value <= lo ? alpha : beta;
       }
       sum += n * value;
-      if (left && (sum + left * Win <= alpha * bag.size || sum - left * Win >= beta * bag.size)) {
+      if (left && (sum + left * RevealWin <= alpha * bag.size || sum - left * RevealWin >= beta * bag.size)) {
         ++report.chanceCuts;
-        return sum + left * Win <= alpha * bag.size ? alpha : beta;
+        return sum + left * RevealWin <= alpha * bag.size ? alpha : beta;
       }
     }
     return sum / bag.size;
@@ -143,7 +177,10 @@ class Tree {
   double solve(const Position& board, const Path& history, const Pools& pools, int ply,
                int depth, double alpha, double beta, Move* reply = nullptr,
                const std::vector<Move>* prepared = nullptr) {
-    const auto stand = [&] { return evaluate(board, bot, ply).value(pools.own.mean(), pools.enemy.mean()); };
+    const auto stand = [&] {
+      return plan.full ? double(evaluateOpen(board, bot, ply))
+          : revealValue(evaluate(board, bot, ply).value(pools.own.mean(), pools.enemy.mean()));
+    };
     if (board.result != Playing || depth <= -plan.extra) return stand();
     const bool ours = board.red == bot;
     const bool tactical = depth <= 0;
@@ -177,8 +214,9 @@ class Tree {
       }
       // On a face-up board only sound Alpha-Beta bounds may remove a move.
       // In quiescence keep every capture, and every legal evasion when in check.
-      auto moves = prepared ? *prepared : plan.full ? orderedMoves(board, 0, tactical && !board.check)
+      auto moves = prepared ? *prepared : plan.full ? openMoves(board, mayPass)
           : selectMoves(board, ours ? pools.enemy.mean() : pools.own.mean(), tactical, plan.width);
+      if (plan.full && !prepared) order.sort(board, moves, ply);
       // A shallower TT entry may order the selected moves but never exclude a
       // different candidate or return an unverified value at a deeper depth.
       if (match && !prepared && slot.move) {
@@ -187,12 +225,35 @@ class Tree {
         });
         if (it != moves.end()) std::rotate(moves.begin(), it, it + 1);
       }
-      for (const auto m : moves) {
-        const double value = play(board, history, pools, ply, depth, m, alpha, beta);
+      auto consider = [&](Move m) {
+        double value;
+        // Full-board evaluations are integral. Test later moves with a unit
+        // window, then re-search any improvement inside the original bounds.
+        if (plan.full && best && beta - alpha > 1) {
+          value = play(board, history, pools, ply, depth, m, ours ? alpha : beta - 1, ours ? alpha + 1 : beta);
+          if (value > alpha && value < beta) value = play(board, history, pools, ply, depth, m, alpha, beta);
+        } else value = play(board, history, pools, ply, depth, m, alpha, beta);
         if (ours ? value > score + Epsilon : value < score - Epsilon) { best = m; score = value; }
         if (ours) alpha = std::max(alpha, score);
         else beta = std::min(beta, score);
-        if (alpha >= beta) { ++report.cutoffs; break; }
+        if (alpha >= beta) {
+          if (plan.full) order.record(board, m, ply, depth);
+          ++report.cutoffs;
+        }
+      };
+      for (const auto m : moves) {
+        consider(m);
+        if (alpha >= beta) break;
+      }
+      // In check the initial list already contains every legal evasion.
+      if (!plan.full && depth >= 2 && !board.check && alpha < beta && hasMateThreat(board)) {
+        for (const auto m : orderedMoves(board, 0)) {
+          if (board.board[m.from].hidden || std::any_of(moves.begin(), moves.end(), [&](Move seen) {
+            return m.from == seen.from && m.to == seen.to;
+          })) continue;
+          consider(m);
+          if (alpha >= beta) break;
+        }
       }
     }
     if (reply) *reply = best;
@@ -238,8 +299,17 @@ public:
         auto& branch = next[line->root].branches[line->branch];
         auto pools = start;
         pools.reveal(true, branch.revealed, board[next[line->root].move.to].hidden);
-        branch.score = solve(line->board, line->history, pools, 1, depth - 1,
-                             -Win, Win, &branch.reply, &line->replies);
+        auto searchLine = [&](double lo, double hi) {
+          return solve(line->board, line->history, pools, 1, depth - 1, lo, hi, &branch.reply, &line->replies);
+        };
+        // Each candidate needs an exact score and reply of its own. A bound
+        // outside the previous iteration's window requires a full re-search.
+        if (plan.full && depth >= 4) {
+          const double lo = std::max(-double(Win), branch.score - 80);
+          const double hi = std::min(double(Win), branch.score + 80);
+          const double trial = searchLine(lo, hi);
+          branch.score = trial <= lo || trial >= hi ? searchLine(-Win, Win) : trial;
+        } else branch.score = searchLine(-Win, Win);
       }
       if (furthest < depth || expired()) return;
       double score = -Win;

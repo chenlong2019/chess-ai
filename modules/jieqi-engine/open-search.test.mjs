@@ -58,7 +58,7 @@ test('全明每个根着和对手应手的分数与无剪枝 minimax 相同，�
   let checked = 0;
   for (const { game, depth } of minimaxCases()) {
     const us = game.turn;
-    const evaluate = evaluator(us);
+    const evaluate = evaluator(us, true);
     const report = analyze(positionForAI(game), { now: () => 0, maxDepth: depth });
     assert.equal(report.fullDepth, depth);
     assert.ok(report.complete);

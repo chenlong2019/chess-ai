@@ -1,0 +1,170 @@
+{
+  "games": 752,
+  "plies": 58729,
+  "open": {
+    "firstSeed": 964021,
+    "games": 160,
+    "plies": 12638,
+    "budgetMs": 1000,
+    "pairs": 80,
+    "wins": 113,
+    "draws": 3,
+    "losses": 44,
+    "scorePct": 71.56,
+    "pairedApprox95Pct": [
+      65.8,
+      77.33
+    ],
+    "red": {
+      "wins": 69,
+      "draws": 2,
+      "losses": 9,
+      "scorePct": 87.5
+    },
+    "black": {
+      "wins": 44,
+      "draws": 1,
+      "losses": 35,
+      "scorePct": 55.63
+    },
+    "reasons": {
+      "mate": 146,
+      "stalemate": 11,
+      "repetition": 3
+    },
+    "engines": {
+      "2.1.0": {
+        "moves": 6301,
+        "medianDepth": 5,
+        "firstMoveDepth": 4,
+        "medianMs": 992,
+        "maxMs": 993,
+        "overBudget": 0
+      },
+      "2.2.0": {
+        "moves": 6337,
+        "medianDepth": 5,
+        "firstMoveDepth": 4,
+        "medianMs": 992,
+        "maxMs": 993,
+        "overBudget": 0
+      }
+    }
+  },
+  "hidden": {
+    "firstSeed": 530078,
+    "games": 80,
+    "plies": 6927,
+    "budgetMs": 1000,
+    "pairs": 40,
+    "wins": 44,
+    "draws": 4,
+    "losses": 32,
+    "scorePct": 57.5,
+    "pairedApprox95Pct": [
+      46.94,
+      68.06
+    ],
+    "red": {
+      "wins": 20,
+      "draws": 2,
+      "losses": 18,
+      "scorePct": 52.5
+    },
+    "black": {
+      "wins": 24,
+      "draws": 2,
+      "losses": 14,
+      "scorePct": 62.5
+    },
+    "reasons": {
+      "mate": 69,
+      "stalemate": 7,
+      "noCapture": 3,
+      "repetition": 1
+    },
+    "engines": {
+      "2.1.0": {
+        "moves": 3460,
+        "medianDepth": 6,
+        "firstMoveDepth": 4,
+        "medianMs": 992,
+        "maxMs": 1023,
+        "overBudget": 3
+      },
+      "2.2.0": {
+        "moves": 3467,
+        "medianDepth": 6,
+        "firstMoveDepth": 3,
+        "medianMs": 992,
+        "maxMs": 996,
+        "overBudget": 0
+      }
+    }
+  },
+  "firstMover": {
+    "2.1.0": {
+      "games": 256,
+      "plies": 20316,
+      "pairs": 128,
+      "wins": 150,
+      "draws": 13,
+      "losses": 93,
+      "scorePct": 61.13,
+      "pairedApprox95Pct": [
+        55.79,
+        66.48
+      ],
+      "red": {
+        "wins": 74,
+        "draws": 6,
+        "losses": 48,
+        "scorePct": 60.16
+      },
+      "black": {
+        "wins": 76,
+        "draws": 7,
+        "losses": 45,
+        "scorePct": 62.11
+      },
+      "firstMoveCaptures": 181,
+      "firstMoveRookCaptures": 59,
+      "compared": 10836
+    },
+    "2.2.0": {
+      "games": 256,
+      "plies": 18848,
+      "pairs": 128,
+      "wins": 144,
+      "draws": 4,
+      "losses": 108,
+      "scorePct": 57.03,
+      "pairedApprox95Pct": [
+        51.85,
+        62.21
+      ],
+      "red": {
+        "wins": 66,
+        "draws": 1,
+        "losses": 61,
+        "scorePct": 51.95
+      },
+      "black": {
+        "wins": 78,
+        "draws": 3,
+        "losses": 47,
+        "scorePct": 62.11
+      },
+      "firstMoveCaptures": 174,
+      "firstMoveRookCaptures": 62,
+      "compared": 10836
+    }
+  },
+  "firstMoverChange": {
+    "percentagePoints": -4.1,
+    "pairedApprox95": [
+      -11.45,
+      3.25
+    ]
+  }
+}

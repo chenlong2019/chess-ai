@@ -15,6 +15,11 @@ int intervening(const Board& board, int from, int to) {
 }
 
 int kingAt(const Board& board, bool red) {
+  const int start = (red ? 7 : 0) * Files + 3;
+  for (int base = start; base <= start + 2 * Files; base += Files) {
+    for (int i = base; i < base + 3; ++i) if (board[i].kind == King && board[i].red == red) return i;
+  }
+  // The protocol also accepts synthetic test positions outside the palace.
   for (int i = 0; i < Squares; ++i) if (board[i].kind == King && board[i].red == red) return i;
   return Squares;
 }
@@ -41,9 +46,10 @@ bool inCheck(const Board& board, bool red, int king) {
   return false;
 }
 
-bool legal(Board& board, Piece p, int from, int to, int king) {
+bool legal(Board& board, Piece p, int from, int to, int king, bool testSafety = true) {
   const auto target = board[to];
   if ((target && target.red == p.red) || target.kind == King || !reaches(board, p, from, to)) return false;
+  if (!testSafety) return true;
   board[from] = {};
   board[to] = p;
   const bool safe = !inCheck(board, p.red, p.kind == King ? to : king);
@@ -167,6 +173,70 @@ bool givesCheck(const Position& pos, Move move) {
   board[move.to] = board[move.from];
   board[move.from] = {};
   return inCheck(board, !pos.red, kingAt(board, !pos.red));
+}
+
+// Probe a visible mate in one by the opponent. This hypothetical pass is
+// only for move selection. No history, clock or hidden piece is consumed.
+bool hasMateThreat(const Position& pos) {
+  Position probe = pos;
+  auto& board = probe.board;
+  const int king = kingAt(board, pos.red), enemy = kingAt(board, !pos.red);
+  for (int from = 0; from < Squares; ++from) {
+    const auto p = board[from];
+    if (!p || p.hidden || p.red == pos.red) continue;
+    for (int to : steps(p, from)) {
+      const auto target = board[to];
+      if ((target && target.red == p.red) || target.kind == King || !reaches(board, p, from, to)) continue;
+      board[from] = {};
+      board[to] = p;
+      const bool mate = inCheck(board, pos.red, king) && !inCheck(board, p.red, p.kind == King ? to : enemy)
+          && !hasMove(probe, king);
+      board[to] = target;
+      board[from] = p;
+      if (mate) return true;
+    }
+  }
+  return false;
+}
+
+// On a checked board all evasions need a full safety test. Otherwise a
+// non-king move can only uncover a line, add a cannon screen or unblock a
+// horse leg / elephant eye. Mark both endpoints of such moves conservatively.
+// This fast path is for generated face-up positions, where check is known.
+std::vector<Move> openMoves(const Position& pos, bool capturesOnly) {
+  if (pos.result != Playing) return {};
+  const int king = kingAt(pos.board, pos.red);
+  auto board = pos.board;
+  std::array<bool, Squares> sensitive{};
+  if (king == Squares) return {};
+  sensitive[king] = true;
+  if (!pos.check) {
+    for (int from = 0; from < Squares; ++from) {
+      const auto p = board[from];
+      if (!p || p.red == pos.red) continue;
+      const int dx = file(king) - file(from), dy = rank(king) - rank(from);
+      if ((p.kind == Rook || p.kind == Cannon || p.kind == King) && (!dx || !dy)) {
+        const int delta = (king > from ? 1 : -1) * (dx ? 1 : Files);
+        for (int at = from + delta; at != king; at += delta) sensitive[at] = true;
+      } else if (p.kind == Horse && std::abs(dx * dy) == 2) {
+        sensitive[from + (std::abs(dx) == 2 ? dx / 2 : Files * dy / 2)] = true;
+      } else if (p.kind == Elephant && std::abs(dx) == 2 && std::abs(dy) == 2) {
+        sensitive[(from + king) / 2] = true;
+      }
+    }
+  }
+  std::vector<Move> moves;
+  moves.reserve(capturesOnly ? 8 : 48);
+  for (int from = 0; from < Squares; ++from) {
+    const auto p = board[from];
+    if (!p || p.red != pos.red) continue;
+    const bool test = pos.check || sensitive[from];
+    for (int to : steps(p, from)) {
+      if (capturesOnly && !board[to]) continue;
+      if (legal(board, p, from, to, king, test || sensitive[to])) moves.push_back({from, to});
+    }
+  }
+  return moves;
 }
 
 std::vector<Move> orderedMoves(const Position& pos, double hiddenValue, bool capturesOnly) {

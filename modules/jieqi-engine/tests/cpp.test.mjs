@@ -8,6 +8,7 @@ import { analyze, MAX_DEPTH, positionForAI } from '../ai/engine.ts';
 import { nativeInput } from '../ai/native.ts';
 import { WIN } from '../ai/evaluation.ts';
 import { minimaxCases, tactics } from './openOracle.mjs';
+import { assertRookChoice, capturedKinds, rookUnderCannon, swapColors } from './rookSafety.mjs';
 
 const name = process.platform === 'win32' ? 'jieqi-ai.exe' : 'jieqi-ai';
 const binary = process.env.JIEQI_CPP_EXE || ['', 'Release/'].map(folder =>
@@ -247,4 +248,32 @@ test('C++ 以独立裁判逐一验证 320 个三手胜局和 80 个无解对照'
     ++checked;
   }
   assert.equal(checked, 400);
+});
+
+test('实局马五进三，第七层不能为小概率翻车杀棋而丢掉明车，换色同样成立', () => {
+  for (const taken of capturedKinds) {
+    const game = rookUnderCannon(taken);
+    for (const rotated of [false, true]) {
+      const position = positionForAI(rotated ? swapColors(game) : game);
+      const report = native(position, { timeMs: 12000, maxDepth: 7 });
+      assert.equal(report.depth, 7);
+      assertRookChoice(report, rotated);
+    }
+    assertRookChoice(native(positionForAI(game), { timeMs: 1000 }));
+  }
+});
+
+test('随机全明旋转换色后，逐个合法首着的评分完全对称', () => {
+  let seed = 297663;
+  for (let i = 0; i < 8; ++i) {
+    const g = createOpenGame(() => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32));
+    const run = g => native(positionForAI(g), { timeMs: 10000, maxDepth: 3 });
+    const a = run(g), b = run(swapColors(g));
+    assert.equal(a.score, b.score);
+    assert.equal(a.candidates.length, b.candidates.length);
+    for (const c of a.candidates) {
+      const other = b.candidates.find(d => d.from === 89 - c.from && d.to === 89 - c.to);
+      assert.equal(other.score, c.score);
+    }
+  }
 });
