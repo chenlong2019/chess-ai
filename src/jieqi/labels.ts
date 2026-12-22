@@ -21,15 +21,19 @@ export function moveFeedback(move: Move, result: Result | null) {
   return { label, kind: move.check ? 'check' : move.captured ? 'capture' : 'move' } as const;
 }
 
-export function moveLabel(move: Move) {
-  const { side, kind, from, to, revealed, captured } = move;
+export function moveNotation(side: Side, kind: Kind, from: number, to: number) {
   const red = side === 'red';
   const number = (value: number) => red ? '〇一二三四五六七八九'[value] : String(value);
   const file = (at: number) => number(red ? FILES - at % FILES : 1 + at % FILES);
   const rows = Math.floor(to / FILES) - Math.floor(from / FILES);
   const direction = rows === 0 ? '平' : (rows > 0) === red ? '退' : '进';
   const target = from % FILES === to % FILES ? number(Math.abs(rows)) : file(to);
-  const notation = `${glyph[side][kind]}${file(from)}${direction}${target}`;
+  return `${glyph[side][kind]}${file(from)}${direction}${target}`;
+}
+
+export function moveLabel(move: Move) {
+  const { side, kind, from, to, revealed, captured } = move;
+  const notation = moveNotation(side, kind, from, to);
   const reveal = revealed ? `揭${glyph[side][revealed]}` : '';
   const take = !captured ? '' : captured.kind === 'hidden' ? '吃暗子'
     : `吃${captured.wasHidden ? '暗' : ''}${glyph[captured.side][captured.kind]}`;

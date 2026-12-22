@@ -1,0 +1,268 @@
+{
+  "games": 1842,
+  "plies": 159447,
+  "trials": {
+    "3": {
+      "lift": {
+        "firstSeed": 262200,
+        "pairs": 64,
+        "games": 128,
+        "plies": 11094,
+        "wins": 58,
+        "draws": 10,
+        "losses": 60,
+        "scorePct": 49.22,
+        "pairedApprox95Pct": [
+          42.49,
+          55.94
+        ],
+        "reasons": {
+          "mate": 111,
+          "repetition": 7,
+          "stalemate": 7,
+          "noCapture": 3
+        },
+        "playerOpenings": {
+          "games": 124,
+          "wins": 56,
+          "draws": 10,
+          "losses": 58,
+          "scorePct": 49.19
+        }
+      },
+      "active": {
+        "firstSeed": 262200,
+        "pairs": 64,
+        "games": 128,
+        "plies": 10803,
+        "wins": 61,
+        "draws": 5,
+        "losses": 62,
+        "scorePct": 49.61,
+        "pairedApprox95Pct": [
+          44.92,
+          54.3
+        ],
+        "reasons": {
+          "mate": 116,
+          "stalemate": 7,
+          "repetition": 4,
+          "noCapture": 1
+        },
+        "playerOpenings": {
+          "games": 124,
+          "wins": 59,
+          "draws": 5,
+          "losses": 60,
+          "scorePct": 49.6
+        }
+      },
+      "both": {
+        "firstSeed": 262200,
+        "pairs": 64,
+        "games": 128,
+        "plies": 10986,
+        "wins": 59,
+        "draws": 7,
+        "losses": 62,
+        "scorePct": 48.83,
+        "pairedApprox95Pct": [
+          42.91,
+          54.75
+        ],
+        "reasons": {
+          "mate": 116,
+          "repetition": 5,
+          "stalemate": 5,
+          "noCapture": 2
+        },
+        "playerOpenings": {
+          "games": 124,
+          "wins": 57,
+          "draws": 7,
+          "losses": 60,
+          "scorePct": 48.79
+        }
+      },
+      "high": {
+        "firstSeed": 262200,
+        "pairs": 64,
+        "games": 128,
+        "plies": 10663,
+        "wins": 56,
+        "draws": 9,
+        "losses": 63,
+        "scorePct": 47.27,
+        "pairedApprox95Pct": [
+          40.18,
+          54.35
+        ],
+        "reasons": {
+          "mate": 105,
+          "stalemate": 14,
+          "repetition": 8,
+          "noCapture": 1
+        },
+        "playerOpenings": {
+          "games": 124,
+          "wins": 54,
+          "draws": 9,
+          "losses": 61,
+          "scorePct": 47.18
+        }
+      },
+      "ele": {
+        "firstSeed": 262200,
+        "pairs": 64,
+        "games": 128,
+        "plies": 11257,
+        "wins": 55,
+        "draws": 11,
+        "losses": 62,
+        "scorePct": 47.27,
+        "pairedApprox95Pct": [
+          41.58,
+          52.95
+        ],
+        "reasons": {
+          "mate": 107,
+          "repetition": 9,
+          "stalemate": 10,
+          "noCapture": 2
+        },
+        "playerOpenings": {
+          "games": 124,
+          "wins": 53,
+          "draws": 11,
+          "losses": 60,
+          "scorePct": 47.18
+        }
+      },
+      "low": {
+        "firstSeed": 262200,
+        "pairs": 64,
+        "games": 128,
+        "plies": 10316,
+        "wins": 58,
+        "draws": 6,
+        "losses": 64,
+        "scorePct": 47.66,
+        "pairedApprox95Pct": [
+          41.81,
+          53.5
+        ],
+        "reasons": {
+          "mate": 116,
+          "repetition": 5,
+          "noCapture": 1,
+          "stalemate": 6
+        },
+        "playerOpenings": {
+          "games": 124,
+          "wins": 56,
+          "draws": 6,
+          "losses": 62,
+          "scorePct": 47.58
+        }
+      }
+    },
+    "4": {
+      "lift": {
+        "firstSeed": 481276,
+        "pairs": 256,
+        "games": 512,
+        "plies": 46926,
+        "wins": 237,
+        "draws": 33,
+        "losses": 242,
+        "scorePct": 49.51,
+        "pairedApprox95Pct": [
+          46.52,
+          52.5
+        ],
+        "reasons": {
+          "mate": 398,
+          "noCapture": 12,
+          "stalemate": 81,
+          "repetition": 20,
+          "bareKings": 1
+        },
+        "playerOpenings": {
+          "games": 508,
+          "wins": 235,
+          "draws": 33,
+          "losses": 240,
+          "scorePct": 49.51
+        }
+      },
+      "active": {
+        "firstSeed": 481276,
+        "pairs": 256,
+        "games": 512,
+        "plies": 43882,
+        "wins": 248,
+        "draws": 30,
+        "losses": 234,
+        "scorePct": 51.37,
+        "pairedApprox95Pct": [
+          48.87,
+          53.86
+        ],
+        "reasons": {
+          "mate": 404,
+          "stalemate": 78,
+          "repetition": 23,
+          "noCapture": 7
+        },
+        "playerOpenings": {
+          "games": 508,
+          "wins": 245,
+          "draws": 30,
+          "losses": 233,
+          "scorePct": 51.18
+        }
+      }
+    }
+  },
+  "search": {
+    "firstSeed": 727001,
+    "pairs": 25,
+    "games": 50,
+    "plies": 3520,
+    "wins": 35,
+    "draws": 1,
+    "losses": 14,
+    "scorePct": 71,
+    "pairedApprox95Pct": [
+      59.8,
+      82.2
+    ],
+    "reasons": {
+      "stalemate": 6,
+      "mate": 43,
+      "repetition": 1
+    },
+    "playerOpenings": {
+      "games": 46,
+      "wins": 33,
+      "draws": 1,
+      "losses": 12,
+      "scorePct": 72.83
+    },
+    "budgetMs": 1000,
+    "full": {
+      "moves": 1765,
+      "medianDepth": 5,
+      "openingMedianDepth": 4,
+      "medianMs": 992,
+      "maxMs": 999
+    },
+    "selective": {
+      "moves": 1755,
+      "medianDepth": 9,
+      "openingMedianDepth": 8,
+      "medianMs": 992,
+      "maxMs": 998
+    }
+  }
+}

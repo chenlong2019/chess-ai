@@ -10,6 +10,7 @@ const config = getDefaultConfig(__dirname);
 const devProxy = [
   { prefix: '/api/v1', target: process.env.XQ_DEV_API_URL || 'http://127.0.0.1:8791', keepPrefix: true, api: true },
   { prefix: '/chess-cpp', target: process.env.XQ_DEV_CPP_URL || 'http://127.0.0.1:8787', keepPrefix: false },
+  { prefix: '/jieqi-cpp', target: process.env.XQ_DEV_JIEQI_CPP_URL || 'http://127.0.0.1:8789', keepPrefix: false },
   { prefix: '/pikafish', target: process.env.XQ_DEV_PIKAFISH_URL || 'http://127.0.0.1:8788', keepPrefix: false },
   { prefix: '/records-service', target: process.env.XQ_DEV_RECORDS_URL || 'http://127.0.0.1:8791', keepPrefix: false },
 ];
@@ -27,7 +28,14 @@ function createDevProxy() {
     delete headers['x-xq-build'];
     delete headers['x-real-ip'];
     if (!rule.api) delete headers.cookie;
-    if (rule.api) {
+    if (rule.prefix === '/jieqi-cpp') {
+      if (headers.origin && !sameOrigin(req)) {
+        res.writeHead(403);
+        return res.end();
+      }
+      delete headers.authorization;
+      delete headers.origin;
+    } else if (rule.api) {
       installRoomProxy(req.socket.server, target, appOrigin);
       if (sameOrigin(req)) headers.origin = appOrigin;
     } else if (rule.prefix === '/pikafish' && sameOrigin(req)) {

@@ -23,6 +23,10 @@ npx expo install --fix      # fix incompatible package versions
 
 Run lint and typecheck before declaring any task done.
 
+## Algorithm versions
+
+Before substantial Xiangqi or Jieqi algorithm changes, run `npm run engine:release -- checkpoint <game>` with `xiangqi` or `jieqi` to preserve the previous build. After validating the change, run `npm run engine:release -- save <game> <major.minor.patch> "<change summary>"` and `npm run engine:release -- check <game>`. Store Jieqi versions in `modules/jieqi-engine/release/` and Xiangqi versions in `modules/xiangqi-engine/release/xiangqi/`. Keep only the compiled JS bundle and C++ executable together, even when only one implementation changed. Never overwrite an old version. Include the version directory and its index with the algorithm changes when committing. See `modules/xiangqi-engine/release/README.md`.
+
 ## Navigation & Routing
 
 - Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.

@@ -28,13 +28,15 @@ export type Position = Readonly<{ board: Board; turn: Side; result: Result | nul
 type PlayedMove = Move & Readonly<{ before: Pick<Game, 'board' | 'keys' | 'quietPlies' | 'check'> }>;
 export type Game = Position & Readonly<{
   deal: readonly Role[];
+  /** 仅本机 AI 测试局使用。普通揭棋即使最后一枚暗子已翻开，也不是全明开局。 */
+  open?: true;
   moves: readonly PlayedMove[];
   keys: readonly string[];
   quietPlies: number;
   check: boolean;
 }>;
 /** 联网棋手与观众只持有公开棋局。before 同样只引用先前的公开棋盘。 */
-export type PublicGame = Omit<Game, 'deal'>;
+export type PublicGame = Omit<Game, 'deal' | 'open'>;
 // null 表示未吃暗子。hidden 表示吃到了暗子，但当前接收者无权得知棋种。
 export type Reveals = Readonly<{ moving: Role | null; captured: Role | 'hidden' | null }>;
 
@@ -49,10 +51,11 @@ const file = (at: number) => at % FILES;
 const rank = (at: number) => Math.floor(at / FILES);
 const onBoard = (at: number) => Number.isInteger(at) && at >= 0 && at < SQUARES;
 const homeFiles = [0, 1, 2, 3, 5, 6, 7, 8];
-const roles: Role[] = [
+export const initialRoles: readonly Role[] = Object.freeze<Role[]>([
   'rook', 'horse', 'elephant', 'advisor', 'advisor', 'elephant', 'horse', 'rook',
   'cannon', 'cannon', 'pawn', 'pawn', 'pawn', 'pawn', 'pawn',
-];
+]);
+const roles = initialRoles;
 const blackSlots = [...homeFiles, 19, 25, 27, 29, 31, 33, 35];
 const slots = [...blackSlots, ...blackSlots.map(at => (9 - rank(at)) * FILES + file(at))];
 
@@ -64,14 +67,20 @@ function shuffled(random: () => number, pieces = roles.slice()) {
   return pieces;
 }
 
-export function createPublicGame(): PublicGame {
+function initialPosition(openDeal?: readonly Role[]): PublicGame {
   const board: (Piece | null)[] = Array(SQUARES).fill(null);
   board[4] = { side: 'black', kind: 'king', hidden: false };
   board[85] = { side: 'red', kind: 'king', hidden: false };
   slots.forEach((at, index) => {
-    board[at] = { side: index < roles.length ? 'black' : 'red', hidden: true, origin: roles[index % roles.length] };
+    const side = index < roles.length ? 'black' : 'red';
+    board[at] = openDeal ? { side, hidden: false, kind: openDeal[index] }
+      : { side, hidden: true, origin: roles[index % roles.length] };
   });
   return { board, turn: 'red', check: false, moves: [], quietPlies: 0, keys: [positionKey(board, 'red')], result: null };
+}
+
+export function createPublicGame(): PublicGame {
+  return initialPosition();
 }
 
 function start(deal: readonly Role[]): Game {
@@ -82,6 +91,31 @@ export function createGame(random: () => number = Math.random): Game {
   return start([...shuffled(random), ...shuffled(random)]);
 }
 
+function openStart(deal: readonly Role[]): Game | null {
+  const start = initialPosition(deal);
+  const { board } = start;
+  if (inCheck(board, 'red') || inCheck(board, 'black') || !hasMove(board, 'red', 85) || !hasMove(board, 'black', 4)) return null;
+  return { ...start, deal, open: true };
+}
+
+/** 仍按揭棋的两副牌发放。只有中卒位的炮能在开局隔中兵将军，红方同理。
+ * 若抽到炮，与本方等概率抽取的非炮互换，等价于在合法牌局中均匀重抽，无需循环洗牌。 */
+export function createOpenGame(random: () => number = Math.random): Game {
+  const center = blackSlots.indexOf(31);
+  function hand() {
+    const pieces = shuffled(random);
+    if (pieces[center] === 'cannon') {
+      const others = pieces.flatMap((kind, i) => kind === 'cannon' ? [] : [i]);
+      const index = others[Math.floor(random() * others.length)];
+      [pieces[center], pieces[index]] = [pieces[index], pieces[center]];
+    }
+    return pieces;
+  }
+  const game = openStart([...hand(), ...hand()]);
+  if (!game) throw new Error('全明开局不合法');
+  return game;
+}
+
 function intervening(board: Board, from: number, to: number) {
   const step = Math.sign(to - from) * (file(from) === file(to) ? FILES : 1);
   let count = 0;
@@ -90,7 +124,7 @@ function intervening(board: Board, from: number, to: number) {
 }
 
 // 同一套几何规则用于将军检测和实际移动。调用方保证起终点在盘内且不同。
-function reaches(board: Board, piece: Piece, from: number, to: number): boolean {
+export function reaches(board: Board, piece: Piece, from: number, to: number): boolean {
   const dx = file(to) - file(from), dy = rank(to) - rank(from);
   const x = Math.abs(dx), y = Math.abs(dy);
   const red = piece.side === 'red';
@@ -119,56 +153,103 @@ function isKing(piece: Piece | null) {
   return piece !== null && !piece.hidden && piece.kind === 'king';
 }
 
+const attackSources = Array.from({ length: SQUARES }, (_, to) => {
+  const list: number[] = [];
+  for (let from = 0; from < SQUARES; from++) {
+    const dx = Math.abs(file(from) - file(to)), dy = Math.abs(rank(from) - rank(to));
+    if (from !== to && (!dx || !dy || (dx <= 2 && dy <= 2))) list.push(from);
+  }
+  return list;
+});
+function kingAt(board: Board, side: Side) {
+  for (let i = 0; i < SQUARES; ++i) if (board[i]?.side === side && isKing(board[i])) return i;
+  return -1;
+}
+function checkedAt(board: Board, side: Side, king: number) {
+  if (king < 0) return true;
+  for (const at of attackSources[king]) {
+    const piece = board[at];
+    if (piece && piece.side !== side && reaches(board, piece, at, king)) return true;
+  }
+  return false;
+}
 export function inCheck(board: Board, side: Side) {
-  const king = board.findIndex(piece => piece?.side === side && isKing(piece));
-  return king < 0 || board.some((piece, at) => piece && piece.side !== side && reaches(board, piece, at, king));
+  return checkedAt(board, side, kingAt(board, side));
 }
 
-function legal(board: Board, piece: Piece, from: number, to: number) {
+function legal(board: Board, piece: Piece, from: number, to: number, king = kingAt(board, piece.side)) {
   if (from === to || board[to]?.side === piece.side || isKing(board[to]) || !reaches(board, piece, from, to)) return false;
   // 试走只检查己方将帅是否安全，暗子占位即可，不能提前取底牌。
   const next = board.slice();
   next[from] = null;
   next[to] = piece;
-  return !inCheck(next, piece.side);
+  return !checkedAt(next, piece.side, isKing(piece) ? to : king);
 }
 
-export function legalTargets(position: Position, from: number) {
+// 缓存空棋盘的几何落点。车、炮的所有同行同列格都在表里，实盘仍逐一验证
+// 炮架、蹩腿、塞象眼与将帅安全。表中没有棋局或暗子的身份。
+// 每次估值都会查询整盘棋子。按阵营、明暗和棋种直查，避免给每枚棋子拼接字符串。
+const geometry = Array.from({ length: 4 }, (): Record<Kind, number[][]> => ({
+  rook: [], horse: [], elephant: [], advisor: [], cannon: [], pawn: [], king: [],
+}));
+const emptyBoard: Board = Array(SQUARES).fill(null);
+export function steps(piece: Piece, from: number): readonly number[] {
+  const group = (piece.side === 'red' ? 2 : 0) + (piece.hidden ? 1 : 0);
+  const squares = geometry[group][movingKind(piece)];
+  if (!squares[from]) {
+    const list: number[] = [];
+    for (let to = 0; to < SQUARES; to++) if (from !== to && reaches(emptyBoard, piece, from, to)) list.push(to);
+    squares[from] = list;
+  }
+  return squares[from];
+}
+
+export function legalTargets(position: Position, from: number, capturesOnly = false) {
   const { board, turn, result } = position;
   const piece = board[from];
   const targets: number[] = [];
   if (!result && onBoard(from) && piece?.side === turn) {
-    for (let to = 0; to < SQUARES; to++) if (legal(board, piece, from, to)) targets.push(to);
+    const king = kingAt(board, turn);
+    for (const to of steps(piece, from)) {
+      if ((!capturesOnly || board[to]) && legal(board, piece, from, to, king)) targets.push(to);
+    }
   }
   return targets;
 }
 
-function hasMove(board: Board, side: Side) {
-  return board.some((piece, from) => {
-    if (piece?.side !== side) return false;
-    for (let to = 0; to < SQUARES; to++) if (legal(board, piece, from, to)) return true;
-    return false;
-  });
+function hasMove(board: Board, side: Side, king: number) {
+  for (let from = 0; from < SQUARES; from++) {
+    const piece = board[from];
+    if (piece?.side !== side) continue;
+    for (const to of steps(piece, from)) if (legal(board, piece, from, to, king)) return true;
+  }
+  return false;
 }
 
 const symbols: Record<Kind, string> = { king: 'k', advisor: 'a', elephant: 'e', horse: 'h', rook: 'r', cannon: 'c', pawn: 'p' };
 function positionKey(board: Board, turn: Side) {
-  return turn + board.map(piece => {
-    if (!piece) return '.';
+  let key: string = turn;
+  for (const piece of board) {
+    if (!piece) { key += '.'; continue; }
     const symbol = piece.hidden ? 'x' : symbols[piece.kind];
-    return piece.side === 'red' ? symbol.toUpperCase() : symbol;
-  }).join('');
+    key += piece.side === 'red' ? symbol.toUpperCase() : symbol;
+  }
+  return key;
 }
 
-function adjudicate(board: Board, turn: Side, check: boolean, keys: readonly string[], moves: readonly Move[], quietPlies: number): Result | null {
-  if (!hasMove(board, turn)) return { winner: opposite(turn), reason: check ? 'mate' : 'stalemate' };
+export type RulePosition = Position & Pick<Game, 'keys' | 'quietPlies'> & {
+  readonly moves: readonly Pick<Move, 'side' | 'check'>[];
+};
+
+function adjudicate(board: Board, turn: Side, king: number, check: boolean, keys: readonly string[], previous: RulePosition['moves'], quietPlies: number): Result | null {
+  if (!hasMove(board, turn, king)) return { winner: opposite(turn), reason: check ? 'mate' : 'stalemate' };
   if (board.every(piece => !piece || isKing(piece))) return { winner: null, reason: 'bareKings' };
   const key = keys[keys.length - 1];
-  const first = keys.indexOf(key);
-  if (first < keys.length - 1 && keys.indexOf(key, first + 1) < keys.length - 1) {
+  const first = keys.length >= 3 ? keys.indexOf(key) : -1;
+  if (first >= 0 && first < keys.length - 1 && keys.indexOf(key, first + 1) < keys.length - 1) {
     // 自第一次出现至第三次出现，两段循环都必须连续将军才能判长将。
     const cycleLength = keys.length - 1 - first;
-    const cycle = moves.slice(-cycleLength);
+    const cycle = [...previous.slice(1 - cycleLength), { side: opposite(turn), check }];
     const checks = (side: Side) => cycle.every(move => move.side !== side || move.check);
     const red = checks('red'), black = checks('black');
     if (red !== black) return { winner: red ? 'black' : 'red', reason: 'perpetual' };
@@ -186,6 +267,34 @@ export function capturedPieces(moves: readonly Move[]) {
   return pieces;
 }
 
+/** 仅用于已经过 legalTargets / legal 检查的走法。试走不接触底牌，也不需要被吃暗子的身份。 */
+function trial(game: RulePosition, from: number, to: number, revealed: Role | null, leaf: boolean) {
+  const piece = game.board[from]!;
+  const target = game.board[to];
+  const board = game.board.slice();
+  board[from] = null;
+  board[to] = revealed ? { side: piece.side, kind: revealed, hidden: false } : piece;
+  const turn = opposite(game.turn);
+  const king = kingAt(board, turn);
+  const check = checkedAt(board, turn, king);
+  // 吃子、揭子都不可逆。只用来估值的叶节点若不可能重复，则无需构造历史。
+  const reset = !!target || !!revealed;
+  const keys = leaf && (reset || game.keys.length < 2) ? []
+    : reset ? [positionKey(board, turn)] : [...game.keys, positionKey(board, turn)];
+  const quietPlies = target ? 0 : game.quietPlies + 1;
+  const result = adjudicate(board, turn, king, check, keys, game.moves, quietPlies);
+  return { board, turn, check, keys, quietPlies, result };
+}
+
+export function afterLegalMove(game: RulePosition, from: number, to: number, revealed: Role | null) {
+  return trial(game, from, to, revealed, false);
+}
+
+/** 只供搜索叶节点评分，类型上不允许将缺少历史的棋面传给下一层。 */
+export function leafAfterMove(game: RulePosition, from: number, to: number, revealed: Role | null): Position & { check: boolean } {
+  return trial(game, from, to, revealed, true);
+}
+
 // 裁判与公开重放共用全部判定和局面更新，唯一的区别是本手已揭身份的来源。
 function advance(game: PublicGame, from: number, to: number, uncover: () => Role, taken: () => Role | 'hidden') {
   const piece = game.board[from];
@@ -195,29 +304,19 @@ function advance(game: PublicGame, from: number, to: number, uncover: () => Role
   const captured: CapturedPiece | null = !target ? null : target.hidden
     ? { side: target.side, kind: taken(), wasHidden: true }
     : { side: target.side, kind: target.kind, wasHidden: false };
-  const board = game.board.slice();
-  board[from] = null;
-  board[to] = revealed ? { side: piece.side, kind: revealed, hidden: false } : piece;
-  const turn = opposite(game.turn);
-  const check = inCheck(board, turn);
+  const next = afterLegalMove(game, from, to, revealed);
   const move: PlayedMove = {
-    from, to, side: piece.side, kind: movingKind(piece), revealed, captured, check,
+    from, to, side: piece.side, kind: movingKind(piece), revealed, captured, check: next.check,
     before: { board: game.board, keys: game.keys, quietPlies: game.quietPlies, check: game.check },
   };
-  const moves = [...game.moves, move];
-  const key = positionKey(board, turn);
-  // 吃子、揭子都不可逆，之前的局面不可能重复。
-  const keys = target || revealed ? [key] : [...game.keys, key];
-  const quietPlies = target ? 0 : game.quietPlies + 1;
-  const result = adjudicate(board, turn, check, keys, moves, quietPlies);
-  return { game: { board, turn, moves, keys, quietPlies, check, result }, move };
+  return { game: { ...next, moves: [...game.moves, move] }, move };
 }
 
 export type MoveResult = { game: Game; move: Move };
 
 export function playMove(game: Game, from: number, to: number): MoveResult | null {
   const next = advance(game, from, to, () => game.deal[slots.indexOf(from)], () => game.deal[slots.indexOf(to)]);
-  return next && { game: { ...next.game, deal: game.deal }, move: next.move };
+  return next && { game: { ...next.game, deal: game.deal, ...(game.open && { open: true }) }, move: next.move };
 }
 
 /** 从裁判着法提取新增身份。对外发送前必须按接收者过滤暗吃信息。 */
@@ -302,7 +401,7 @@ export function canUndo(game: Game) {
 export function undoMove(game: Game): Game {
   if (!canUndo(game)) return game;
   const last = game.moves[game.moves.length - 1];
-  return { ...last.before, turn: last.side, deal: game.deal, moves: game.moves.slice(0, -1), result: null };
+  return { ...last.before, turn: last.side, deal: game.deal, ...(game.open && { open: true }), moves: game.moves.slice(0, -1), result: null };
 }
 
 export function endGame(game: Game, reason: 'resign' | 'agreement'): Game {
@@ -313,19 +412,21 @@ export function endGame(game: Game, reason: 'resign' | 'agreement'): Game {
 
 /** 只供本机续局使用，含私有底牌。用初始发牌和逐手校验重建局面。 */
 export function saveGame(game: Game) {
-  return JSON.stringify({ deal: game.deal, moves: game.moves.map(({ from, to }) => [from, to]), end: game.result?.reason });
+  return JSON.stringify({ deal: game.deal, open: game.open, moves: game.moves.map(({ from, to }) => [from, to]), end: game.result?.reason });
 }
 
 export function restoreGame(raw: string): Game | null {
   try {
-    const { deal, moves, end } = JSON.parse(raw);
+    const { deal, moves, end, open } = JSON.parse(raw);
+    if (open !== undefined && open !== true) return null;
     if (!Array.isArray(deal) || deal.length !== slots.length || !Array.isArray(moves)) return null;
     const expected = roles.slice().sort().join(',');
     for (const offset of [0, roles.length]) {
       const hand = deal.slice(offset, offset + roles.length);
       if (!hand.every(role => roles.includes(role)) || hand.sort().join(',') !== expected) return null;
     }
-    let game = start(deal);
+    let game = open ? openStart(deal) : start(deal);
+    if (!game) return null;
     for (const pair of moves) {
       if (!Array.isArray(pair) || pair.length !== 2) return null;
       const next = playMove(game, pair[0], pair[1]);

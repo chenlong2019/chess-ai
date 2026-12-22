@@ -46,6 +46,7 @@ interface Member {
   reportLimit: Limit;
   receipts: Map<string, Receipt>;
   commits: Map<string, Receipt>;
+  thinking?: { key: string; signature: string; promise: Promise<void> };
 }
 interface Application { applicationId: string; peer: Peer; role: Role; expires: number }
 interface Setup {
@@ -257,7 +258,10 @@ export class Room {
         check(input.gameId === this.game.header.gameId, 'WRONG_GAME');
         this.game.sync(input, at, guest.id); // Validate the supplied cursor before replacing an existing socket.
       } else check(!input.gameId || input.gameId === this.setup?.gameId, 'WRONG_GAME');
-      if (member.peer && member.peer !== peer) member.peer.send({ type: 'REPLACED' });
+      if (member.peer && member.peer !== peer) {
+        if (member.thinking) this.game?.cancelAI();
+        member.peer.send({ type: 'REPLACED' });
+      }
       member.peer = peer;
       member.disconnectedAt = undefined;
       this.stats.reconnects++;
@@ -540,8 +544,19 @@ export class Room {
       check(previous.signature === signature, 'REQUEST_CONFLICT', 409);
       return peer.send(previous.reply);
     }
+    if (m.thinking?.key === key) {
+      check(m.thinking.signature === signature, 'REQUEST_CONFLICT', 409);
+      return m.thinking.promise;
+    }
     const commit = this.handle(m, input, at);
     this.activity = at;
+    if (commit instanceof Promise) {
+      const promise = commit.then(reply => {
+        m.commits.set(key, { signature, reply });
+      }).finally(() => { if (m.thinking?.promise === promise) m.thinking = undefined; });
+      m.thinking = { key, signature, promise };
+      return promise;
+    }
     if (commit) m.commits.set(key, { signature, reply: commit });
     else {
       const reply = { type: 'ACK', requestId: input.requestId };

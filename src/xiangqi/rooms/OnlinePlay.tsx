@@ -291,7 +291,7 @@ function RoomScreen({ rooms, lan }: { rooms: ReturnType<typeof useRoomsService>;
           <Toggle styles={styles} colors={colors} label="允许 AI 测试" value={settings.allowAI}
             onChange={allowAI => setSettings(current => ({ ...current, allowAI }))}/>
           <Text style={styles.hint}>{settings.listed ? '其他棋友可查看房号和房主昵称，入房需你同意。' : '仅通过房间号或邀请链接申请加入。'}
-            {settings.allowAI ? jieqi ? '双方可使用只看公开棋面的揭棋测试 AI。' : '双方均可使用 AI 代走或托管。' : ''}</Text>
+            {settings.allowAI ? jieqi ? '双方均可使用揭棋 AI，AI 只使用当前棋手可见的信息。' : '双方均可使用 AI 代走或托管。' : ''}</Text>
         </>}
         <Pressable accessibilityRole="button" disabled={busy === 'create'} onPress={() => void create()}
           style={[styles.primary, busy === 'create' && styles.disabled]}>
@@ -459,6 +459,7 @@ function RoomView({ styles, colors, snapshot, session, saved, saveFailed }: {
   const [sound, setSound] = useState(defaultSound);
   useGameAudio(false, sound, motion && feedback?.label ? undefined : feedback ?? undefined, notice === '绝杀');
   const thinking = useRoomAI(session, snapshot, aiPreference);
+  const canStepAI = aiMode === 'once' || (!!session?.myTurn && aiMode !== 'auto');
   const outcome = game?.outcome;
   const resultLabel = outcome ? resultText(outcome, snapshot.side ?? undefined) : '对局结束';
   const resultTone = !outcome || outcome.result === '*' ? 'neutral'
@@ -561,8 +562,8 @@ function RoomView({ styles, colors, snapshot, session, saved, saveFailed }: {
       {snapshot.stage === 'room' && <>
         {!!ask.length && <ApplicationList styles={styles} snapshot={snapshot} session={session}/>}
         {playing && settings.allowAI && snapshot.role === 'player' && <View style={styles.actions}>
-          <Pressable accessibilityRole="button" disabled={!session?.myTurn || aiMode === 'auto'}
-            style={[styles.smallButton, styles.grow, (!session?.myTurn || aiMode === 'auto') && styles.disabled]}
+          <Pressable accessibilityRole="button" disabled={!canStepAI}
+            style={[styles.smallButton, styles.grow, !canStepAI && styles.disabled]}
             onPress={() => session?.setAI(aiMode === 'once' ? null : 'once')}>
             <Text style={styles.smallButtonText}>{aiMode === 'once' ? '取消代走' : 'AI 走一步'}</Text>
           </Pressable>
@@ -613,7 +614,7 @@ function RoomView({ styles, colors, snapshot, session, saved, saveFailed }: {
           {board.position.moves.length ? `第 ${board.moves.length} 手 · ${moveLabel(board.position.moves.at(-1)!)}`
             : '暗子按原位走第一步，落子后揭开。被吃的暗子只有吃子方能看见棋种。'}
         </Text>}
-        {jieqi && settings.allowAI && snapshot.role === 'player' && <Text style={styles.hint}>揭棋测试 AI 在服务端根据公开棋面选择合法着法。</Text>}
+        {jieqi && settings.allowAI && snapshot.role === 'player' && <Text style={styles.hint}>揭棋 AI 在服务端按揭子概率计算，每步最多 1000 毫秒，计入本方用时。</Text>}
         {!jieqi && settings.allowAI && snapshot.role === 'player' && <View style={styles.card}>
           <View style={styles.row}>
             <Text accessibilityRole="header" style={[styles.cardTitle, styles.flex]}>AI 引擎</Text>

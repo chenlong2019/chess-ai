@@ -4,9 +4,22 @@
 /play/benchmarks/**/*.patch text eol=lf
 /scripts/learning/arena.mjs text eol=lf
 
+# Frozen paired JS and C++ algorithm releases.
+/modules/xiangqi-engine/release/**/*.exe binary
+/modules/xiangqi-engine/release/**/*.mjs -text -diff
+/modules/xiangqi-engine/release/**/chess-cpp binary
+/modules/xiangqi-engine/release/**/*.json text eol=lf
+/modules/xiangqi-engine/release/README.md text eol=lf
+/modules/jieqi-engine/release/**/*.exe binary
+/modules/jieqi-engine/release/**/*.mjs -text -diff
+/modules/jieqi-engine/release/**/jieqi-ai binary
+/modules/jieqi-engine/release/index.json text eol=lf
+/scripts/engine-release*.mjs text eol=lf
+
 # chess-admin/vendor/manifest.json checks these source files byte for byte.
 # Keep mixed endings intact in engine files marked -text.
 /modules/jieqi-engine/rules.ts -text whitespace=cr-at-eol
+/modules/jieqi-engine/ai/*.ts text eol=lf
 /scripts/cpp-rule-history.mjs text eol=lf
 /scripts/cpp-search-quality.mjs text eol=lf
 /scripts/pikafish-protocol.mjs text eol=lf

@@ -100,10 +100,18 @@ export class RoomHub {
     return {
       receive: (raw: string) => {
         let input: Fields | undefined;
+        const failed = (error: unknown) => {
+          this.observe(error);
+          const code = error instanceof RequestError || error instanceof StorageError ? error.message : 'INTERNAL_ERROR';
+          peer.send({ type: 'ERROR', code, status: error instanceof RequestError ? error.status : 500,
+            requestId: typeof input?.requestId === 'string' ? input.requestId.slice(0, 80) : undefined });
+        };
         try {
           input = parse(raw);
-          if (room) room.command(peer, input, nowMs());
-          else {
+          if (room) {
+            const pending = room.command(peer, input, nowMs());
+            if (pending instanceof Promise) void pending.catch(failed);
+          } else {
             check(input.type === 'JOIN' || input.type === 'RESUME' || input.type === 'WATCH_APPLICATIONS', 'JOIN_REQUIRED');
             if (input.protocolVersion !== undefined) check(input.protocolVersion === protocolVersion, 'VERSION_MISMATCH');
             if (input.rulesVersion !== undefined) check(input.rulesVersion === rulesVersion, 'RULES_MISMATCH');
@@ -112,12 +120,7 @@ export class RoomHub {
             target.join(peer, input, nowMs());
             room = target;
           }
-        } catch (error) {
-          this.observe(error);
-          const code = error instanceof RequestError || error instanceof StorageError ? error.message : 'INTERNAL_ERROR';
-          peer.send({ type: 'ERROR', code, status: error instanceof RequestError ? error.status : 500,
-            requestId: typeof input?.requestId === 'string' ? input.requestId.slice(0, 80) : undefined });
-        }
+        } catch (error) { failed(error); }
       },
       disconnect: () => {
         try { room?.disconnect(peer, nowMs()); }

@@ -142,8 +142,15 @@ test('API explorer • public reference, export, responsive screens and real req
     await detail('readRoomGame');
     await select('返回结构');
     await click('字段 record');
+    await click('字段 分支 1');
     await click('字段 moves');
     await page.getByText('终点行', { exact: false }).first().waitFor();
+    await layout(page);
+    await click('字段 分支 1');
+    await click('字段 分支 2');
+    await click('字段 moves');
+    await click('字段 reveals');
+    await page.getByText('captured', { exact: true }).waitFor();
     await layout(page);
     await page.setViewportSize({ width: 1024, height: 640 });
     await detail('stopAdminJob');

@@ -1,8 +1,10 @@
 import { randomInt } from 'node:crypto';
+import { positionForAI } from '../../../modules/jieqi-engine/ai/probability.ts';
 import {
-  createGame, createPublicGame, FILES, jieqiInitialHash, legalTargets, playMove, publicHash, publicReveals,
-  replayPublicMove, revealsForViewer, type Position, type Result,
+  createGame, createPublicGame, FILES, jieqiInitialHash, playMove, publicHash, publicReveals,
+  replayPublicMove, revealsForViewer, type Result,
 } from '../../../modules/jieqi-engine/rules.ts';
+import { chooseJieqi } from './jieqiAI.ts';
 import { check, win, type Fields, type Point } from './protocol.ts';
 import type { Header, Move, Outcome } from './store.ts';
 
@@ -36,23 +38,9 @@ export function upgradedCursor(moves: readonly Move[]) {
   return cursor;
 }
 
-/** Test rooms only. The selector receives no hidden deal, even though it runs on the server. */
-function selectMove(position: Position): [Point, Point] {
-  const values = { pawn: 1, advisor: 2, elephant: 2, horse: 4, cannon: 5, rook: 9, king: 0 };
-  let best = -1;
-  const moves: [number, number][] = [];
-  position.board.forEach((piece, from) => {
-    if (piece?.side !== position.turn) return;
-    for (const to of legalTargets(position, from)) {
-      const target = position.board[to];
-      const score = target ? target.hidden ? 3 : values[target.kind] : piece.hidden ? 0.5 : 0;
-      if (score > best) { moves.length = 0; best = score; }
-      if (score === best) moves.push([from, to]);
-    }
-  });
-  check(moves.length, 'GAME_OVER');
-  const [from, to] = moves[randomInt(moves.length)];
-  return [point(from), point(to)];
+export function validateJieqiMove(input: Fields) {
+  check(Object.keys(input).every(key => allowed.has(key)), 'BAD_REQUEST');
+  if (input.ai) check(input.from === undefined && input.to === undefined, 'BAD_REQUEST');
 }
 
 /** One private deal per game. Neither the game object nor its undo snapshots are serializable room data. */
@@ -64,14 +52,12 @@ export class JieqiReferee {
     return this.#game.deal;
   }
 
-  choose() {
-    const { board, turn, result } = this.#game;
-    return selectMove({ board, turn, result });
+  async choose(timeMs: number, signal: AbortSignal): Promise<[Point, Point]> {
+    const { from, to } = await chooseJieqi(positionForAI(this.#game), timeMs, signal);
+    return [point(from), point(to)];
   }
 
-  prepare(input: Fields, from: Point, to: Point, previous: string) {
-    check(Object.keys(input).every(key => allowed.has(key)), 'BAD_REQUEST');
-    if (input.ai) check(input.from === undefined && input.to === undefined, 'BAD_REQUEST');
+  prepare(from: Point, to: Point, previous: string) {
     const next = playMove(this.#game, square(from), square(to));
     check(next, 'ILLEGAL_MOVE');
     const result = next.game.result;

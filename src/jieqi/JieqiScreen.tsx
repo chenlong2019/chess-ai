@@ -9,9 +9,9 @@ import { Navigation } from '../xiangqi/MainNavigation';
 import { useAppearance } from '../xiangqi/appearance';
 import { getPieceImage } from '../xiangqi/render/PieceLayer';
 import { getBackImage } from './backImages';
-import { loadLocalGame } from './localSession';
+import { loadAIGame, loadLocalGame } from './localSession';
 
-type ModeKey = 'online' | 'lan' | 'local' | 'review';
+type ModeKey = 'online' | 'lan' | 'ai' | 'local' | 'review';
 type Mode = {
   key: ModeKey;
   title: string;
@@ -23,6 +23,7 @@ type Mode = {
 const modes: Mode[] = [
   { key: 'online', title: '联网对弈', detail: '创建或加入房间，与线上棋友对弈', status: '进入大厅', icon: 'globe' },
   { key: 'lan', title: '局域网对弈', detail: '连接同一局域网内的房间服务', status: '即将开放', icon: 'wifi' },
+  { key: 'ai', title: 'AI 对战', detail: '正常揭棋或随机全明，查看 AI 候选着法', status: '选择执方', icon: 'cpu' },
   { key: 'local', title: '双人对弈', detail: '两位玩家在同一设备轮流落子', status: '红方先行', icon: 'users' },
   { key: 'review', title: '复盘', detail: '逐手回看联网棋谱，续走或推演变着', status: '查看棋谱', icon: 'history' },
 ];
@@ -32,23 +33,28 @@ export default function JieqiScreen() {
   const { width } = useWindowDimensions();
   const [selected, setSelected] = useState<ModeKey>('local');
   const [plies, setPlies] = useState(0);
+  const [aiPlies, setAIPlies] = useState<number | null>(null);
   useFocusEffect(useCallback(() => {
     let active = true;
     loadLocalGame().then(game => { if (active) setPlies(game?.moves.length ?? 0); })
       .catch(() => { if (active) setPlies(0); });
+    loadAIGame().then(saved => { if (active) setAIPlies(saved?.game.moves.length ?? null); })
+      .catch(() => { if (active) setAIPlies(null); });
     return () => { active = false; };
   }, []));
   function openMode(mode: ModeKey) {
     setSelected(mode);
+    if (mode === 'ai') router.push('/jieqi/ai');
     if (mode === 'local') router.push('/jieqi/local');
     if (mode === 'online') router.push('/jieqi/online');
     if (mode === 'review') router.push('/jieqi/review');
   }
   const columns = width >= 900;
   const active = modes.find(item => item.key === selected) ?? modes[0];
-  const local = selected === 'local';
   const available = selected !== 'lan';
-  const action = local ? (plies ? '继续上一局' : '开始对弈') : active.status;
+  const progress = (key: ModeKey) => key === 'ai' ? aiPlies : key === 'local' ? plies || null : null;
+  const count = progress(selected);
+  const action = count !== null ? '继续上一局' : selected === 'local' ? '开始对弈' : active.status;
 
   return <View testID="jieqi-page" style={[styles.screen, { backgroundColor: palette.bg }]}>
     <ScrollView contentContainerStyle={[styles.pageContent, columns && styles.expandedPage]} showsVerticalScrollIndicator={false}>
@@ -65,7 +71,7 @@ export default function JieqiScreen() {
           </View>
           <View style={styles.heroCopy}>
             <Text accessibilityRole="header" style={[styles.heroTitle, { color: palette.heroText }]}>揭棋</Text>
-            <Text testID="jieqi-hero-detail" style={[styles.heroDetail, { color: palette.heroDetail }]}>{active.title} · {local && plies ? `已走 ${plies} 手` : active.status}</Text>
+            <Text testID="jieqi-hero-detail" style={[styles.heroDetail, { color: palette.heroDetail }]}>{active.title} · {count !== null ? `已走 ${count} 手` : active.status}</Text>
             <View testID="jieqi-hero-status" style={[styles.heroAction, { backgroundColor: palette.heroButton }]}>
               <Text style={[styles.heroActionText, { color: palette.heroButtonText }]}>{action}</Text>
               {available && <AppIcon name="chevron" size={14} color={palette.heroButtonText} />}
@@ -86,7 +92,7 @@ export default function JieqiScreen() {
               <View style={[styles.rowContent, index < modes.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.separator }]}>
                 <View style={styles.rowCopy}>
                   <Text style={[styles.rowTitle, { color: palette.text }]}>{item.title}</Text>
-                  <Text style={[styles.rowDetail, { color: palette.secondaryText }]}>{item.key === 'local' && plies ? `继续上一局 · 已走 ${plies} 手` : item.detail}</Text>
+                  <Text style={[styles.rowDetail, { color: palette.secondaryText }]}>{progress(item.key) !== null ? `继续上一局 · 已走 ${progress(item.key)} 手` : item.detail}</Text>
                 </View>
                 <AppIcon name={isSelected && !available ? 'check' : 'chevron'} size={isSelected ? 19 : 16} color={isSelected ? palette.accent : palette.secondaryText} />
               </View>

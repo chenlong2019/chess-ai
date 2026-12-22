@@ -80,7 +80,8 @@ try {
     assert.ok(mid.back > 0.99 && mid.front < 0.01, '移动途中应保持背面');
     const target = page.getByTestId('jieqi-capture-target');
     if (captured) {
-      assert.ok((await target.locator('img').getAttribute('src')).includes(captured), '移动途中保留目标的明暗状态');
+      const src = await target.locator('img').getAttribute('src');
+      assert.ok(src.replace(/\.[a-f0-9]{32}(?=\.png)/, '').includes(captured), '移动途中保留目标的明暗状态');
       const [cx, cy] = await center(target);
       assert.ok(Math.hypot(cx - tx, cy - ty) < 1, '被吃棋子应留在原位');
     } else assert.equal(await target.count(), 0);

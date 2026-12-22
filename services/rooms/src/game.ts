@@ -1,6 +1,7 @@
+import { DEFAULT_TIME_MS } from '../../../modules/jieqi-engine/ai/search.ts';
 import { deadline, nextClock, pauseClock, readClock, startClock, type Clock } from './clock.ts';
-import { JieqiReferee, moveForViewer } from './jieqi.ts';
-import { check, flag, hash, id, numberIn, opposite, point, win, type Color, type Fields } from './protocol.ts';
+import { JieqiReferee, moveForViewer, validateJieqiMove } from './jieqi.ts';
+import { check, flag, hash, id, nowMs, numberIn, opposite, point, win, type Color, type Fields, type Point } from './protocol.ts';
 import { Store, StorageError, type Header, type Move, type Outcome, type Snapshot } from './store.ts';
 
 const draw = '1/2-1/2';
@@ -42,6 +43,7 @@ export class Game {
   private state: State;
   private moves: Move[] = [];
   private readonly referee?: JieqiReferee;
+  private thinking?: AbortController;
   private verified = new Set<Color>();
   private drawCount = { red: 0, black: 0 };
   private offer: { side: Color; expires: number } | null = null;
@@ -108,6 +110,7 @@ export class Game {
 
   // The only state publication path. No step, clock switch or outcome becomes visible before commit.
   private save(next: State, at: number, move?: Move) {
+    this.cancelAI();
     try {
       const snapshot = this.snapshot(at, next, move);
       if (next.outcome && this.referee) snapshot.reviewDeal = this.referee.dealForReview();
@@ -188,6 +191,7 @@ export class Game {
   }
 
   disconnect(at: number) {
+    this.cancelAI();
     this.verified.clear();
     this.offer = null;
     if (this.fault || this.state.outcome || this.state.pausedAt !== null) return;
@@ -245,23 +249,54 @@ export class Game {
     }
   }
 
+  cancelAI() {
+    this.thinking?.abort();
+    this.thinking = undefined;
+  }
+
   private move(input: Fields, side: Color, at: number) {
     const { clock } = this.state;
     check(side === clock.turn, 'NOT_YOUR_TURN');
     check(input.step === this.moves.length + 1, 'BAD_STEP');
     const ai = input.ai === undefined ? false : flag(input.ai);
     check(!ai || this.header.settings.allowAI, 'AI_DISABLED');
-    const advanced = nextClock(clock, at);
-    const [from, to] = ai && this.referee ? this.referee.choose() : [point(input.from), point(input.to)];
+    const automatic = ai && !!this.referee;
+    const points = automatic ? null : [point(input.from), point(input.to)] as const;
     const claimedHash = this.referee ? undefined : hash(input.hash);
     const prevHash = hash(input.prevHash);
     const requestId = id(input.requestId);
-    check(from[0] !== to[0] || from[1] !== to[1], 'BAD_POINT');
+    if (points) check(points[0][0] !== points[1][0] || points[0][1] !== points[1][1], 'BAD_POINT');
+    if (this.referee) validateJieqiMove(input);
     if (prevHash !== this.hashAt(this.moves.length)) {
       this.dispute(input, at);
       check(false, 'HASH_MISMATCH');
     }
-    const judged = this.referee?.prepare(input, from, to, prevHash);
+    const commit = (time: number, from: Point, to: Point) => this.commit(input, side, time, from, to,
+      { prevHash, requestId, claimedHash, ai });
+    if (!points && this.referee) {
+      check(!this.thinking, 'RATE_LIMIT', 429);
+      const task = this.thinking = new AbortController();
+      const start = nowMs();
+      const timeMs = Math.max(0, Math.min(DEFAULT_TIME_MS, deadline(clock, this.header.settings).at - at - 80));
+      return this.referee.choose(timeMs, task.signal).then(([from, to]) => {
+        // No clock switch before the search finishes. A pause, replacement or other move invalidates it.
+        check(!task.signal.aborted && this.state.clock === clock, 'AI_CANCELLED');
+        const finished = at + (nowMs() - start);
+        this.tick(finished);
+        check(this.phase === 'playing' && !task.signal.aborted, 'GAME_OVER');
+        check(input.step === this.moves.length + 1 && this.hashAt(this.moves.length) === prevHash, 'BAD_STEP');
+        return commit(finished, from, to);
+      }).finally(() => { if (this.thinking === task) this.thinking = undefined; });
+    }
+    check(points, 'BAD_POINT');
+    return commit(at, ...points);
+  }
+
+  private commit(input: Fields, side: Color, at: number, from: Point, to: Point,
+    { prevHash, requestId, claimedHash, ai }: { prevHash: string; requestId: string; claimedHash?: string; ai: boolean }) {
+    const { clock } = this.state;
+    const advanced = nextClock(clock, at);
+    const judged = this.referee?.prepare(from, to, prevHash);
     const move: Move = {
       step: this.moves.length + 1, side, from, to, prevHash, requestId,
       hash: judged ? judged.hash : claimedHash!, ...(judged && { reveals: judged.reveals }),
@@ -297,6 +332,10 @@ export class Game {
     check(this.phase === 'playing', 'GAME_PAUSED');
     switch (input.type) {
       case 'MOVE': return this.move(input, side, at);
+      case 'CANCEL_AI':
+        check(this.referee && this.header.settings.allowAI, 'AI_DISABLED');
+        if (side === this.state.clock.turn && input.step === this.moves.length + 1) this.cancelAI();
+        return;
       case 'OFFER_DRAW':
         check(!this.offer, 'DRAW_PENDING');
         check(this.drawCount[side] < 2, 'DRAW_LIMIT');

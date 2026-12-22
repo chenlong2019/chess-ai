@@ -21,7 +21,7 @@ interface Harness {
   sent: Map<string, Fields[]>;
   peer: (id: string, nickname?: string) => Peer;
   guest: (id: string) => Guest;
-  cmd: (id: string, input: Fields, at?: number) => void;
+  cmd: (id: string, input: Fields, at?: number) => void | Promise<void>;
   messages: (id: string, type?: string) => Fields[];
   last: (id: string, type: string) => Fields;
 }
@@ -169,6 +169,82 @@ test('Jieqi masks live captures for both colors and spectators, then unlocks the
     assert.equal(captured((h.last(id, 'SYNC').moves as Fields[])[0]), id === 'guest' ? captured(first) : 'hidden');
     assert.doesNotMatch(JSON.stringify(h.messages(id)), /"(deal|reviewDeal|seed)"/);
   }
+});
+
+test('Jieqi search runs outside the event loop, charges its clock and deduplicates commands', async t => {
+  const h = harness({ allowAI: true }, 'jieqi');
+  t.after(() => h.store.close());
+  const { gameId } = started(h);
+  const input = { type: 'MOVE', gameId, step: 1, prevHash: jieqiInitialHash, requestId: 'ai1', ai: true };
+  for (const extra of [{ timeMs: 200 }, { from: [0, 0] }, { to: [0, 0] }, { hash: HASH0 }, { deal: [] }]) {
+    assert.throws(() => h.cmd('host', { ...input, ...extra }, 3050), /BAD_REQUEST/);
+  }
+  assert.throws(() => h.cmd('guest', input, 3050), /NOT_YOUR_TURN/);
+  assert.throws(() => h.cmd('host', { ...input, prevHash: HASH0 }, 3050), /HASH_MISMATCH/);
+  const task = h.cmd('host', input, 3100);
+  assert.ok(task instanceof Promise);
+  assert.equal(h.cmd('host', input, 3100), task);
+  assert.throws(() => h.cmd('host', { ...input, from: [1, 7] }, 3100), /REQUEST_CONFLICT/);
+  assert.throws(() => h.cmd('host', { ...input, requestId: 'again' }, 3100), /RATE_LIMIT/);
+  h.cmd('guest', { type: 'CHAT', text: '在想吗？', requestId: 'chat' }, 3100);
+  h.cmd('guest', { type: 'CANCEL_AI', gameId, step: 1, requestId: 'wrong-side' }, 3100);
+  assert.equal(h.last('host', 'CHAT').text, '在想吗？');
+  assert.equal(h.messages('guest', 'COMMIT').length, 0);
+  await task;
+  const result = h.last('host', 'COMMIT');
+  assert.equal(result.step, 1);
+  assert.equal(result.ai, true);
+  assert.equal(field(result.clock).turn, 'black');
+  assert.ok(Number(result.elapsedMs) > 100);
+  assert.equal(field(field(result.clock).usedMs).red, result.elapsedMs);
+  assert.doesNotMatch(JSON.stringify(h.messages('host')), /"(deal|own|enemy|enemyPublic|keys|before|branches)":/);
+  h.cmd('host', input, 4500);
+  assert.equal(h.messages('guest', 'COMMIT').length, 1);
+  assert.equal(h.last('host', 'COMMIT'), result);
+  const archive = h.store.read(gameId, String(h.last('host', 'BEGIN').readToken), Date.now(), 'jieqi', 'host');
+  assert.deepEqual(archive.aiSteps, [1]);
+  assert.deepEqual(archive.moveTimesMs, [result.elapsedMs]);
+});
+
+test('Jieqi search never commits after cancellation, manual play, disconnect, replacement, resignation or timeout', async t => {
+  for (const reason of ['cancel', 'manual', 'disconnect', 'replace', 'resign', 'timeout']) {
+    const h = harness({ allowAI: true, stepSeconds: 5, overtimeSeconds: 0 }, 'jieqi');
+    t.after(() => h.store.close());
+    const { gameId } = started(h);
+    const input = { type: 'MOVE', gameId, step: 1, prevHash: jieqiInitialHash, requestId: 'ai1', ai: true };
+    const task = h.cmd('host', input, 3100);
+    assert.ok(task instanceof Promise);
+    if (reason === 'cancel') h.cmd('host', { type: 'CANCEL_AI', gameId, step: 1, requestId: 'cancel' }, 3110);
+    if (reason === 'manual') h.cmd('host', { ...input, requestId: 'manual', ai: false, from: [1, 7], to: [1, 0] }, 3110);
+    if (reason === 'disconnect') h.room.disconnect(h.peer('guest'), 3110);
+    if (reason === 'replace') h.room.join({ ...h.peer('host') }, { type: 'RESUME', gameId,
+      resumeToken: h.last('host', 'JOINED').resumeToken }, 3110);
+    if (reason === 'resign') h.cmd('guest', { type: 'RESIGN', gameId, requestId: 'end' }, 3110);
+    if (reason === 'timeout') h.room.tick(8000);
+    await assert.rejects(task, /AI_CANCELLED/);
+    assert.equal(h.messages('host', 'COMMIT').length, reason === 'manual' ? 1 : 0, reason);
+    if (reason === 'timeout') assert.equal(field(h.last('host', 'FINISH').outcome).reason, 'step_timeout');
+    if (reason === 'disconnect') assert.equal(h.room.phase, 'paused');
+  }
+});
+
+test('Jieqi failed AI storage does not advance the board and near-deadline play stays legal', async t => {
+  const h = harness({ allowAI: true, stepSeconds: 5, overtimeSeconds: 0 }, 'jieqi');
+  t.after(() => h.store.close());
+  const { gameId } = started(h);
+  const input = { type: 'MOVE', gameId, step: 1, prevHash: jieqiInitialHash, requestId: 'ai1', ai: true };
+  const save = t.mock.method(h.store, 'save', () => { throw new StorageError('STORAGE_UNAVAILABLE'); });
+  const task = h.cmd('host', input, 7920);
+  assert.ok(task instanceof Promise);
+  await assert.rejects(task, /STORAGE_UNAVAILABLE/);
+  assert.equal(h.messages('host', 'COMMIT').length, 0);
+  assert.equal(h.room.phase, 'storage');
+  save.mock.restore();
+  h.room.tick(10000);
+  await h.cmd('host', input, 10001);
+  assert.equal(h.last('host', 'COMMIT').step, 1);
+  assert.deepEqual(h.last('guest', 'COMMIT').from, [1, 7]);
+  assert.equal(field(h.last('guest', 'COMMIT').reveals).captured, 'hidden');
 });
 
 test('Jieqi server adjudicates threefold repetition atomically without waiting for END_OK', t => {

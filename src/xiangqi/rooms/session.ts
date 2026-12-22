@@ -151,7 +151,8 @@ export class RoomSession {
     const next = { ...this.snapshot, ...change };
     if (next.connection !== 'online' || next.role !== 'player' || !next.settings.allowAI || next.error ||
         next.game?.phase !== 'playing' || next.game.gameId !== this.snapshot.game?.gameId ||
-        (next.aiMode === 'once' && (next.submitting || next.side !== next.board.turn))) next.aiMode = null;
+        (next.aiMode === 'once' && (next.side !== next.board.turn ||
+          (next.submitting && next.board.variant !== 'jieqi')))) next.aiMode = null;
     this.snapshot = next;
     for (const listener of this.listeners) listener();
   }
@@ -161,6 +162,10 @@ export class RoomSession {
 
   setAI(aiMode: RoomSnapshot['aiMode']) {
     if (aiMode === 'once' && !this.myTurn) return;
+    const { board, submitting, game } = this.snapshot;
+    if (!aiMode && this.snapshot.aiMode && submitting && board.variant === 'jieqi' && game) {
+      void this.run({ type: 'CANCEL_AI', gameId: game.gameId, step: game.step + 1 }, true);
+    }
     this.patch({ aiMode, error: '' });
   }
 
@@ -400,6 +405,7 @@ export class RoomSession {
     try { await this.command(message); }
     catch (error) {
       const code = error instanceof RoomsError ? error.code : 'NETWORK';
+      if (code === 'AI_CANCELLED' && message.type === 'MOVE' && message.ai) return;
       if (this.service.variant === 'jieqi' && message.type === 'MOVE' && ['HASH_MISMATCH', 'BAD_STEP', 'TIMEOUT'].includes(code)) {
         this.requestSync(true);
         return;
@@ -911,7 +917,10 @@ export class RoomSession {
     this.patch({ submitting: true, error: '' });
     try { await this.run(payload); }
     finally {
-      if (this.snapshot.game?.gameId === game.gameId) this.patch({ submitting: false });
+      if (this.snapshot.game?.gameId === game.gameId) {
+        // Jieqi computes after submission. Keep the stop button available until commit or failure.
+        this.patch({ submitting: false, ...(ai && this.snapshot.aiMode === 'once' && { aiMode: null }) });
+      }
     }
   }
 

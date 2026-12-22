@@ -52,8 +52,8 @@ export function useRoomAI(session: RoomSession | null, snapshot: RoomSnapshot, p
       }
     }
     // Keep automatic replies readable, and leave time to interrupt between plies.
-    const timer = setTimeout(() => void play(), Math.min(board.variant === 'jieqi' ? 750 : aiMode === 'auto' ? 600 : 80, remaining() / 4));
+    const timer = setTimeout(() => void play(), Math.min(aiMode === 'auto' ? 600 : 80, remaining() / 4));
     return () => { clearTimeout(timer); controller.abort(); };
   }, [active, aiMode, board, engine, gameId, session, timeMs]);
-  return active;
+  return active || (board.variant === 'jieqi' && !!aiMode && snapshot.submitting && snapshot.side === board.turn);
 }

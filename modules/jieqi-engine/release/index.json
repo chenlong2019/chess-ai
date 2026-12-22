@@ -1,0 +1,50 @@
+[
+  {
+    "version": "1.0.0",
+    "note": "揭棋首次双实现，按揭子概率评估，最多搜索两层，默认每步 1000 毫秒",
+    "builtAt": "2026-12-22T02:44:57.639Z",
+    "platform": "win32",
+    "arch": "x64",
+    "source": {
+      "kind": "working-tree",
+      "baseCommit": "ec0e3417240023f11ddd115423abaeec80851958"
+    },
+    "sourceSha256": "0868c516132fe75e87e3649aeca86c1a81e020bc6978ab294242602ca42c9161",
+    "sha256": {
+      "jieqi.mjs": "140fa0a9e40c641e5fa5224ab4f494a1eb12cba708049d8aed6176ea7af2a253",
+      "jieqi-ai.exe": "ffa4cee6e5a7a44d71750f755567b2a578bbac991ce76d497b48ce3008652f3f"
+    }
+  },
+  {
+    "version": "2.0.0",
+    "note": "概率加权迭代加深、选择性搜索、置换表、战术延伸与候选深度，默认每步 1000 毫秒",
+    "builtAt": "2026-12-22T04:26:39.007Z",
+    "platform": "win32",
+    "arch": "x64",
+    "source": {
+      "kind": "working-tree",
+      "baseCommit": "ec0e3417240023f11ddd115423abaeec80851958"
+    },
+    "sourceSha256": "ab40ce459a74933844e9deac9547687ebdb669bf9faf2e8b7787fc2c38e3a453",
+    "sha256": {
+      "jieqi.mjs": "7ef87a064ce12e9ef1582acad4bd9a23429f561e6e51cc4a4e1242ad2aa2bdd8",
+      "jieqi-ai.exe": "797b41b0cf3376766fed9506d29b1e0720f4917c9fc403f9dc25239a071d8110"
+    }
+  },
+  {
+    "version": "2.1.0",
+    "note": "随机全明开局与全宽迭代加深，保留全部合法应手并复核三手胜着，士象基准分保持不变",
+    "builtAt": "2026-12-22T05:11:15.012Z",
+    "platform": "win32",
+    "arch": "x64",
+    "source": {
+      "kind": "working-tree",
+      "baseCommit": "ec0e3417240023f11ddd115423abaeec80851958"
+    },
+    "sourceSha256": "952ba03d9a79e3267d7ea8c728c5fa66169c3c1b92bb86e029cced3d305faea7",
+    "sha256": {
+      "jieqi.mjs": "5de408375431731cfe39b56c9e56221a310578a612858cacb3cd03dfc1c43e1d",
+      "jieqi-ai.exe": "9bd4758948b3a6da4ad3931e9fd7f19e8d57a2873a12cabf1959a250ad54fed8"
+    }
+  }
+]

@@ -1,0 +1,34 @@
+[
+  {
+    "version": "0.9.0",
+    "note": "历史基线，残局表与重复局面搜索大改前的版本（b6b91d0）",
+    "builtAt": "2026-12-22T02:44:54.407Z",
+    "platform": "win32",
+    "arch": "x64",
+    "source": {
+      "kind": "git",
+      "commit": "b6b91d0ce0a4bbc0f15a365de1247f2ab2ae0100"
+    },
+    "sourceSha256": "fbfdf224b8391af54fb5b9aaa26012fc371c97048083f0b9f34cd539b93fee80",
+    "sha256": {
+      "xiangqi.mjs": "8eb99e11649afd657273c188e0503fb264adece5801349c1fa7b4e1f62fa5b76",
+      "chess-cpp.exe": "4c8cbdd8b28dbf7ac5a5e526c71e3f81a9e2defaa0b88900bf64b97b172a255f"
+    }
+  },
+  {
+    "version": "1.0.0",
+    "note": "当前自研象棋引擎，含重复局面判定、残局表搜索及短时搜索修正",
+    "builtAt": "2026-12-22T02:45:27.047Z",
+    "platform": "win32",
+    "arch": "x64",
+    "source": {
+      "kind": "working-tree",
+      "baseCommit": "ec0e3417240023f11ddd115423abaeec80851958"
+    },
+    "sourceSha256": "dd57400714bab711edd49661121f871587d748e6d6d28816c62374de1fa299ba",
+    "sha256": {
+      "xiangqi.mjs": "677e27a2752df50274beec4da9b186d658cf7cef592ebe20ef3376abe5c99a78",
+      "chess-cpp.exe": "093bde58aa42459e9428eb40634df435a7109c6cda6c80ea7c05792aaaf2987f"
+    }
+  }
+]
