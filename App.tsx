@@ -16,6 +16,7 @@ import type { GridPoint, PieceColor } from './src/xiangqi/types';
 import { encode } from './src/xiangqi/setup';
 import { SetupEditor } from './src/xiangqi/SetupEditor';
 import { CheckNotice } from './src/xiangqi/render/CheckNotice';
+import { CommentaryPanel, CommentaryToggle } from './src/xiangqi/render/Commentary';
 import { Board } from './src/xiangqi/render/BoardSurface';
 import { BoardWorkspace } from './src/xiangqi/render/BoardWorkspace';
 import { useFullscreenBoard } from './src/xiangqi/render/useFullscreenBoard';
@@ -251,13 +252,17 @@ function BoardScreen({children,bar,display}:{children:ReactNode;bar:ReactNode;di
   const notice=game.finished && game.checkNotice==='将军' ? null : game.checkNotice;
   const title=game.settings.red===game.settings.black ? (game.settings.red==='human'?'双人对弈':'AI 自弈') : '人机对弈';
   const status=hold?'已暂停':game.engineError?`${engineLabels[game.engine]} 引擎不可用`:game.status;
-  const header=<View style={[styles.header,roomy && styles.tabletHeader,split && styles.railHeader]}>
+  const headerWidth=split ? layout.railWidth : layout.width - (roomy ? 48 : 32);
+  const compactTitle=headerWidth < 410 * layout.fontScale;
+  const narrowTitle=headerWidth < 280 * layout.fontScale;
+  const header=<View style={[styles.header,roomy && styles.tabletHeader,split && styles.railHeader,narrowTitle && {gap:4}]}>
     <Pressable accessibilityRole="button" accessibilityLabel={fromEndgame?'返回残局练习':'首页'} style={styles.iconButton}
       onPress={()=>fromEndgame ? router.canGoBack() ? router.back() : router.replace('/endgames') : router.replace('/')}><AppIcon name="back" color={palette.accent}/></Pressable>
-    <View style={[styles.boardTitle,split && styles.stackedTitle]}>
-      <Text style={styles.heading}>{title}</Text>
+    <View style={[styles.boardTitle,(split || compactTitle) && styles.stackedTitle]}>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.heading,narrowTitle && {fontSize:18}]}>{title}</Text>
       <Text numberOfLines={split ? 2 : 1} style={[styles.status,roomy && styles.tabletStatus]}>{status}{roomy && ` · 第 ${game.length} 手`}</Text>
     </View>
+    <CommentaryToggle enabled={game.settings.commentary === true} compact={compactTitle} onPress={game.toggleCommentary}/>
     <FlipBoardButton/>
   </View>;
   const showAnalysis=game.showCandidatePanel || game.showHints;
@@ -285,7 +290,9 @@ function BoardScreen({children,bar,display}:{children:ReactNode;bar:ReactNode;di
       panel={height=><ScrollView style={styles.panelScroll} contentContainerStyle={[
         styles.detailsContent, roomy && styles.tabletContent, split && styles.railContent,
       ]}>
-        {roomy ? <MatchPlayers stacked={split}/> : <View style={styles.gameInfo}>
+        {roomy && <MatchPlayers stacked={split}/>}
+        {game.commentary && <CommentaryPanel content={game.commentary}/>}
+        {!roomy && <View style={styles.gameInfo}>
           <Text style={[styles.recordTitle,{flexShrink:1}]}>{playerInfo}</Text>
           <Text style={styles.status}>第 {game.length} 手</Text></View>}
         {children}
@@ -910,7 +917,7 @@ export function PreferencesScreen(){
         {columns && <Text style={[styles.sectionTitle,{minHeight:38}]}>棋盘与声音</Text>}
         <View style={styles.group}>
           {([['soundEffects','行棋音效','volume'],['music','背景音乐','music'],['showTargets','合法落点','target'],
-            ['showScore','显示评分','chart'],['flipped','黑方在下','flip']] as const).map(([key,label,icon])=>{
+            ['showScore','显示评分','chart'],['commentary','AI 解说','commentary'],['flipped','黑方在下','flip']] as const).map(([key,label,icon])=>{
             const enabled=game.settings[key]??key==='showTargets';
             return <View key={key} style={styles.settingRow}><AppIcon name={icon} color={palette.secondaryText} size={21}/>
               <Text style={styles.settingLabel}>{label}</Text><Switch accessibilityLabel={label} value={enabled}
@@ -1931,6 +1938,8 @@ export default function App() {
                 change={candidatePanel=>setDraft({...draft,candidatePanel})}/>
               <Choice label="显示评分" options={['开','关']} value={draft.showScore}
                 change={showScore=>setDraft({...draft,showScore})}/>
+              <Choice label="AI 解说" options={['开','关']} value={draft.commentary === true}
+                change={commentary=>setDraft({...draft,commentary})}/>
               <Choice label="走法提示" options={['开', '关']} value={draft.hints}
                 change={hints => setDraft({ ...draft, hints })} />
               {draft.red!==draft.black && gameEngine(draft, side)!=='js' && <PonderSetting enabled={draft.ponder===true}

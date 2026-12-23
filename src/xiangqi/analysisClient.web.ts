@@ -110,12 +110,17 @@ export async function requestPikafishCandidate(input: Input, move: string, signa
 /** Web has a dedicated engine pool for the deeper single-PV score search. */
 export const supportsPikafishScore = true;
 
-export async function requestPikafishScore(input: Input, signal: AbortSignal): Promise<{score: number; depth: number}> {
+export async function requestPikafishEvaluation(input: Input, signal: AbortSignal) {
   const budget = pikafishScoreMs();
   const reply = await pikafishService(pikafishRequestBody(input, {pool: 'score', timeMs: budget}), signal);
   const result = pikafishMoveResult(reply, input, budget);
   if (!result.best) throw Error('Pikafish 未返回评分');
-  return {score: result.best.score, depth: result.best.depth};
+  return result.best;
+}
+
+export async function requestPikafishScore(input: Input, signal: AbortSignal) {
+  const {score, depth} = await requestPikafishEvaluation(input, signal);
+  return {score, depth};
 }
 
 export async function requestReviewSearch(input: Input, signal: AbortSignal): Promise<Jobs['move']> {

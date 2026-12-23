@@ -1,5 +1,5 @@
 import type { Input, Jobs } from './analysisJobs';
-import { requestAnalysis, requestPikafish, requestPikafishCandidate, requestPikafishHints, requestPikafishQuickScan, requestPikafishScore, requestReviewSearch, supportsCandidateScheduler, supportsPikafishScore, usesCpp, usesPikafish } from './analysisClient';
+import { requestAnalysis, requestPikafish, requestPikafishCandidate, requestPikafishHints, requestPikafishQuickScan, requestPikafishEvaluation, requestReviewSearch, supportsCandidateScheduler, supportsPikafishScore, usesCpp, usesPikafish } from './analysisClient';
 import { runCandidateScheduler, type SchedulerRow } from './candidateScheduler';
 import type { HintRow } from './pikafishReply';
 import type { RankedMove } from './candidateMoves';
@@ -105,7 +105,7 @@ export async function runEngineCandidateAnalysis(
   }, signal);
 }
 
-export interface AnalysisScore { score: number; depth: number }
+export interface AnalysisScore { score: number; depth: number; fx: number; fy: number; tx: number; ty: number }
 
 /**
  * True when the score line has its own single-PV search rather than reusing
@@ -126,7 +126,7 @@ export function hasIndependentScore(choice: AnalysisEngine): boolean {
  */
 export async function requestAnalysisScore(choice: AnalysisEngine, input: Input, signal: AbortSignal): Promise<AnalysisScore | null> {
   if (!hasIndependentScore(choice)) return null;
-  return requestPikafishScore(input, signal);
+  return requestPikafishEvaluation(input, signal);
 }
 
 export function analysisEngineName(choice: AnalysisEngine): string {

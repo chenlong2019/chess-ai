@@ -124,7 +124,7 @@ export const supportsPikafishScore = usesPikafish && !!engine &&
   typeof engine.searchPikafishScore === 'function';
 
 /** Same single-PV, position-only score search as the web service's score pool. */
-export async function requestPikafishScore(input: Input, signal: AbortSignal): Promise<{score: number; depth: number}> {
+export async function requestPikafishEvaluation(input: Input, signal: AbortSignal) {
   if (!engine || !supportsPikafishScore) throw Error('当前设备未安装独立的 Pikafish 评分引擎');
   if (signal.aborted) throw Error('Search cancelled');
   const transport = scoreTransport(engine);
@@ -137,10 +137,15 @@ export async function requestPikafishScore(input: Input, signal: AbortSignal): P
     if (signal.aborted || data.error === 'cancelled') throw Object.assign(Error('Search cancelled'), {name:'AbortError'});
     const result = pikafishMoveResult(data, input, budget);
     if (!result.best) throw Error('Pikafish 未返回评分');
-    return {score: result.best.score, depth: result.best.depth};
+    return result.best;
   } finally {
     signal.removeEventListener('abort', cancel);
   }
+}
+
+export async function requestPikafishScore(input: Input, signal: AbortSignal) {
+  const {score, depth} = await requestPikafishEvaluation(input, signal);
+  return {score, depth};
 }
 
 /** MultiPV candidate ranking from Pikafish, used by the candidate panel. */

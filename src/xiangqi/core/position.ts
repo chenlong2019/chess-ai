@@ -34,6 +34,7 @@ export interface Settings extends EngineSettings {
   hints: boolean;
   candidatePanel: boolean;
   showScore: boolean;
+  commentary?: boolean;
   predictionArrow: boolean;
   ponder?: boolean;
   music: boolean;
@@ -293,7 +294,7 @@ export function gameAtPly(line: Game, ply: number | null) {
 
 export const defaultSettings: Settings = {
   ...engineSettings(), analysisEngine: 'auto' as const, red: 'human', black: 'ai', moveTimeMs: defaultMoveTimeMs, cppThreads: 'auto',
-  hints: false, candidatePanel: false, showScore: false, predictionArrow: false,
+  hints: false, candidatePanel: false, showScore: false, commentary: false, predictionArrow: false,
   music: false, soundEffects: true, cloudOpening: false, cloudEndgame: false,
 };
 

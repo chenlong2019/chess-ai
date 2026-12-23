@@ -13,7 +13,8 @@ import { cloudBookPhase } from './cloudBook';
 import type { EndgameLookup } from './endgame/library';
 import { supportsTablebase } from './endgame/tablebase';
 import { effectiveMoveTimeMs, quickMoveMs, selfplayDelayMs, waitForTurnTime } from './moveTime';
-import { analysisEngineName, analysisEngineSetting, hasIndependentScore, requestAnalysisScore, runEngineCandidateAnalysis, type AnalysisEngine } from './analysisEngine';
+import { analysisEngineName, analysisEngineSetting, hasIndependentScore, runEngineCandidateAnalysis, type AnalysisEngine } from './analysisEngine';
+import { useGameScore } from './useGameScore';
 import { engineLabels, engineSettings, gameEngine, searchGameMove, usesOpeningBooks } from './gameEngine';
 import { deepenHint } from './hintSearch';
 import { formatHint, rankCandidates, type HintResult, type RankedMove } from './candidateMoves';
@@ -130,28 +131,6 @@ export function useGame(externallyPaused: boolean, localEndgame?: Lookup) {
     return () => { active = false; clearTimeout(timer); controller.abort(); };
   }, [board, banned, paused, firstMove, turn, analysisNeeded, analysisChoice, searchPosition, computer, selfplay,
     moveBudget, game.history]);
-
-  // A dedicated single-PV search for the on-board score: only the current
-  // position is evaluated, at its own budget (default 1000 ms -> ~20 layers).
-  // This is the reference value that can later judge another engine's moves.
-  const [score, setScore] = useState<{
-    position: typeof searchPosition; score: number; depth: number;
-  } | null>(null);
-  useEffect(() => {
-    if (paused || !firstMove || !game.settings.showScore || !independentScore) return;
-    let active = true;
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        const result = await requestAnalysisScore(analysisChoice, {board, banned, red: turn === 'red',
-          history: game.history.map(step => step.hash),
-          reversible: reversibleHistory(board, turn, game.history)}, controller.signal);
-        if (active && result) setScore({position: searchPosition, ...result});
-      } catch { /* Keep the previous score when a speculative search fails. */ }
-    }, computer && !selfplay ? 0 : 245);
-    return () => { active = false; clearTimeout(timer); controller.abort(); };
-  }, [board, banned, paused, firstMove, turn, game.settings.showScore, independentScore, analysisChoice,
-    searchPosition, computer, selfplay, game.history]);
 
   const [hint, setHint] = useState<(HintResult & { position: typeof searchPosition }) | null>(null);
   const hintRetry = manualHint ? hintRequest.retry : 0;
@@ -388,6 +367,9 @@ export function useGame(externallyPaused: boolean, localEndgame?: Lookup) {
   function flipBoard() {
     setGame(current => ({ ...current, settings: { ...current.settings, flipped: !current.settings.flipped } }));
   }
+  function toggleCommentary() {
+    setGame(current => ({ ...current, settings: { ...current.settings, commentary: !current.settings.commentary } }));
+  }
   function setAnalysisEngine(analysisEngine: AnalysisEngine) {
     setGame(current => ({ ...current, settings: { ...current.settings, analysisEngine } }));
   }
@@ -449,6 +431,12 @@ export function useGame(externallyPaused: boolean, localEndgame?: Lookup) {
     if (draw) return '和棋';
     return boardNotice(pieces,rules,turn,bans,!!legalMove,inCheck);
   }, [game.resigned, draw, legalMove, inCheck, pieces, turn, bans, rules]);
+  const {score, commentary} = useGameScore({position:searchPosition, pieces, rules, bans, banned,
+    enabled:game.settings.commentary === true && cursor === null, showScore:game.settings.showScore && independentScore,
+    paused:paused || background, delay:computer && !selfplay ? 0 : 245,
+    finish:game.resigned ? (game.resigned === 'red' ? 'red-resigned' : 'black-resigned') : draw ? 'draw'
+      : legalMove ? undefined : checkNotice === '绝杀' ? 'mate' : checkNotice === '困毙' ? 'stalemate' : 'no-permitted-move',
+  });
   useGameAudio(line.settings.music, line.settings.soundEffects, line.sound, cursor === null && checkNotice === '绝杀');
   const status = game.resigned ? (game.resigned==='red'?'黑方胜 · 红方认输':'红方胜 · 黑方认输') : draw ? '和棋 · ' + ({threefold:'三次重复局面','60 non-capture plies':'连续60手未吃子','no attacking material':'双方均无攻击子力'}[draw]) : !firstMove ? (turn === 'red' ? '黑方胜' : '红方胜') + (checkNotice ? ' · ' + side + '被' + checkNotice : '')
     : computer ? side + '思考中…' : inCheck ? side + '被将军，请应将' : side + '走棋';
@@ -486,7 +474,7 @@ export function useGame(externallyPaused: boolean, localEndgame?: Lookup) {
     engine, startEndgame, engineError: computer && !paused && failure?.position === searchPosition ? failure.message : null,
     rematch: selfplay && cursor === null && !firstMove && line.settings.redEngine !== line.settings.blackEngine
       ? () => { setCursor(null); setGame(rematchWithSwappedEngines(line)); } : null,
-    retry: () => { setFailure(null); setAttempt(n => n+1); }, setAnalysisEngine,
+    retry: () => { setFailure(null); setAttempt(n => n+1); }, setAnalysisEngine, commentary, toggleCommentary,
     length: line.history.length, notation, annotations:line.annotations, setAnnotation, lastName: notation[game.history.length - 1]?.name,
     status: invalidMove?.board===board && firstMove ? (inCheck?'请先应将':'不符合走棋规则') :
       bans.size ? status + ' · ' + [...new Set(bans.values())].join('/') + '须变着' : status, apply, undo, flipBoard,
