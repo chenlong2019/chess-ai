@@ -77,7 +77,7 @@
     "records:serve": "node scripts/serve-selfplay.mjs",
     "rooms:serve": "node scripts/start-rooms.mjs",
     "rooms:test": "node --test services/rooms/test/*.test.ts scripts/test-metro-room-proxy.mjs",
-    "jieqi:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test modules/jieqi-engine/*.test.mjs",
+    "jieqi:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test modules/jieqi-engine/*.test.mjs scripts/test-jieqi-archive.mjs",
     "jieqi:compare": "node modules/jieqi-engine/compare.mjs",
     "jieqi:bench": "node modules/jieqi-engine/bench.mjs",
     "jieqi:build": "cmake -S modules/jieqi-engine -B modules/jieqi-engine/build/release -DCMAKE_BUILD_TYPE=Release && cmake --build modules/jieqi-engine/build/release --config Release",

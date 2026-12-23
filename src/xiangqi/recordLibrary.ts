@@ -21,13 +21,11 @@ export function setRecordLibraryScope(scope: string | null) {
   void (next ? AsyncStorage.setItem(scopeKey, next) : AsyncStorage.removeItem(scopeKey)).catch(() => {});
 }
 
-async function currentScope() {
+export async function getRecordLibraryScope() {
   if (activeScope !== undefined) return activeScope;
-  try {
-    activeScope = (await AsyncStorage.getItem(scopeKey))?.trim() || '';
-  } catch {
-    activeScope = '';
-  }
+  const stored = await AsyncStorage.getItem(scopeKey).catch(() => null);
+  // Login or logout during the read takes precedence over a cached identity.
+  activeScope ??= stored?.trim() || '';
   return activeScope;
 }
 
@@ -87,7 +85,7 @@ async function claimLegacyRecords(scope: string, target: SQLiteDatabase) {
 }
 
 async function database() {
-  const scope = await currentScope();
+  const scope = await getRecordLibraryScope();
   if (connection?.scope === scope) {
     return connection.db.catch(error => {
       if (connection?.scope === scope) connection = undefined;

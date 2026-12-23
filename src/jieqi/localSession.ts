@@ -22,8 +22,21 @@ let pending = Promise.resolve();
 
 // 按实走对象关联报告，悔棋后仍能找到保留那一手的分析。只将最后一手随局面写入存档。
 const reports = new WeakMap<Move, AIReply>();
+// 复盘只需实走的 AI 手数和用时。按着法对象关联，悔棋、换边或手动接管都不会错标。
+const timings = new WeakMap<Move, number | null>();
 export function rememberReply(move: Move, reply: AIReply) {
-  if (move.from === reply.best.from && move.to === reply.best.to) reports.set(move, reply);
+  if (move.from !== reply.best.from || move.to !== reply.best.to) return;
+  reports.set(move, reply);
+  timings.set(move, reply.analysis?.elapsedMs ?? null);
+}
+
+export function aiTurns(game: Game) {
+  const turns: [number, number | null][] = [];
+  game.moves.forEach((move, i) => {
+    const elapsed = timings.get(move);
+    if (elapsed !== undefined) turns.push([i + 1, elapsed]);
+  });
+  return turns;
 }
 
 export function reportFor(game: Game) {
@@ -33,10 +46,12 @@ export function reportFor(game: Game) {
 function saveWithReport(game: Game, ai: LocalAISettings) {
   const raw = saveAIMatch(game, ai);
   const reply = reportFor(game);
+  const turns = aiTurns(game);
   const engines = ai.engines && (ai.engines.red !== 'auto' || ai.engines.black !== 'auto') ? ai.engines : undefined;
-  if (!ai.controls && !reply?.analysis && !engines) return raw;
+  if (!ai.controls && !turns.length && !engines) return raw;
   const report = reply?.analysis ? { engine: reply.engine, analysis: reply.analysis } : undefined;
-  return JSON.stringify({ ...JSON.parse(raw), engines, controls: ai.controls, paused: ai.paused || undefined, report });
+  return JSON.stringify({ ...JSON.parse(raw), engines, controls: ai.controls, paused: ai.paused || undefined,
+    turns: turns.length ? turns : undefined, report });
 }
 
 // Preferences survive the end of a game. An unfinished game always uses its
@@ -82,12 +97,19 @@ export async function loadAIGame() {
   if (!raw) return null;
   const saved = restoreAIMatch(raw);
   if (!saved) return null;
-  const { controls, paused, report, engines } = JSON.parse(raw);
+  const { controls, paused, report, engines, turns } = JSON.parse(raw);
   const ai: LocalAISettings = saved.ai;
   ai.engines = readEngines(engines);
   if (typeof controls?.red === 'boolean' && typeof controls?.black === 'boolean') {
     ai.controls = { red: controls.red, black: controls.black };
     ai.paused = controls.red && controls.black && paused === true;
+  }
+  if (Array.isArray(turns)) for (const entry of turns) {
+    if (!Array.isArray(entry)) continue;
+    const [ply, ms] = entry;
+    if (Number.isInteger(ply) && ply > 0 && ply <= saved.game.moves.length && (ms === null || (Number.isFinite(ms) && ms >= 0))) {
+      timings.set(saved.game.moves[ply - 1], ms);
+    }
   }
   const last = saved.game.moves.at(-1);
   if (last && (report?.engine === 'C++' || report?.engine === 'TypeScript')) {

@@ -25,7 +25,7 @@ const modes: Mode[] = [
   { key: 'lan', title: '局域网对弈', detail: '连接同一局域网内的房间服务', status: '即将开放', icon: 'wifi' },
   { key: 'ai', title: 'AI 对战', detail: '正常揭棋或随机全明，查看 AI 候选着法', status: '选择执方', icon: 'cpu' },
   { key: 'local', title: '双人对弈', detail: '两位玩家在同一设备轮流落子', status: '红方先行', icon: 'users' },
-  { key: 'review', title: '复盘', detail: '逐手回看联网棋谱，续走或推演变着', status: '查看棋谱', icon: 'history' },
+  { key: 'review', title: '复盘', detail: '回看 AI 与联网对局，续走或推演变着', status: '查看棋谱', icon: 'history' },
 ];
 
 export default function JieqiScreen() {

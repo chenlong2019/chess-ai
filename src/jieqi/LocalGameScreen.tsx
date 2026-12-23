@@ -13,6 +13,7 @@ import { CheckNotice } from '../xiangqi/render/CheckNotice';
 import { SoundEffectsContext, useGameAudio } from '../xiangqi/useGameAudio';
 import { AICandidates, CandidateSheet } from './AICandidates';
 import { AIControlSheet, AISetup } from './AISetup';
+import { archiveAIGame } from './archive';
 import { CaptureRow } from './CapturedPieces';
 import { engines, type EnginePair } from './engineOptions';
 import { GameDialog, type Dialog } from './GameDialog';
@@ -92,6 +93,7 @@ function Match({ initial }: { initial: Session }) {
   const [notice, setNotice] = useState('');
   const [dialog, setDialog] = useState<MatchDialog | null>(initial.setup ? 'setup' : null);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [archive, setArchive] = useState<{ id: string; failed?: boolean } | null>(null);
   const [searchFailed, setSearchFailed] = useState(false);
   const failSearch = useCallback(() => setSearchFailed(true), []);
   const [feedback, setFeedback] = useState<ReturnType<typeof moveFeedback>>();
@@ -135,6 +137,11 @@ function Match({ initial }: { initial: Session }) {
     setMotion(move ?? null);
     setGame(next ?? createGame());
     setDialog(next?.result ? 'result' : null);
+    if (next?.result && settings) {
+      const { id, saved } = archiveAIGame(next, settings);
+      setArchive({ id });
+      void saved.catch(() => setArchive(current => current?.id === id ? { id, failed: true } : current));
+    } else setArchive(null);
     save(next, settings);
   }, [ai, save]);
   const cancelAI = useAIReply(game, thinking && !motion && !feedback?.label ? ai?.timeMs : undefined, engine, update, failSearch);
@@ -183,6 +190,12 @@ function Match({ initial }: { initial: Session }) {
     update(null);
   }
 
+  function review() {
+    if (!archive || !result) return;
+    setDialog(null);
+    router.push({ pathname: '/jieqi/review', params: { id: archive.id } });
+  }
+
   function startAI(settings: LocalAISettings) {
     cancelAI();
     setFlipped(settings.side === 'black');
@@ -195,7 +208,8 @@ function Match({ initial }: { initial: Session }) {
     setDialog(next);
   }
 
-  const warning = saveFailed ? '本机保存失败，进度可能丢失' : notice || (selected != null && !targets.length ? '无合法落点，请换子' : '');
+  const warning = archive?.failed ? '棋谱未保存，仍可复盘本局' : saveFailed ? '本机保存失败，进度可能丢失'
+    : notice || (selected != null && !targets.length ? '无合法落点，请换子' : '');
   const hidden = (side: Side) => board.filter(p => p?.side === side && p.hidden).length;
   const title = result ? resultTitle(result) : searchFailed ? `${current} AI 已停止` : aiTurn ? `${current} AI${selfPlay || !thinking ? '' : ' 思考中'}`
     : `${current}${player ? ' · 你' : ''}${check ? '应将' : '走棋'}`;
@@ -257,20 +271,22 @@ function Match({ initial }: { initial: Session }) {
   const bar = <View style={[styles.tools, { backgroundColor: palette.surface }]}>
     {tools.map(([key, name, icon]) => {
       if (key === 'settings' && !ai) return null;
-      const disabled = (key === 'undo' && !undoable) || (key === 'settings' && !!result);
-      const label = result && key === 'restart' ? '再来一局' : name;
+      const isReview = key === 'settings' && !!archive;
+      const disabled = (key === 'undo' && !undoable) || (isReview && dialog === 'result');
+      const label = isReview ? '复盘' : result && key === 'restart' ? '再来一局' : name;
       const color = disabled ? palette.secondaryText : palette.accent;
-      const description = key === 'flip' ? '翻转棋盘' : key === 'history' ? '着法列表' : key === 'settings' ? 'AI 设置' : label;
+      const description = key === 'flip' ? '翻转棋盘' : key === 'history' ? '着法列表' : key === 'settings' && !isReview ? 'AI 设置' : label;
       return <Pressable key={key} accessibilityRole="button" accessibilityLabel={description}
         disabled={disabled} accessibilityState={{ disabled }}
         onPress={() => {
           if (key === 'flip') setFlipped(value => !value);
           else if (key === 'undo') undo();
+          else if (isReview) review();
           else if (key === 'restart' && result) restart();
           else showDialog(key);
         }} style={({ pressed }) => [styles.tool, compact && styles.compactRow, disabled && styles.disabled,
           pressed && { backgroundColor: palette.tint }]}>
-        <AppIcon name={icon} size={21} color={color} />
+        <AppIcon name={isReview ? 'book' : icon} size={21} color={color} />
         <Text style={[styles.toolLabel, { color }]}>{label}</Text>
       </Pressable>;
     })}
@@ -302,6 +318,7 @@ function Match({ initial }: { initial: Session }) {
       ? <AISetup current={ai} restarting={visibleDialog === 'restart' && !result} start={startAI}
           close={visibleDialog === 'setup' ? goBack : () => setDialog(null)} />
       : visibleDialog && visibleDialog !== 'setup' && <GameDialog dialog={visibleDialog} result={result} moves={moves} onRestart={restart}
+      onReview={archive ? review : undefined} archiveFailed={archive?.failed}
       onUndo={undoable ? undo : undefined} close={() => setDialog(null)} />}
   </View>;
 }

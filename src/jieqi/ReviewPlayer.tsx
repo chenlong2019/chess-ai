@@ -14,7 +14,7 @@ import { clockLeft, formatClock, formatElapsed } from '../xiangqi/rooms/session'
 import { useNow } from '../xiangqi/rooms/useRoom';
 import { SoundEffectsContext, useGameAudio } from '../xiangqi/useGameAudio';
 import { useWindowLayout } from '../xiangqi/windowLayout';
-import { saveJieqiBranches, type Replay } from './archive';
+import { saveJieqiBranches, type Replay, type Summary } from './archive';
 import { moveFeedback, moveLabel, resultReason, resultTitle, sideName } from './labels';
 import type { JieqiRoomBoard } from './online';
 import { PublicBoard } from './RoomBoard';
@@ -39,6 +39,12 @@ type Props = ({ replay: Replay; live?: never } | { live: Live; replay?: never })
 };
 const lineName = (index: number) => index ? `变着 ${index}` : '主线';
 
+export function reviewLabels(summary: Summary) {
+  return summary.localAI
+    ? { mode: summary.localAI.open ? '随机全明' : '正常揭棋', title: resultTitle(summary.outcome), reason: resultReason[summary.outcome.reason] }
+    : { mode: '实战', title: resultText(summary.outcome), reason: reasonText(summary.outcome.reason) };
+}
+
 function LiveClock({ live, onBack }: { live: Live; onBack: () => void }) {
   const colors = useAppearance();
   const now = useNow(live.game.clock.running);
@@ -58,7 +64,9 @@ export function ReviewPlayer({ replay, live, onBack, room, sound }: Props) {
   const colors = useAppearance();
   const layout = useWindowLayout();
   const effects = useContext(SoundEffectsContext);
-  const [flipped, setFlipped] = useState(live?.side === 'black');
+  const localAI = replay?.summary.localAI;
+  const labels = replay && reviewLabels(replay.summary);
+  const [flipped, setFlipped] = useState((live?.side ?? localAI?.side) === 'black');
   const [lines, setLines] = useState(() => replay?.lines ?? []);
   const [line, setLine] = useState(0);
   const [cursor, setCursor] = useState(0);
@@ -120,7 +128,7 @@ export function ReviewPlayer({ replay, live, onBack, room, sound }: Props) {
     setLines(next.lines);
     setLine(next.line);
     setCursor(ply + 1);
-    if (lines !== next.lines && !replay.branchError) {
+    if (lines !== next.lines && !replay.branchError && !replay.temporary) {
       const save = ++revision.current;
       void saveJieqiBranches(replay, next.lines).then(() => {
         if (save === revision.current) setFailed(false);
@@ -130,7 +138,7 @@ export function ReviewPlayer({ replay, live, onBack, room, sound }: Props) {
 
   const controls = [['开局', 0], ['上一步', ply - 1], ['下一步', ply + 1], [live ? '最新' : '终局', total]] as const;
   const header = <>
-    <ReviewHeader room={room} title={live ? '本局回看' : '联网揭棋复盘'} onBack={onBack}>
+    <ReviewHeader room={room} title={live ? '本局回看' : localAI ? 'AI 对战复盘' : '联网揭棋复盘'} onBack={onBack}>
       <Pressable accessibilityRole="button" accessibilityLabel="翻转" style={styles.back} onPress={() => setFlipped(value => !value)}>
         <AppIcon name="flip" size={18} color={colors.accent} />
         <Text style={[styles.button, { color: colors.accent }]}>翻转</Text>
@@ -169,7 +177,9 @@ export function ReviewPlayer({ replay, live, onBack, room, sound }: Props) {
         <Text style={[styles.detail, styles.flex, { color: position.turn === 'red' && !position.result ? colors.danger : colors.text }]}>
           {position.result ? `${resultTitle(position.result)} · ${resultReason[position.result.reason]}` : `${sideName[position.turn]}${position.check ? '应将' : '走棋'}`}
         </Text>
-        {elapsed != null && <Text style={[styles.detail, muted]}>{ai ? 'AI · ' : ''}用时 {formatElapsed(elapsed)}</Text>}
+        {elapsed != null ? <Text style={[styles.detail, muted]}>{ai ? 'AI · ' : ''}用时 {localAI
+          ? `${elapsed < 1 ? '<1' : Math.round(elapsed)} 毫秒` : formatElapsed(elapsed)}</Text>
+          : ai && <Text style={[styles.detail, muted]}>AI 落子</Text>}
       </View>
     </View>
     <View style={styles.row}>
@@ -189,16 +199,17 @@ export function ReviewPlayer({ replay, live, onBack, room, sound }: Props) {
       </Pressable>}
     </View>
     {live && <Text style={[styles.detail, muted]}>对局中仅可回看，棋钟照常计时。终局后可查看双方暗吃并推演变着。</Text>}
-    {replay && <>
+    {replay && labels && <>
       <Text style={[styles.detail, muted]}>{position.result ? '退回前面的局面，可以改走其他着法。'
-        : line ? '在棋盘上继续走棋，或退回任意一步改走。' : '直接在棋盘上继续下棋或改走，变着自动保存在本机。'}</Text>
+        : line || replay.temporary || replay.branchError ? '在棋盘上继续走棋，或退回任意一步改走。' : '直接在棋盘上继续下棋或改走，变着自动保存在本机。'}</Text>
+      {replay.temporary && <Text accessibilityRole="alert" style={[styles.detail, { color: colors.danger }]}>本机未能保存棋谱，本次推演仅在当前页面保留。</Text>}
       {replay.simulated && <Text style={[styles.detail, muted]}>旧谱未记录全部底牌，推演时未见过的暗子按剩余棋子模拟。</Text>}
       {(failed || replay.branchError) && <Text accessibilityRole="alert" style={[styles.detail, { color: colors.danger }]}>
         {replay.branchError ? '未能读取原变着，本次推演仅在当前页面保留。' : '变着保存失败，请检查本机存储空间。'}
       </Text>}
       <View style={[styles.meta, { borderTopColor: colors.separator }]}>
         <Text style={[styles.body, text]}>{replay.summary.red} 对 {replay.summary.black}</Text>
-        <Text style={[styles.detail, muted]}>实战 · {resultText(replay.summary.outcome)} · {reasonText(replay.summary.outcome.reason)}</Text>
+        <Text style={[styles.detail, muted]}>{labels.mode} · {labels.title} · {labels.reason}</Text>
       </View>
     </>}
   </ScrollView>;

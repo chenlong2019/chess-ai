@@ -23,12 +23,14 @@ const local = saveGame(playMove(createGame(() => 0.999), 64, 1).game);
 async function client(width, height, colorScheme, fallback = false) {
   const page = await browser.newPage({ viewport: { width, height }, hasTouch: width < 600, colorScheme });
   page.setDefaultTimeout(12000);
+  let expectRoomSession = false;
   page.on('pageerror', err => problems.push(err.message));
   page.on('request', req => {
     const path = new URL(req.url()).pathname;
+    if (expectRoomSession && path === '/api/v1/rooms/session') return;
     if (/^\/(?:api\/v1\/rooms|chess-cpp|pikafish|api\/search)/.test(path)) problems.push(path);
   });
-  await page.route('**/api/v1/capabilities', r => r.fulfill({ json: { authenticated: true } }));
+  await page.route('**/api/v1/capabilities', r => r.fulfill({ json: { authenticated: true, scope: 'jieqi-test' } }));
   await page.addInitScript(({ local, fallback }) => {
     if (fallback === 'no-worker') window.Worker = undefined;
     window.jieqiWorkers = [];
@@ -80,7 +82,108 @@ async function client(width, height, colorScheme, fallback = false) {
     assert.ok(restoreGame((await saved()).game));
     assert.equal(await page.evaluate(() => localStorage.getItem('jieqi.local.v1')), local);
   };
-  return { page, shot, button, radio, aiSwitch, square, home, saved, wait };
+  const mockRoomSession = async () => {
+    expectRoomSession = true;
+    await page.route('**/api/v1/rooms/session?variant=jieqi', route => route.fulfill({ json: {
+      guestId: 'room-player', scope: 'jieqi-test', nickname: '棋友', variant: 'jieqi', jieqiVersion: 2, protocolVersion: 1, rulesVersion: 1,
+    } }));
+  };
+  return { page, shot, button, radio, aiSwitch, square, home, saved, wait, mockRoomSession };
+}
+
+async function verifyOpenReview() {
+  const { page, button, saved, shot, square, mockRoomSession } = await client(320, 568, 'light');
+  const cycle = [[85, 76], [4, 13], [76, 85], [13, 4]];
+  let game = createOpenGame(() => 0.999);
+  for (const [from, to] of [...cycle, ...cycle.slice(0, 3)]) game = playMove(game, from, to).game;
+  const fixture = saveAIMatch(game, { side: 'black', timeMs: 500, open: true });
+  await page.addInitScript(raw => {
+    if (!localStorage.getItem('started')) {
+      localStorage.setItem('jieqi.ai.v1', raw);
+      localStorage.setItem('started', '1');
+    }
+  }, fixture);
+  await page.goto(new URL('/jieqi/ai', base).href);
+  await square(13).tap();
+  await square(4).tap();
+  await page.getByText('三次重复局面 · 共 8 手').waitFor();
+  await shot('review-open-result');
+  assert.equal(await saved(), null);
+  await button('查看棋盘').tap();
+  await button('复盘').tap();
+  await page.getByText('AI 对战复盘').waitFor();
+  const board = page.getByTestId('jieqi-replay-board');
+  await board.waitFor();
+  assert.equal(await board.locator('[data-testid^="jieqi-at-"][aria-label*="暗子"]').count(), 0);
+  const at = i => board.getByTestId(`jieqi-at-${i}`);
+  assert.ok((await at(4).boundingBox()).y > (await at(85).boundingBox()).y, '执黑时复盘沿用原局视角');
+  await button('终局').tap();
+  await board.getByTestId('jieqi-slide').waitFor({ state: 'hidden' });
+  await page.getByText('和棋 · 三次重复局面', { exact: true }).waitFor();
+  await shot('review-open-draw');
+  await button('上一步').tap();
+  await board.getByTestId('jieqi-rewind').waitFor();
+  await board.getByTestId('jieqi-rewind').waitFor({ state: 'hidden' });
+  await page.getByText('7 / 8').waitFor();
+  await button('开局').tap();
+  await at(54).tap();
+  await at(45).tap();
+  await button('回到主线').waitFor();
+  await shot('review-open-branch');
+  await page.reload();
+  await page.getByText('主线 · 1 变着').waitFor();
+  await button('选择变着').tap();
+  await button('变着 1').tap();
+  await page.getByText('1 / 1').waitFor();
+  assert.equal(await saved(), null, '复盘推演不写入续局');
+  assert.equal(await page.evaluate(() => localStorage.getItem('jieqi.local.v1')), local);
+  await page.goto(new URL('/jieqi', base).href);
+  await page.getByRole('tab', { name: '复盘', exact: true }).tap();
+  await page.getByText('本机 AI 棋谱 · 1 局').waitFor();
+  await shot('review-open-library');
+  await page.getByText('随机全明 · 8 手 · 三次重复局面').tap();
+  await page.getByText('主线 · 1 变着').waitFor();
+  assert.equal(await page.evaluate(() => window.searches.length), 0);
+  await page.route('**/api/v1/capabilities', r => r.fulfill({ json: { authenticated: true, scope: 'different-player' } }), { times: 1 });
+  await page.reload();
+  await page.getByText('无法读取本机揭棋棋谱').waitFor();
+  assert.equal(await board.count(), 0, '换账号后不能打开其他账号的本机复盘链接');
+  await page.goto(new URL('/jieqi/review', base).href);
+  await page.getByText('本机 AI 棋谱 · 1 局').waitFor();
+  await mockRoomSession();
+  await page.getByRole('tab', { name: '联网对弈', exact: true }).tap();
+  await page.getByText('本机联网棋谱 · 0 局').waitFor();
+  await page.getByRole('tab', { name: 'AI 对战', exact: true }).tap();
+  await page.getByText('本机 AI 棋谱 · 1 局').waitFor();
+  await page.close();
+  console.log('小屏执黑全明和棋、底栏复盘、原局视角、变着持久化、账号隔离与联网分栏通过');
+}
+
+async function verifyTemporaryReview(game) {
+  const { page, button, saved, shot } = await client(390, 844, 'dark');
+  const match = JSON.parse(saveAIMatch(game, { side: 'red', timeMs: 1000 }));
+  await page.addInitScript(match => {
+    localStorage.setItem('jieqi.ai.v1', JSON.stringify({ ...match, engines: { red: 'auto', black: 'js' } }));
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('jieqi.ai.archive.') && value.startsWith('[')) throw new DOMException('quota', 'QuotaExceededError');
+      return write.call(this, key, value);
+    };
+  }, match);
+  await page.goto(new URL('/jieqi/ai', base).href);
+  await button('复盘本局').waitFor();
+  await page.getByText('棋谱未保存，仍可复盘本局').last().waitFor();
+  assert.equal(await saved(), null);
+  await button('复盘本局').tap();
+  await page.getByText('本机未能保存棋谱，本次推演仅在当前页面保留。').waitFor();
+  await button('终局').tap();
+  await page.getByText('黑方胜 · 将死', { exact: true }).waitFor();
+  await page.getByText(/^AI · 用时 .+ 毫秒$/).waitFor();
+  assert.equal(await page.evaluate(() => window.searches.length), 0);
+  assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('jieqi.ai.archive.'))), []);
+  await shot('review-js-temporary');
+  await page.close();
+  console.log('手机 JS 绝杀、存储空间不足仍可立即复盘通过');
 }
 
 async function verifyEngineSelection() {
@@ -433,6 +536,7 @@ async function verifyRookSafety() {
 }
 
 try {
+  await verifyOpenReview();
   await verifyEngineSelection();
   await verifyEngineFallbacks();
   await verifyWorkerAndNetwork();
@@ -674,6 +778,27 @@ try {
   assert.match(await summary.getByTestId('jieqi-captured-red').getAttribute('aria-label'), /暗相、暗仕$/);
   assert.match(await summary.getByTestId('jieqi-captured-black').getAttribute('aria-label'), /暗卒、暗马、暗马$/);
   await desk.shot('desktop-mate');
+  await desk.button('复盘本局').click();
+  await desk.page.getByText('初始局面 · 共 8 手').waitFor();
+  const review = desk.page.getByTestId('jieqi-replay-board');
+  await review.waitFor();
+  assert.equal(await review.locator('[data-testid^="jieqi-at-"][aria-label*="暗子"]').count(), 30);
+  await desk.button('下一步').click();
+  await review.getByTestId('jieqi-reveal').waitFor();
+  await review.getByTestId('jieqi-reveal').waitFor({ state: 'hidden' });
+  await desk.button('自动播放').click();
+  await desk.page.getByText('2 / 8').waitFor();
+  await desk.button('停止播放').click();
+  await desk.button('终局').click();
+  await desk.page.getByText('黑方胜 · 将死', { exact: true }).waitFor();
+  const elapsed = await desk.page.evaluate(() => window.searches[0].report.elapsedMs);
+  await desk.page.getByText(`AI · 用时 ${elapsed < 1 ? '<1' : Math.round(elapsed)} 毫秒`, { exact: true }).waitFor();
+  assert.match(await review.getByTestId('jieqi-captured-red').getAttribute('aria-label'), /暗相、暗仕$/);
+  assert.match(await review.getByTestId('jieqi-captured-black').getAttribute('aria-label'), /暗卒、暗马、暗马$/);
+  await desk.shot('desktop-review-mate');
+  await desk.button('返回').click();
+  await desk.button('复盘').waitFor();
+  assert.equal(await desk.page.evaluate(() => window.searches.length), 1, '复盘与返回不能重启计算');
   await desk.button('悔棋').click();
   await desk.wait(6, '红');
   assert.deepEqual(await desk.saved(), JSON.parse(preMateSave));
@@ -690,6 +815,7 @@ try {
   assert.deepEqual(await desk.saved(), { ...autoMate, paused: true });
   await desk.page.close();
   console.log('桌面暗色、执黑拖动、AI 绝杀、终局公开双方暗子和悔棋恢复视角通过');
+  await verifyTemporaryReview(mateInOne);
 
   const narrow = await client(320, 568, 'light');
   await narrow.page.goto(new URL('/jieqi/ai', base).href);

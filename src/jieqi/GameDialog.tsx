@@ -21,9 +21,10 @@ function MoveRow({ move, ply }: { move: Move; ply: number }) {
 type Props = {
   dialog: Dialog; moves: readonly Move[]; result: Position['result'];
   close: () => void; onRestart: () => void; onUndo?: () => void;
+  onReview?: () => void; archiveFailed?: boolean;
 };
 
-export function GameDialog({ dialog, moves, result, close, onRestart, onUndo }: Props) {
+export function GameDialog({ dialog, moves, result, close, onRestart, onUndo, onReview, archiveFailed }: Props) {
   const palette = useAppearance();
   const { width, height } = useWindowDimensions();
   if (dialog === 'rules' || dialog === 'history') {
@@ -56,6 +57,13 @@ export function GameDialog({ dialog, moves, result, close, onRestart, onUndo }: 
       <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>{title}</Text>
       <Text style={[styles.detail, { color: palette.secondaryText }]}>{detail}</Text>
       {finished && <CaptureSummary moves={moves} />}
+      {finished && onReview && <>
+        {archiveFailed && <Text accessibilityRole="alert" style={[styles.detail, { color: palette.danger }]}>棋谱未保存，仍可复盘本局</Text>}
+        <Pressable accessibilityRole="button" onPress={onReview} style={[styles.button, styles.review, { backgroundColor: palette.accent }]}>
+          <AppIcon name="book" color={palette.onAccent} size={19} />
+          <Text style={[styles.label, { color: palette.onAccent }]}>复盘本局</Text>
+        </Pressable>
+      </>}
       <View style={styles.buttons}>
         <Pressable accessibilityRole="button" onPress={close} style={[styles.button, styles.flex, { backgroundColor: palette.secondarySurface }]}>
           <Text style={[styles.label, { color: palette.text }]}>{finished ? '查看棋盘' : '取消'}</Text>
@@ -65,8 +73,8 @@ export function GameDialog({ dialog, moves, result, close, onRestart, onUndo }: 
           <Text style={[styles.label, { color: palette.accent }]}>悔棋</Text>
         </Pressable>}
         <Pressable accessibilityRole="button" onPress={onRestart}
-          style={[styles.button, styles.flex, { backgroundColor: palette.accent }]}>
-          <Text style={[styles.label, { color: palette.onAccent }]}>{action}</Text>
+          style={[styles.button, styles.flex, { backgroundColor: onReview ? palette.tint : palette.accent }]}>
+          <Text style={[styles.label, { color: onReview ? palette.accent : palette.onAccent }]}>{action}</Text>
         </Pressable>
       </View>
     </ScrollView>
@@ -82,6 +90,7 @@ const styles = StyleSheet.create({
   medal: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center' },
   button: { minHeight: 46, alignSelf: 'stretch', borderRadius: 13, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   undo: { minWidth: 52 },
+  review: { flexDirection: 'row', gap: 7 },
   label: { fontSize: 16, fontWeight: '600', userSelect: 'none' },
   buttons: { flexDirection: 'row', gap: 10, alignSelf: 'stretch' },
   flex: { flex: 1 },

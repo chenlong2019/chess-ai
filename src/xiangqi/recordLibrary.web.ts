@@ -10,6 +10,10 @@ export function setRecordLibraryScope(scope: string | null) {
   activeScope = scope?.trim() || '';
 }
 
+export async function getRecordLibraryScope() {
+  return activeScope;
+}
+
 function databaseName(scope = activeScope) {
   return scope ? `${legacyDbName}:${scope}` : legacyDbName;
 }
