@@ -53,6 +53,8 @@ yarn-error.*
 /modules/jieqi-engine/build/
 /modules/jieqi-engine/release/.build-*/
 /modules/jieqi-engine/release/index.json.next
+/modules/jieqi-engine/release/jieqiv2/.build-*/
+/modules/jieqi-engine/release/jieqiv2/index.json.next
 /play/learning/
 /scripts/learning/__pycache__/
 

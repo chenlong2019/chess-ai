@@ -1,0 +1,118 @@
+{
+  "a": "tactical",
+  "b": "legacy",
+  "versions": [
+    "1.0.0",
+    "2.2.0"
+  ],
+  "open": false,
+  "settingsA": [
+    "--ms",
+    "1000"
+  ],
+  "settingsB": [
+    "--ms",
+    "1000"
+  ],
+  "runs": [
+    {
+      "path": "benchmarks/results/legacy-1000ms.jsonl",
+      "pairs": 24,
+      "moves": 4293,
+      "views": 8682,
+      "timeOverruns": [
+        0,
+        0
+      ],
+      "wdl": [
+        28,
+        4,
+        16
+      ],
+      "asRed": [
+        14,
+        2,
+        8
+      ],
+      "asBlack": [
+        14,
+        2,
+        8
+      ],
+      "score": 0.625,
+      "pairedApprox95": [
+        0.527,
+        0.723
+      ]
+    },
+    {
+      "path": "benchmarks/results/holdout-1000ms.jsonl",
+      "pairs": 24,
+      "moves": 4536,
+      "views": 9168,
+      "timeOverruns": [
+        0,
+        0
+      ],
+      "wdl": [
+        30,
+        1,
+        17
+      ],
+      "asRed": [
+        16,
+        1,
+        7
+      ],
+      "asBlack": [
+        14,
+        0,
+        10
+      ],
+      "score": 0.635,
+      "pairedApprox95": [
+        0.507,
+        0.764
+      ]
+    }
+  ],
+  "pairs": 48,
+  "moves": 8829,
+  "views": 17850,
+  "plies": [
+    4420,
+    4409
+  ],
+  "meanMs": [
+    995.908,
+    966.974
+  ],
+  "longestMs": [
+    997.686,
+    992.914
+  ],
+  "timeOverruns": [
+    0,
+    0
+  ],
+  "wdl": [
+    58,
+    5,
+    33
+  ],
+  "asRed": [
+    30,
+    3,
+    15
+  ],
+  "asBlack": [
+    28,
+    2,
+    18
+  ],
+  "score": 0.63,
+  "pairedApprox95": [
+    0.55,
+    0.71
+  ]
+}

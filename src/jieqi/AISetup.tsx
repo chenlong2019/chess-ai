@@ -1,25 +1,49 @@
 import { useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { thinkTimes, type AISettings } from '../../modules/jieqi-engine/ai/match';
+import { opposite, type Side } from '../../modules/jieqi-engine/rules';
 import { AppIcon } from '../xiangqi/AppIcon';
 import { useAppearance } from '../xiangqi/appearance';
 import { getPieceImage } from '../xiangqi/render/PieceLayer';
 import { Sheet } from '../xiangqi/render/Sheet';
+import { EnginePicker, EngineRow } from './EnginePicker';
+import { automatic } from './engineOptions';
 import { sideName } from './labels';
-import type { AISides } from './localSession';
+import type { AISides, LocalAISettings } from './localSession';
 
 type Props = {
-  current: AISettings; restarting: boolean; close: () => void; start: (settings: AISettings) => void;
+  current: LocalAISettings; restarting: boolean; close: () => void; start: (settings: LocalAISettings) => void;
 };
 
 // Web 的开、关滑块颜色分别设置。原生端沿用系统开关的尺寸和滑块。
 const webSwitch = Platform.OS === 'web' ? { activeThumbColor: '#FFFFFF', thumbColor: '#FFFFFF', style: { height: 24 } } : {};
+
+function TimeChoices({ value, change }: { value: number; change: (ms: AISettings['timeMs']) => void }) {
+  const palette = useAppearance();
+  return <>
+    <Text style={[styles.caption, { color: palette.secondaryText }]}>AI 每步用时上限（毫秒）</Text>
+    <View accessibilityRole="radiogroup" accessibilityLabel="AI 每步用时上限" style={[styles.times, { backgroundColor: palette.bg }]}>
+      {thinkTimes.map(ms => <Pressable key={ms} accessibilityRole="radio" accessibilityLabel={`${ms} 毫秒`}
+        accessibilityState={{ checked: value === ms }} aria-checked={value === ms} onPress={() => change(ms)}
+        style={[styles.time, value === ms && { backgroundColor: palette.surface }]}>
+        <Text style={[styles.label, { color: value === ms ? palette.accent : palette.secondaryText }]}>{ms}</Text>
+      </Pressable>)}
+    </View>
+  </>;
+}
 
 export function AISetup({ current, restarting, close, start }: Props) {
   const palette = useAppearance();
   const [side, setSide] = useState(current.side);
   const [timeMs, setTime] = useState(current.timeMs);
   const [open, setOpen] = useState(!!current.open);
+  const [engines, setEngines] = useState(current.engines ?? automatic);
+  const [choosing, setChoosing] = useState(false);
+  const opponent = opposite(side);
+  if (choosing) return <Sheet visible alert onClose={() => setChoosing(false)} style={styles.card}>
+    <EnginePicker side={opponent} value={engines[opponent]} back={() => setChoosing(false)}
+      change={id => { setEngines({ ...engines, [opponent]: id }); setChoosing(false); }} />
+  </Sheet>;
   return <Sheet visible alert onClose={close} style={styles.card}>
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.header}>
@@ -52,17 +76,11 @@ export function AISetup({ current, restarting, close, start }: Props) {
           </Pressable>;
         })}
       </View>
-      <Text style={[styles.caption, { color: palette.secondaryText }]}>AI 每步用时上限（毫秒）</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="AI 每步用时上限" style={[styles.times, { backgroundColor: palette.bg }]}>
-        {thinkTimes.map(ms => <Pressable key={ms} accessibilityRole="radio" accessibilityLabel={`${ms} 毫秒`}
-          accessibilityState={{ checked: timeMs === ms }} aria-checked={timeMs === ms} onPress={() => setTime(ms)}
-          style={[styles.time, timeMs === ms && { backgroundColor: palette.surface }]}>
-          <Text style={[styles.label, { color: timeMs === ms ? palette.accent : palette.secondaryText }]}>{ms}</Text>
-        </Pressable>)}
-      </View>
+      <EngineRow opponent side={opponent} value={engines[opponent]} open={() => setChoosing(true)} />
+      <TimeChoices value={timeMs} change={setTime} />
       <Text style={[styles.note, { color: palette.secondaryText }]}>{open ? '开局全亮，士可出宫，象可过河。' : 'AI 只能看到明子和它吃到的暗子。'}
         {restarting ? '\n重开会清除本局进度并重新洗牌。' : ''}</Text>
-      <Pressable accessibilityRole="button" onPress={() => start({ side, timeMs, ...(open && { open: true }) })}
+      <Pressable accessibilityRole="button" onPress={() => start({ side, timeMs, engines, ...(open && { open: true }) })}
         style={({ pressed }) => [styles.start, { backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 }]}>
         <Text style={[styles.label, { color: palette.onAccent }]}>{restarting ? '确认重开' : '开始对战'}</Text>
       </Pressable>
@@ -70,10 +88,16 @@ export function AISetup({ current, restarting, close, start }: Props) {
   </Sheet>;
 }
 
-export function AIControlSheet({ sides, paused, change, close }: {
-  sides: AISides; paused: boolean; change: (sides: AISides) => void; close: () => void;
+export function AIControlSheet({ current, sides, change, close }: {
+  current: LocalAISettings; sides: AISides; change: (settings: LocalAISettings) => void; close: () => void;
 }) {
   const palette = useAppearance();
+  const [choosing, setChoosing] = useState<Side>();
+  const { engines = automatic, paused } = current;
+  if (choosing) return <Sheet visible alert onClose={() => setChoosing(undefined)} style={styles.card}>
+    <EnginePicker side={choosing} value={engines[choosing]} back={() => setChoosing(undefined)}
+      change={id => { change({ ...current, engines: { ...engines, [choosing]: id } }); setChoosing(undefined); }} />
+  </Sheet>;
   const note = sides.red && sides.black ? (paused ? '双方 AI 已暂停，回到棋盘点「继续」。' : '双方 AI 将从当前局面自动对弈。')
     : sides.red ? '你执黑，红方由 AI 走棋。' : sides.black ? '你执红，黑方由 AI 走棋。' : '双方均由你手动走棋。';
   return <Sheet visible alert onClose={close} style={styles.card}>
@@ -84,20 +108,24 @@ export function AIControlSheet({ sides, paused, change, close }: {
           <AppIcon name="close" color={palette.secondaryText} size={20} />
         </Pressable>
       </View>
-      <View style={[styles.switches, { backgroundColor: palette.bg }]}>
+      <View style={styles.switches}>
         {(['red', 'black'] as const).map(side => {
           const label = `${sideName[side]} AI`;
-          const set = (value: boolean) => change({ ...sides, [side]: value });
-          return <View key={side} style={[styles.row, side === 'black' && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.separator }]}>
-            <Pressable accessible={false} focusable={false} style={styles.side} onPress={() => set(!sides[side])}>
-              <Image accessible={false} source={getPieceImage(side, 'king', palette.darkBoard)} style={styles.piece} />
-              <Text style={[styles.label, { color: palette.text }]}>{label}</Text>
-            </Pressable>
-            <Switch {...webSwitch} accessibilityLabel={label} value={sides[side]} onValueChange={set}
-              trackColor={{ true: palette.switchOn, false: palette.separator }} />
+          const set = (value: boolean) => change({ ...current, controls: { ...sides, [side]: value }, paused: false });
+          return <View key={side} style={[styles.block, { backgroundColor: palette.bg }]}>
+            <View style={styles.row}>
+              <Pressable accessible={false} focusable={false} style={styles.side} onPress={() => set(!sides[side])}>
+                <Image accessible={false} source={getPieceImage(side, 'king', palette.darkBoard)} style={styles.piece} />
+                <Text style={[styles.label, { color: palette.text }]}>{label}</Text>
+              </Pressable>
+              <Switch {...webSwitch} accessibilityLabel={label} value={sides[side]} onValueChange={set}
+                trackColor={{ true: palette.switchOn, false: palette.separator }} />
+            </View>
+            <EngineRow side={side} value={engines[side]} open={() => setChoosing(side)} />
           </View>;
         })}
       </View>
+      <TimeChoices value={current.timeMs} change={timeMs => change({ ...current, timeMs })} />
       <Text accessibilityLiveRegion="polite" style={[styles.note, { color: palette.secondaryText }]}>{note}</Text>
       <Pressable accessibilityRole="button" onPress={close}
         style={({ pressed }) => [styles.start, { backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 }]}>
@@ -116,9 +144,10 @@ const styles = StyleSheet.create({
   choices: { flexDirection: 'row', gap: 10 },
   choice: { flex: 1, alignItems: 'center', borderRadius: 16, borderWidth: 1.5, paddingBottom: 12, paddingTop: 4 },
   king: { width: 74, height: 74, marginBottom: -3 },
-  switches: { borderRadius: 16, paddingHorizontal: 14 },
+  switches: { gap: 10 },
+  block: { borderRadius: 16, paddingHorizontal: 14 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  side: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  side: { flex: 1, minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 6 },
   piece: { width: 50, height: 50, marginLeft: -6 },
   label: { fontSize: 16, lineHeight: 22, fontWeight: '600', fontVariant: ['tabular-nums'] },
   check: { position: 'absolute', top: 8, right: 8 },

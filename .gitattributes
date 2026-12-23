@@ -14,6 +14,8 @@
 /modules/jieqi-engine/release/**/*.mjs -text -diff
 /modules/jieqi-engine/release/**/jieqi-ai binary
 /modules/jieqi-engine/release/index.json text eol=lf
+/modules/jieqi-engine/release/**/jieqiv2-ai binary
+/modules/jieqi-engine/release/jieqiv2/index.json text eol=lf
 /scripts/engine-release*.mjs text eol=lf
 
 # chess-admin/vendor/manifest.json checks these source files byte for byte.

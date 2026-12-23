@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { canUndoTurn, createAIGame, defaultAI, playerMoves, undoTurn, type AISettings } from '../../modules/jieqi-engine/ai/match';
+import { canUndoTurn, createAIGame, defaultAI, playerMoves, undoTurn } from '../../modules/jieqi-engine/ai/match';
 import {
   canUndo, capturedPieces, createGame, legalTargets, opposite, playMove, undoMove, type Game, type Move, type Side,
 } from '../../modules/jieqi-engine/rules';
@@ -14,10 +14,11 @@ import { SoundEffectsContext, useGameAudio } from '../xiangqi/useGameAudio';
 import { AICandidates, CandidateSheet } from './AICandidates';
 import { AIControlSheet, AISetup } from './AISetup';
 import { CaptureRow } from './CapturedPieces';
+import { engines, type EnginePair } from './engineOptions';
 import { GameDialog, type Dialog } from './GameDialog';
 import { JieqiBoard } from './JieqiBoard';
 import { moveFeedback, resultTitle, sideName } from './labels';
-import { aiSides, loadAIGame, loadLocalGame, reportFor, storeLocalGame, type LocalAISettings } from './localSession';
+import { aiSides, loadAIGame, loadEnginePreferences, loadLocalGame, reportFor, storeLocalGame, type LocalAISettings } from './localSession';
 import { useAIReply } from './useAIReply';
 
 function goBack() {
@@ -27,8 +28,8 @@ function goBack() {
 type Session = { game: Game; ai?: LocalAISettings; setup?: boolean };
 type MatchDialog = Dialog | 'setup' | 'settings' | 'candidates';
 
-function newSession(vsAI: boolean): Session {
-  return vsAI ? { game: createGame(), ai: defaultAI, setup: true } : { game: createGame() };
+function newSession(vsAI: boolean, preferences?: EnginePair): Session {
+  return vsAI ? { game: createGame(), ai: { ...defaultAI, engines: preferences }, setup: true } : { game: createGame() };
 }
 
 export default function LocalGameScreen({ vsAI = false }: { vsAI?: boolean }) {
@@ -37,7 +38,8 @@ export default function LocalGameScreen({ vsAI = false }: { vsAI?: boolean }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
-    const load = vsAI ? loadAIGame() : loadLocalGame().then(game => game && { game });
+    const load = vsAI ? loadAIGame().then(async saved => saved ?? newSession(true, await loadEnginePreferences()))
+      : loadLocalGame().then(game => game && { game });
     load.then(saved => { if (active) setInitial(saved ?? newSession(vsAI)); })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
@@ -90,6 +92,8 @@ function Match({ initial }: { initial: Session }) {
   const [notice, setNotice] = useState('');
   const [dialog, setDialog] = useState<MatchDialog | null>(initial.setup ? 'setup' : null);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const failSearch = useCallback(() => setSearchFailed(true), []);
   const [feedback, setFeedback] = useState<ReturnType<typeof moveFeedback>>();
   const [motion, setMotion] = useState<Move | null>(null);
   const finishMotion = useCallback((move: Move) => {
@@ -108,7 +112,8 @@ function Match({ initial }: { initial: Session }) {
   const selfPlay = sides?.red && sides.black;
   const undoable = player ? canUndoTurn(game, player) : canUndo(game);
   const aiTurn = !result && !!sides?.[turn];
-  const thinking = aiTurn && !ai?.paused && !dialog;
+  const engine = ai?.engines?.[turn] ?? 'auto';
+  const thinking = aiTurn && !ai?.paused && !dialog && !searchFailed;
   const locked = !!result || !!dialog || aiTurn || (!!ai && !!motion);
   const captures = useMemo(() => capturedPieces(moves), [moves]);
   // 两排按较多的一排统一缩放，给棋子两侧和阴影留出余量。
@@ -119,6 +124,7 @@ function Match({ initial }: { initial: Session }) {
   useGameAudio(false, effects, active, active?.label === '绝杀');
 
   const save = useCallback((next: Game | null, settings?: LocalAISettings) => {
+    setSearchFailed(false);
     setAI(settings);
     storeLocalGame(next, settings).then(() => setSaveFailed(false)).catch(() => setSaveFailed(true));
   }, []);
@@ -131,7 +137,7 @@ function Match({ initial }: { initial: Session }) {
     setDialog(next?.result ? 'result' : null);
     save(next, settings);
   }, [ai, save]);
-  const cancelAI = useAIReply(game, thinking && !motion && !feedback?.label ? ai?.timeMs : undefined, update);
+  const cancelAI = useAIReply(game, thinking && !motion && !feedback?.label ? ai?.timeMs : undefined, engine, update, failSearch);
 
   function configure(settings: LocalAISettings) {
     cancelAI();
@@ -177,7 +183,7 @@ function Match({ initial }: { initial: Session }) {
     update(null);
   }
 
-  function startAI(settings: AISettings) {
+  function startAI(settings: LocalAISettings) {
     cancelAI();
     setFlipped(settings.side === 'black');
     update(createAIGame(settings), undefined, settings);
@@ -191,7 +197,7 @@ function Match({ initial }: { initial: Session }) {
 
   const warning = saveFailed ? '本机保存失败，进度可能丢失' : notice || (selected != null && !targets.length ? '无合法落点，请换子' : '');
   const hidden = (side: Side) => board.filter(p => p?.side === side && p.hidden).length;
-  const title = result ? resultTitle(result) : aiTurn ? `${current} AI${selfPlay || !thinking ? '' : ' 思考中'}`
+  const title = result ? resultTitle(result) : searchFailed ? `${current} AI 已停止` : aiTurn ? `${current} AI${selfPlay || !thinking ? '' : ' 思考中'}`
     : `${current}${player ? ' · 你' : ''}${check ? '应将' : '走棋'}`;
   const last = game.moves.at(-1);
   const reply = reportFor(game);
@@ -199,7 +205,16 @@ function Match({ initial }: { initial: Session }) {
     board: reply && last ? last.before.board : board, side: reply && last ? last.side : player ? opposite(player) : turn,
     ply: game.moves.length, reply,
   };
-  const panel = ai && analysis && <AICandidates {...analysis} thinking={thinking} wide={split} rows={rows} timeMs={ai.timeMs} finished={!!result}
+  const panel = searchFailed ? <View style={[styles.failed, { backgroundColor: palette.surface }]}>
+    <Text accessibilityRole="alert" style={[styles.caption, { flex: 1, color: palette.danger }]}>{engines[engine].label} 暂不可用</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel="重试计算" style={styles.action} onPress={() => setSearchFailed(false)}>
+      <Text style={[styles.text, { color: palette.accent }]}>重试</Text>
+    </Pressable>
+    <Pressable accessibilityRole="button" style={styles.action} onPress={() => showDialog('settings')}>
+      <Text style={[styles.text, { color: palette.accent }]}>换引擎</Text>
+    </Pressable>
+  </View> : ai && analysis && <AICandidates {...analysis} thinking={thinking} wide={split} rows={rows} timeMs={ai.timeMs} finished={!!result}
+    engine={ai.engines?.[analysis.side] ?? 'auto'}
     idleText={aiTurn && !thinking ? 'AI 已暂停' : !player && !selfPlay ? '双方手动走棋' : undefined} open={() => showDialog('candidates')} />;
   const header = <View style={[styles.header, compact && styles.compactRow]}>
     <Pressable accessibilityRole="button" accessibilityLabel="返回揭棋" style={styles.link} onPress={() => { cancelAI(); goBack(); }}>
@@ -213,7 +228,7 @@ function Match({ initial }: { initial: Session }) {
     </Pressable>
   </View>;
   const status = <View style={[styles.status, compact && styles.compactRow, selfPlay && styles.playbackStatus, { backgroundColor: palette.surface }]}>
-    {ai && selfPlay && !result ? <Pressable accessibilityRole="button" accessibilityLabel={ai.paused ? '继续 AI 对弈' : '暂停 AI 对弈'}
+    {ai && selfPlay && !result && !searchFailed ? <Pressable accessibilityRole="button" accessibilityLabel={ai.paused ? '继续 AI 对弈' : '暂停 AI 对弈'}
       style={styles.playback} onPress={() => configure({ ...ai, paused: !ai.paused })}>
       <Text testID="jieqi-turn" style={[styles.heading, { color: turn === 'red' ? palette.danger : palette.text }]}>{title}</Text>
       <View style={[styles.playAction, { backgroundColor: palette.tint }]}>
@@ -282,8 +297,7 @@ function Match({ initial }: { initial: Session }) {
     {visibleDialog === 'candidates'
       ? analysis?.reply && <CandidateSheet {...analysis} reply={analysis.reply} close={() => setDialog(null)} />
       : visibleDialog === 'settings'
-      ? ai && sides && <AIControlSheet sides={sides} paused={!!ai.paused} close={() => setDialog(null)}
-          change={controls => configure({ ...ai, controls, paused: false })} />
+      ? ai && sides && <AIControlSheet current={ai} sides={sides} close={() => setDialog(null)} change={configure} />
       : ai && (visibleDialog === 'setup' || visibleDialog === 'restart')
       ? <AISetup current={ai} restarting={visibleDialog === 'restart' && !result} start={startAI}
           close={visibleDialog === 'setup' ? goBack : () => setDialog(null)} />
@@ -295,6 +309,8 @@ function Match({ initial }: { initial: Session }) {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
+  failed: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 16 },
+  action: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   split: { flex: 1, justifyContent: 'center', alignItems: 'center', flexDirection: 'row' },
   boardArea: { alignSelf: 'center', flexShrink: 0 },
   stack: { flexGrow: 1, alignItems: 'center' },

@@ -81,3 +81,17 @@ test('干净目录构建、单端改动、重复检查和编译失败都保留�
   assert.equal(existsSync(join(root, 'modules/xiangqi-engine')), false, '揭棋归档不应写入象棋模块');
   await command('verify', 'jieqi');
 });
+
+test('JQ2 的归档单独校验，旧引擎的版本目录和索引保持独立', async t => {
+  const root = fixture(t), folder = join(root, archive);
+  cpSync(join(project, archive), folder, { recursive: true });
+  const oldIndex = readFileSync(join(folder, 'index.json'), 'utf8');
+  const records = JSON.parse(readFileSync(join(folder, 'jieqiv2/index.json'), 'utf8'));
+  const first = join(folder, 'jieqiv2', `v${records[0].version}`, 'jieqiv2.mjs');
+  await run(['verify', 'jieqiv2'], root);
+  await assert.rejects(run(['save', 'jieqiv2', records[0].version, '重复版本'], root), /禁止覆盖/);
+  appendFileSync(first, 'x');
+  await assert.rejects(run(['verify', 'jieqiv2'], root), /校验失败/);
+  await run(['verify', 'jieqi'], root);
+  assert.equal(readFileSync(join(folder, 'index.json'), 'utf8'), oldIndex);
+});

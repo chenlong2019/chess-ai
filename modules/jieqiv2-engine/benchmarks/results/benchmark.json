@@ -1,0 +1,113 @@
+{
+  "budget": {
+    "ms": 1000
+  },
+  "rates": {
+    "moveUndoPerSecond": 2253800,
+    "legalListsPerSecond": 404491,
+    "worldsPerSecond": 5121678,
+    "constrainedWorldsPerSecond": 3296180,
+    "checksum": "9860690570010456501"
+  },
+  "reports": [
+    {
+      "label": "opening",
+      "best": {
+        "from": 64,
+        "to": 1
+      },
+      "samples": 46368,
+      "simulations": 46367,
+      "elapsedMs": 996.428,
+      "nodes": 4096,
+      "depth": 6,
+      "branching": 38.802,
+      "simulationsPerSecond": 46533,
+      "localNodes": 368209,
+      "priorDepth": 2,
+      "priorNodes": 66721,
+      "threatProbes": 259,
+      "overrun": false
+    },
+    {
+      "label": "open",
+      "best": {
+        "from": 56,
+        "to": 2
+      },
+      "samples": 5153,
+      "simulations": 5152,
+      "elapsedMs": 995.675,
+      "nodes": 2091,
+      "depth": 9,
+      "branching": 33.769,
+      "simulationsPerSecond": 5174,
+      "localNodes": 672193,
+      "priorDepth": 2,
+      "priorNodes": 1437,
+      "threatProbes": 37,
+      "overrun": false
+    },
+    {
+      "label": "rook-cannon",
+      "best": {
+        "from": 49,
+        "to": 51
+      },
+      "samples": 12295,
+      "simulations": 12295,
+      "elapsedMs": 996.125,
+      "nodes": 3994,
+      "depth": 9,
+      "branching": 29.876,
+      "simulationsPerSecond": 12343,
+      "localNodes": 582633,
+      "priorDepth": 2,
+      "priorNodes": 2708,
+      "threatProbes": 62,
+      "overrun": false
+    },
+    {
+      "label": "rook-elephant",
+      "best": {
+        "from": 49,
+        "to": 51
+      },
+      "samples": 13541,
+      "simulations": 13540,
+      "elapsedMs": 996.156,
+      "nodes": 4096,
+      "depth": 8,
+      "branching": 30.022,
+      "simulationsPerSecond": 13592,
+      "localNodes": 632481,
+      "priorDepth": 2,
+      "priorNodes": 2708,
+      "threatProbes": 62,
+      "overrun": false
+    },
+    {
+      "label": "rook-pawn",
+      "best": {
+        "from": 49,
+        "to": 51
+      },
+      "samples": 12788,
+      "simulations": 12787,
+      "elapsedMs": 996.168,
+      "nodes": 4096,
+      "depth": 8,
+      "branching": 30.151,
+      "simulationsPerSecond": 12836,
+      "localNodes": 610225,
+      "priorDepth": 2,
+      "priorNodes": 2708,
+      "threatProbes": 62,
+      "overrun": false
+    }
+  ],
+  "meanMs": 996.11,
+  "timeOverruns": 0,
+  "illegal": 0,
+  "rookCapturesHorse": 3
+}

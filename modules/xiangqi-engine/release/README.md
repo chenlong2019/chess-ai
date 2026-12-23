@@ -6,12 +6,13 @@
 | --- | --- | --- | --- |
 | 象棋 | `modules/xiangqi-engine/release/xiangqi/vX.Y.Z/` | `xiangqi.mjs` | `chess-cpp.exe` |
 | 揭棋 | `modules/jieqi-engine/release/vX.Y.Z/` | `jieqi.mjs` | `jieqi-ai.exe` |
+| 揭棋信息集引擎 JQ2 | `modules/jieqi-engine/release/jieqiv2/vX.Y.Z/` | `jieqiv2.mjs` | `jieqiv2-ai.exe` |
 
 象棋 `v0.9.0` 为从历史提交 `b6b91d0` 补编的归档编号，象棋和揭棋均以 `v1.0.0` 作为本次基线。各自的 `index.json` 记录变更说明、构建时间、平台和 SHA-256。`working-tree` 包括尚未提交的算法文件，`baseCommit` 仅表示构建时的 Git 起点。
 
 ## 大改前后
 
-以下命令在项目根目录运行。操作象棋时将 `jieqi` 换成 `xiangqi`。Windows 构建需要 Node.js 24、项目开发依赖、CMake、Ninja 和 MinGW-w64 的 C++17 编译器。
+以下命令在项目根目录运行。操作象棋时将 `jieqi` 换成 `xiangqi`。操作[揭棋信息集引擎](../../jieqiv2-engine/README.md)时使用 `jieqiv2`。Windows 构建需要 Node.js 24、项目开发依赖、CMake、Ninja 和 MinGW-w64 的 C++17 编译器。
 
 1. 动手前执行 `npm run engine:release -- checkpoint jieqi`。如果当前算法已归档，直接跳过。若有未归档的更改，先编译并按补丁号递增保存上一版。
 2. 新算法验证通过后，执行 `npm run engine:release -- save jieqi 1.1.0 "改进揭子概率评估"`，版本号和说明按实际变更填写。即使只改动一端，也会重新构建两端。两端均通过开局走棋测试才写入新版本，拒绝覆盖旧版本。

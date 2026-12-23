@@ -12,6 +12,9 @@ public final class JieqiEngineModule: Module {
     AsyncFunction("search") { (request: Int, input: String) -> String in
       return self.engine.search(input, request: request)
     }.runOnQueue(queue)
+    AsyncFunction("searchV2") { (request: Int, input: String, profile: String, timeMs: Int) -> String in
+      return self.engine.searchV2(input, profile: profile, timeMs: timeMs, request: request)
+    }.runOnQueue(queue)
     OnAppEntersBackground { self.engine.cancelAll() }
     OnDestroy { self.engine.cancelAll() }
   }

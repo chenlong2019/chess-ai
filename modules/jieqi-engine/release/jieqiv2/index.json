@@ -1,0 +1,34 @@
+[
+  {
+    "version": "1.0.0",
+    "note": "原位首走、私有暗吃、库存约束采样与 ISMCTS 战术搜索",
+    "builtAt": "2026-12-22T14:45:41.392Z",
+    "platform": "win32",
+    "arch": "x64",
+    "source": {
+      "kind": "working-tree",
+      "baseCommit": "24c0e296fbadbf6cd7ca993c380efa2eeb4e37b7"
+    },
+    "sourceSha256": "bd6c4026b86caff19316fb4b4eb6ecfa2a9ba0c43f64cddc2d63db2979b99e14",
+    "sha256": {
+      "jieqiv2.mjs": "55c0ec573f6acd22406bccbca0b6bf4dd08291625ba2f6b1a8a959e7ff5ae306",
+      "jieqiv2-ai.exe": "e19f55af59585ef6ff1cfbe39f7f17f9c3785a0d2069e1c0926ee85c4188fb2b"
+    }
+  },
+  {
+    "version": "1.0.1",
+    "note": "增加三档 C++ 策略、共用分析报告与可取消的分片 JS 搜索",
+    "builtAt": "2026-12-23T03:09:27.009Z",
+    "platform": "win32",
+    "arch": "x64",
+    "source": {
+      "kind": "working-tree",
+      "baseCommit": "24c0e296fbadbf6cd7ca993c380efa2eeb4e37b7"
+    },
+    "sourceSha256": "b17b546521d788532bf9127e05049b58bd2427246359edba5a8eb5cbacbb1352",
+    "sha256": {
+      "jieqiv2.mjs": "8c0cebeaa2be13cf3d358f6b66203d92d6e04e938daa6e8985c05e0a4cfa94c2",
+      "jieqiv2-ai.exe": "6e64b7e33c235c7a61d293bffce899124aaa3ec9988cf8a7b968fd1e0efe2004"
+    }
+  }
+]

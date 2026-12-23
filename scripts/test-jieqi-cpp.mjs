@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { MAX_DEPTH, positionForAI } from '../modules/jieqi-engine/ai/engine.ts';
 import { nativeInput } from '../modules/jieqi-engine/ai/native.ts';
 import { createGame, legalTargets } from '../modules/jieqi-engine/rules.ts';
+import { nativeInput as jq2Input, observe } from '../modules/jieqiv2-engine/js/engine.ts';
+import { readSimulation } from '../src/jieqi/aiReport.ts';
 import { createJieqiServer } from './serve-jieqi-cpp.mjs';
 
 const position = positionForAI(createGame());
@@ -55,7 +58,68 @@ test('本机服务用同一份 C++ 搜索返回实走、深度、节点、候选
   assert.equal(expired.depth, 0);
   assert.deepEqual(expired.candidates, []);
   assert.ok(legalTargets(position, expired.best.from).includes(expired.best.to));
-  assert.deepEqual(await (await fetch(`${base}/health`)).json(), { engine: 'jieqi-cpp', active: 0 });
+  const health = await (await fetch(`${base}/health`)).json();
+  assert.equal(health.engine, 'jieqi-cpp');
+  assert.equal(health.active, 0);
+  assert.ok(health.profiles.includes('cpp'));
+});
+
+test('JQ2 三档使用相同时间预算和不同评估，报告携带实际策略与全部候选', async t => {
+  const base = await listen(t);
+  const game = createGame(), body = jq2Input(observe(game));
+  const profiles = ['basic', 'static', 'tactical'];
+  assert.deepEqual((await (await fetch(`${base}/health`)).json()).profiles, ['cpp', ...profiles]);
+  for (const profile of profiles) {
+    const response = await fetch(`${base}/analyze/jq2/${profile}/200`, { method: 'POST', headers: { origin }, body });
+    assert.equal(response.status, 200);
+    const report = await response.json();
+    assert.equal(report.engine, 'jieqiv2');
+    assert.equal(report.profile, profile);
+    assert.equal(readSimulation(report, game, profile)?.analysis, report);
+    assert.equal(report.cancelled, false);
+    assert.equal(report.candidates.length, 44);
+    assert.ok(report.elapsedMs > 0 && report.elapsedMs <= 300 && report.simulations > 0);
+    assert.equal(report.simulations, report.candidates.reduce((sum, a) => sum + a.visits, 0));
+    assert.ok(legalTargets(game, report.best.from).includes(report.best.to));
+    assert.equal(report.localNodes > 0, profile === 'tactical');
+    assert.equal(report.priorDepth > 0, profile === 'tactical');
+  }
+});
+
+test('旧 JQ2 1.0.0 归档按等价参数提供三档，保留真实版本和搜索统计', {
+  skip: process.platform !== 'win32' || process.arch !== 'x64',
+}, async t => {
+  const archived = fileURLToPath(new URL('../modules/jieqi-engine/release/jieqiv2/v1.0.0/jieqiv2-ai.exe', import.meta.url));
+  const base = await listen(t, createJieqiServer(null, archived));
+  const profiles = ['basic', 'static', 'tactical'];
+  assert.deepEqual((await (await fetch(`${base}/health`)).json()).profiles, profiles);
+  assert.equal((await request(base)).status, 503);
+  const view = observe(createGame());
+  for (const id of profiles) {
+    const response = await fetch(`${base}/analyze/jq2/${id}/200`, { method: 'POST', body: jq2Input(view) });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.version, '1.0.0');
+    assert.equal(readSimulation(result, view, id)?.analysis, result);
+    assert.equal(result.localNodes > 0, id === 'tactical');
+  }
+});
+
+test('JQ2 服务拒绝非白名单档位、越界预算、错误协议和整局底牌，兼容单引擎', async t => {
+  const base = await listen(t), path = `${base}/analyze/jq2`;
+  const body = jq2Input(observe(createGame()));
+  const post = (suffix, data = body) => fetch(`${path}/${suffix}`, { method: 'POST', body: data });
+  for (const suffix of ['custom/200', 'basic/1001', 'static/0', 'basic/-10', 'tactical/1000?extra=1']) {
+    assert.equal((await post(suffix)).status, 404);
+  }
+  for (const data of [opening, JSON.stringify(createGame()), body + body, body.slice(0, 56), body.replace('120 1 1', '120 0 1')]) {
+    assert.equal((await post('basic/200', data)).status, 400);
+  }
+  assert.equal((await post('basic/200', ' '.repeat(1024 * 96 + 1))).status, 413);
+  assert.equal((await request(base, body)).status, 400);
+  const classic = await listen(t, createJieqiServer(undefined, null));
+  assert.deepEqual((await (await fetch(`${classic}/health`)).json()).profiles, ['cpp']);
+  assert.equal((await fetch(`${classic}/analyze/jq2/static/200`, { method: 'POST', body })).status, 503);
 });
 
 test('本机服务拒绝非本地来源、整盘存档和超出测试范围的请求', async t => {

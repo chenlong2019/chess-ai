@@ -10,12 +10,13 @@ Pod::Spec.new do |s|
   s.swift_version = '5.9'
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.source_files = 'apple/*.{h,mm,swift}', 'cpp/*.{hpp,cpp}'
+  s.source_files = 'apple/*.{h,hpp,mm,swift,cpp}', 'cpp/*.{hpp,cpp}'
   s.public_header_files = 'apple/JQEngineBridge.h'
   s.libraries = 'c++'
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17',
+    'HEADER_SEARCH_PATHS' => '$(inherited) "$(PODS_TARGET_SRCROOT)/cpp" "$(PODS_TARGET_SRCROOT)/../jieqiv2-engine/include"',
     'GCC_ENABLE_CPP_EXCEPTIONS' => 'YES',
     'GCC_OPTIMIZATION_LEVEL' => '3'
   }

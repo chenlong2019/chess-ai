@@ -9,6 +9,7 @@ import { createGame, createOpenGame, legalTargets, playMove, restoreGame, saveGa
 import { saveAIMatch } from '../modules/jieqi-engine/ai/match.ts';
 import { MAX_DEPTH, positionForAI } from '../modules/jieqi-engine/ai/engine.ts';
 import { nativeInput } from '../modules/jieqi-engine/ai/native.ts';
+import { nativeInput as jq2Input, observe } from '../modules/jieqiv2-engine/js/engine.ts';
 import { assertRookChoice, rookUnderCannon } from '../modules/jieqi-engine/tests/rookSafety.mjs';
 
 const base = new URL(process.argv[2] || 'http://127.0.0.1:8081');
@@ -30,14 +31,23 @@ async function client(width, height, colorScheme, fallback = false) {
   await page.route('**/api/v1/capabilities', r => r.fulfill({ json: { authenticated: true } }));
   await page.addInitScript(({ local, fallback }) => {
     if (fallback === 'no-worker') window.Worker = undefined;
+    window.jieqiWorkers = [];
+    if (window.Worker) window.Worker = class extends Worker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message', ({ data }) => {
+          if (data?.best && Array.isArray(data.candidates)) window.jieqiWorkers.push(data);
+        });
+      }
+    };
     window.searches = [];
     const send = window.fetch.bind(window);
     window.fetch = async (url, options) => {
-      if (!String(url).endsWith('/analyze') || !options?.body?.startsWith?.('JQ1 ')) return send(url, options);
+      if (!/\/analyze(?:\/jq2\/\w+\/\d+)?$/.test(String(url)) || !/^JQ[12] /.test(options?.body)) return send(url, options);
       const search = { url: new URL(url, location.href).href, input: options.body, credentials: options.credentials, stopped: false };
       window.searches.push(search);
       options.signal.addEventListener('abort', () => { search.stopped = true; }, { once: true });
-      if (fallback) return new Response('', { status: 503 });
+      if (fallback || window.failAI) return new Response('', { status: 503 });
       if (window.holdAI || window.holdAt === window.searches.length) return new Promise((_, reject) => {
         options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
       });
@@ -71,6 +81,205 @@ async function client(width, height, colorScheme, fallback = false) {
     assert.equal(await page.evaluate(() => localStorage.getItem('jieqi.local.v1')), local);
   };
   return { page, shot, button, radio, aiSwitch, square, home, saved, wait };
+}
+
+async function verifyEngineSelection() {
+  const { page, button, radio, aiSwitch, shot, saved, wait } = await client(390, 844, 'light');
+  const searches = () => page.evaluate(() => window.searches);
+  const pick = async (key, id) => {
+    await button(key).tap();
+    await page.getByTestId(`jieqi-choice-${id}`).tap();
+  };
+  await page.goto(new URL('/jieqi/ai', base).href);
+  await radio('执黑后手').tap();
+  await button('对手引擎').tap();
+  assert.equal(await radio('自动').getAttribute('aria-checked'), 'true');
+  assert.equal(await page.getByRole('radio').count(), 7);
+  await radio('C++ · 高级').waitFor();
+  await shot('engine-picker');
+  await radio('C++ · 高级').tap();
+  await shot('engine-start');
+  await button('开始对战').tap();
+  await wait(1, '黑');
+  const first = await saved();
+  assert.deepEqual(first.engines, { red: 'tactical', black: 'auto' });
+  const [sent] = await searches();
+  assert.match(sent.url, /\/analyze\/jq2\/tactical\/1000$/);
+  assert.equal(sent.credentials, 'omit');
+  assert.equal(sent.input, jq2Input(observe(undoMove(restoreGame(first.game)))));
+  assert.deepEqual(sent.report, first.report.analysis);
+  assert.ok(sent.report.simulations && sent.report.localNodes && sent.report.priorDepth);
+  assert.match(await page.getByTestId('jieqi-depth').innerText(), /最深 \d+ 手/);
+  await button('查看 AI 候选着法').tap();
+  await page.getByTestId('jieqi-simulations').waitFor();
+  assert.equal(await page.getByTestId('jieqi-candidate-list').getByRole('button').count(), 44);
+  assert.match(await page.getByTestId('jieqi-candidate-0').getAttribute('aria-label'), /实走.*访问.*平均收益/);
+  assert.equal(await page.getByTestId('jieqi-branches').count(), 0);
+  await shot('engine-simulations');
+  await button('关闭候选面板').tap();
+  await button('AI 设置').tap();
+  await pick('黑方引擎', 'basic');
+  await pick('红方引擎', 'static');
+  await aiSwitch('黑').tap();
+  await radio('500 毫秒').tap();
+  await shot('engine-controls');
+  assert.equal((await saved()).game, first.game);
+  assert.equal((await searches()).length, 1);
+  await page.evaluate(() => { window.holdAt = 3; });
+  await button('完成').tap();
+  await page.waitForFunction(() => window.searches.length === 3);
+  await button('暂停 AI 对弈').tap();
+  await wait(2, '红', 'paused');
+  const [, black, red] = await searches();
+  const second = await saved();
+  assert.match(black.url, /\/jq2\/basic\/500$/);
+  assert.equal(black.input, jq2Input(observe(restoreGame(first.game))));
+  assert.equal(second.report.analysis.profile, 'basic');
+  assert.match(red.url, /\/jq2\/static\/500$/);
+  assert.ok(red.stopped);
+  assert.equal(red.input, jq2Input(observe(restoreGame(second.game))));
+  await page.reload();
+  await wait(2, '红', 'paused');
+  await button('AI 设置').tap();
+  assert.match(await button('红方引擎').innerText(), /C\+\+ · 进阶/);
+  await pick('黑方引擎', 'jq2-js');
+  await radio('200 毫秒').tap();
+  await button('完成').tap();
+  await wait(2, '红', 'paused');
+  assert.equal((await searches()).length, 0, '暂停中调整引擎和用时不能自动恢复');
+  assert.match(await page.getByTestId('jieqi-candidates').innerText(), /入门/, '候选跟随实走引擎');
+  await page.evaluate(() => { window.holdAt = 2; });
+  await button('继续 AI 对弈').tap();
+  await page.waitForFunction(() => window.searches.length === 2);
+  assert.equal((await searches())[0].report.profile, 'static');
+  await button('AI 设置').tap();
+  assert.ok((await searches())[1].stopped);
+  const four = await saved();
+  assert.equal(JSON.parse(four.game).moves.length, 4);
+  assert.equal(four.report.analysis.profile, 'jq2-js');
+  assert.equal(four.report.engine, 'TypeScript');
+  await pick('红方引擎', 'js');
+  await aiSwitch('黑').tap();
+  await button('完成').tap();
+  await wait(5, '黑');
+  const five = await saved();
+  assert.equal(five.report.engine, 'TypeScript');
+  assert.equal(five.report.analysis.engineVersion, '2.2.0');
+  assert.equal((await searches()).length, 2, 'JS 不向 C++ 服务请求分析');
+  assert.deepEqual(five.engines, { red: 'js', black: 'jq2-js' });
+  await page.reload();
+  await wait(5, '黑');
+  await button('重开').tap();
+  assert.match(await button('对手引擎').innerText(), /JS · 经典/);
+  await pick('对手引擎', 'cpp');
+  await page.evaluate(() => { window.failAI = true; });
+  await button('确认重开').tap();
+  await button('重试计算').waitFor();
+  assert.equal(JSON.parse((await saved()).game).moves.length, 0, '指定引擎离线时不能换引擎代走');
+  await shot('engine-retry');
+  await page.evaluate(() => { window.failAI = false; });
+  await button('重试计算').tap();
+  await wait(1, '黑');
+  assert.equal((await saved()).report.engine, 'C++');
+  assert.equal((await saved()).report.analysis.engineVersion, '2.2.0');
+  assert.equal((await searches()).length, 2);
+  await page.close();
+  console.log('开局选择、红黑异构自弈、七种设置、局中换档、取消、暂停续局、候选归属和离线重试通过');
+}
+
+async function verifyEngineFallbacks() {
+  const { page, button, radio, shot, saved, wait } = await client(320, 568, 'dark', 'no-worker');
+  await page.route('**/health', route => route.fulfill({ json: { engine: 'jieqi-cpp', active: 0 } }));
+  await page.goto(new URL('/jieqi/ai', base).href);
+  await radio('执黑后手').tap();
+  await radio('随机全明').tap();
+  await button('对手引擎').tap();
+  await page.getByText('服务仅提供部分 C++ 档位').waitFor();
+  assert.ok(await radio('C++ · 经典').isEnabled());
+  assert.ok(await radio('C++ · 高级').isDisabled());
+  assert.ok(await page.getByTestId('jieqi-engine-list').evaluate(el => el.scrollHeight <= el.clientHeight + 1), '小屏应能看到全部档位');
+  await shot('engine-old-server');
+  await radio('JS · JQ2').tap();
+  await radio('500 毫秒').tap();
+  await button('开始对战').tap();
+  await wait(1, '黑');
+  const game = await saved();
+  assert.equal(game.report.analysis.engine, 'jieqiv2-js');
+  assert.ok(game.report.analysis.simulations > 0 && restoreGame(game.game).open);
+  assert.equal(await page.evaluate(() => window.searches.length), 0);
+  await page.reload();
+  await wait(1, '黑');
+  await button('查看 AI 候选着法').tap();
+  await page.getByTestId('jieqi-simulation-detail').waitFor();
+  await shot('engine-narrow-panel');
+  await button('关闭候选面板').tap();
+  const broken = structuredClone(game);
+  broken.report.analysis.candidates[0].visits++;
+  broken.engines.black = 'bad';
+  await page.evaluate(value => localStorage.setItem('jieqi.ai.v1', JSON.stringify(value)), broken);
+  await page.reload();
+  await wait(1, '黑');
+  assert.equal(await page.getByTestId('jieqi-depth').count(), 0);
+  await button('AI 设置').tap();
+  assert.match(await button('红方引擎').innerText(), /JS · JQ2/);
+  assert.match(await button('黑方引擎').innerText(), /自动/);
+  await button('完成').tap();
+  await page.evaluate(() => localStorage.removeItem('jieqi.ai.v1'));
+  await page.reload();
+  await radio('执黑后手').tap();
+  assert.match(await button('对手引擎').innerText(), /JS · JQ2/);
+  await page.close();
+  console.log('旧版服务、无 Worker 的全明 JQ2、损坏报告和配置隔离、跨局偏好通过');
+}
+
+async function verifyWorkerAndNetwork() {
+  const { page, button, radio, shot, saved, wait } = await client(320, 568, 'dark');
+  await page.route('**/health', route => route.fulfill({ status: 503 }));
+  await page.goto(new URL('/jieqi/ai', base).href);
+  await radio('执黑后手').tap();
+  await button('对手引擎').tap();
+  await page.getByText('C++ 未连接，可用本机 JS').waitFor();
+  for (const id of ['cpp', 'basic', 'static', 'tactical']) assert.ok(await page.getByTestId(`jieqi-choice-${id}`).isDisabled());
+  await page.unroute('**/health');
+  await button('重试').tap();
+  await radio('C++ · 高级').tap();
+  await button('开始对战').tap();
+  await wait(1, '黑');
+  assert.ok((await button('查看 AI 候选着法').boundingBox()).height <= 45);
+  await button('查看 AI 候选着法').tap();
+  await page.getByTestId('jieqi-simulation-detail').waitFor();
+  assert.ok(await page.getByTestId('jieqi-candidate-0').evaluate(row =>
+    row.scrollWidth <= row.clientWidth && row.getBoundingClientRect().height <= 45 &&
+    [...row.children].every(el => el.getBoundingClientRect().height <= 25)), '窄屏实走和模拟数据应在同一行');
+  await shot('engine-tactical-narrow');
+  await button('关闭候选面板').tap();
+  for (const id of ['js', 'jq2-js']) {
+    await button('重开').tap();
+    await button('对手引擎').tap();
+    await page.getByTestId(`jieqi-choice-${id}`).tap();
+    await button('确认重开').tap();
+    await wait(1, '黑');
+    const game = await saved();
+    assert.equal(game.engines.red, id);
+    assert.equal(game.report.engine, 'TypeScript');
+    if (id === 'jq2-js') assert.equal(game.report.analysis.profile, id);
+    else assert.equal(game.report.analysis.engineVersion, '2.2.0');
+    // A cold Metro build may use the cooperative path for the first turn.
+    if (process.env.VERIFY_JIEQI_WORKER) {
+      assert.deepEqual(await page.evaluate(() => window.jieqiWorkers.at(-1)), game.report.analysis, `${id} 未使用 Worker 结果`);
+    }
+  }
+  assert.equal(await page.evaluate(() => window.searches.length), 1);
+  await page.setViewportSize({ width: 568, height: 320 });
+  await button('AI 设置').tap();
+  await button('红方引擎').tap();
+  await radio('C++ · 高级').scrollIntoViewIfNeeded();
+  await shot('engine-picker-landscape');
+  await radio('C++ · 高级').tap();
+  await button('完成').tap();
+  assert.equal((await saved()).engines.red, 'tactical');
+  await page.close();
+  console.log('离线重连、窄屏高级候选、两种 JS 计算和横屏滚动切换通过');
 }
 
 async function verifyControls() {
@@ -224,6 +433,9 @@ async function verifyRookSafety() {
 }
 
 try {
+  await verifyEngineSelection();
+  await verifyEngineFallbacks();
+  await verifyWorkerAndNetwork();
   await verifyRookSafety();
   await verifyControls();
   const { page, shot, button, radio, square, home, saved, wait } = await client(390, 844, 'light');
@@ -607,7 +819,7 @@ try {
   await small.shot('small-choice');
   await small.button('开始对战').click();
   await small.wait(1, '黑');
-  assert.match(await small.page.getByTestId('jieqi-candidates').innerText(), /TypeScript/);
+  assert.match(await small.page.getByTestId('jieqi-candidates').innerText(), /JS/);
   assert.ok((await small.button('查看 AI 候选着法').boundingBox()).height <= 45, '小屏离线候选信息应保持一行');
   await small.shot('small-game');
   await small.button('查看 AI 候选着法').click();

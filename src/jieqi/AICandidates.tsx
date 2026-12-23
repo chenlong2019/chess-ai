@@ -1,17 +1,18 @@
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import type { Choice } from '../../modules/jieqi-engine/ai/moveOrder';
-import type { Analysis, Candidate } from '../../modules/jieqi-engine/ai/search';
+import type { Candidate } from '../../modules/jieqi-engine/ai/search';
 import { movingKind, type Board, type Side } from '../../modules/jieqi-engine/rules';
 import { AppIcon } from '../xiangqi/AppIcon';
 import { useAppearance } from '../xiangqi/appearance';
 import { Sheet } from '../xiangqi/render/Sheet';
-import { ranked, type AIReply } from './aiReport';
+import { ranked, type AIReply, type AIReport, type SimulationMove } from './aiReport';
+import { engines, isSimulation, type EngineId } from './engineOptions';
 import { glyph, moveNotation, sideName } from './labels';
 
 type Props = {
   board: Board; side: Side; ply: number; reply?: AIReply; thinking: boolean; idleText?: string;
-  wide: boolean; rows: number; timeMs: number; finished: boolean; open: () => void;
+  wide: boolean; rows: number; timeMs: number; engine: EngineId; finished: boolean; open: () => void;
 };
 
 function notation(board: Board, move: Choice | null) {
@@ -25,7 +26,8 @@ function points(score: number) {
   return `${value > 0 ? '+' : ''}${value.toFixed(1)}`;
 }
 
-function depth(analysis: Analysis, compact = false) {
+function depth(analysis: AIReport, compact = false) {
+  if ('simulations' in analysis) return `最深 ${analysis.depth} 手`;
   const label = `深度 ${analysis.depth} 层`;
   if (analysis.depth > 2) return label + (analysis.complete ? ' · 全搜' : ' · 选搜');
   if (analysis.complete || !analysis.depth) return label;
@@ -33,47 +35,59 @@ function depth(analysis: Analysis, compact = false) {
   return label + ' · 部分应手';
 }
 
-function Stats({ engine, report }: { engine: string; report: Analysis }) {
+function engineName(engine: AIReply['engine'], report: AIReport) {
+  if ('simulations' in report) return engines[report.profile].label;
+  return engine === 'TypeScript' ? 'JS' : engine;
+}
+
+function Stats({ engine, report }: { engine: AIReply['engine']; report: AIReport }) {
   const p = useAppearance();
-  const version = report.engineVersion === '2.2.0' ? '2.2' : report.engineVersion === '2.1.0' ? '2.1'
+  const version = 'simulations' in report ? '' : report.engineVersion === '2.2.0' ? '2.2' : report.engineVersion === '2.1.0' ? '2.1'
     : report.version === 2 ? '2.0' : '';
   return <View style={styles.stats}>
-    <Text style={[styles.engine, { backgroundColor: p.tint, color: p.accent }]}>{engine}{version && ` V${version}`}</Text>
+    <Text style={[styles.engine, { backgroundColor: p.tint, color: p.accent }]}>{engineName(engine, report)}{version && ` V${version}`}</Text>
     <Text testID="jieqi-depth" style={[styles.strong, { color: p.text }]}>{depth(report)}</Text>
-    <Text style={[styles.small, { color: p.secondaryText }]}>{Math.round(report.elapsedMs)} ms · {report.nodes.toLocaleString('en-US')} 节点</Text>
+    <Text style={[styles.small, { color: p.secondaryText }]}>{'simulations' in report ? `${report.simulations.toLocaleString('en-US')} 次模拟`
+      : `${Math.round(report.elapsedMs)} ms · ${report.nodes.toLocaleString('en-US')} 节点`}</Text>
   </View>;
 }
 
-function Line({ item, rank, board, chosen, showDepth }: { item: Candidate; rank: number; board: Board; chosen: boolean; showDepth?: boolean }) {
+function mean(item: SimulationMove) {
+  return item.visits ? `${item.mean > 0 ? '+' : ''}${item.mean.toFixed(3)}` : '—';
+}
+
+function Line({ item, rank, board, chosen, showDepth }: { item: Candidate | SimulationMove; rank: number; board: Board; chosen: boolean; showDepth?: boolean }) {
   const p = useAppearance();
   return <>
     <Text style={[styles.rank, { color: chosen ? p.accent : p.secondaryText }]}>{rank}</Text>
     <Text style={[styles.move, { color: chosen ? p.accent : p.text }, chosen && styles.bold]}>{notation(board, item)}</Text>
-    {showDepth && <Text style={[styles.small, { color: p.secondaryText }]}>{item.depth} 层</Text>}
+    {showDepth && 'score' in item && <Text style={[styles.small, { color: p.secondaryText }]}>{item.depth} 层</Text>}
     {chosen && <Text style={[styles.selected, { color: p.onAccent, backgroundColor: p.accent }]}>实走</Text>}
-    <Text style={[styles.score, { color: chosen ? p.accent : p.text }]}>{points(item.score)}</Text>
+    {'visits' in item && <Text style={[styles.small, { color: p.secondaryText }]}>{item.visits.toLocaleString('en-US')} 次</Text>}
+    <Text style={[styles.score, { color: chosen ? p.accent : p.text }]}>{'visits' in item ? mean(item) : points(item.score)}</Text>
   </>;
 }
 
-export function AICandidates({ board, reply, side, ply, thinking, idleText, wide, rows, timeMs, finished, open }: Props) {
+export function AICandidates({ board, reply, side, ply, thinking, idleText, wide, rows, timeMs, engine, finished, open }: Props) {
   const p = useAppearance();
   const report = reply?.analysis;
   const openBoard = !board.some(piece => piece?.hidden);
   const count = report?.candidates.length ?? 0;
-  const tight = !wide && reply?.engine === 'TypeScript';
+  const simulation = report ? 'simulations' in report : isSimulation(engine);
+  const tight = !wide && (simulation || reply?.engine === 'TypeScript');
   // 棋盘右侧预留统计行和排名高度，切换思考状态时不挪动悔棋、重开等操作。
   const minHeight = wide ? (rows ? 112 + rows * 36 : 74) : 44;
   const placeholder = wide && rows >= 2 && !report;
   const timeLimit = `${timeMs} ms 上限`;
   const empty = reply && !report ? '当前引擎仅返回落点' : report ? '未完成首层' : finished ? '本局已结束'
-    : idleText ?? (thinking ? '正在搜索…' : ply ? '下次 AI 落子后显示' : '等待 AI 落子');
+    : idleText ?? (thinking ? `${engines[engine].label} 正在搜索…` : ply ? '下次 AI 落子后显示' : '等待 AI 落子');
   return <Pressable testID="jieqi-candidates" accessibilityRole="button" accessibilityLabel="查看 AI 候选着法"
     disabled={!count} onPress={open} style={({ pressed }) => [styles.card, { minHeight, backgroundColor: pressed ? p.secondarySurface : p.surface }]}>
     <View style={[styles.header, tight && styles.tightHeader]}>
       {(wide || !report) && <AppIcon name="chart" color={p.accent} size={18} />}
       <Text style={[styles.title, tight && styles.tightTitle, { color: p.text }]}>{wide ? 'AI 候选着法' : report ? `${sideName[side]}候选` : 'AI 候选'}</Text>
       {!wide && reply && report && <>
-        <Text style={[styles.engine, tight && styles.tightEngine, { color: p.accent, backgroundColor: p.tint }]}>{reply.engine}</Text>
+        <Text style={[styles.engine, tight && styles.tightEngine, { color: p.accent, backgroundColor: p.tint }]}>{engineName(reply.engine, report)}</Text>
         <Text testID="jieqi-depth" style={[styles.strong, { color: p.text }]}>{depth(report, true)}</Text>
       </>}
       <View style={styles.space} />
@@ -87,23 +101,36 @@ export function AICandidates({ board, reply, side, ply, thinking, idleText, wide
         {thinking ? <ActivityIndicator color={p.accent} /> : <AppIcon name="cpu" color={p.accent} size={26} />}
       </View>
       <Text style={[styles.title, { color: p.text }]}>{empty}</Text>
-      {!finished && !reply && <Text style={[styles.small, { color: p.secondaryText }]}>{openBoard ? '可查看搜索深度、局面分和对手应手' : '可查看搜索深度、期望分和揭子概率'}</Text>}
+      {!finished && !reply && <Text style={[styles.small, { color: p.secondaryText }]}>{simulation ? '可查看模拟次数、最长路径和平均收益'
+        : openBoard ? '可查看搜索深度、局面分和对手应手' : '可查看搜索深度、期望分和揭子概率'}</Text>}
     </View>}
     {wide && reply && report && <Stats engine={reply.engine} report={report} />}
     {!!count && report && rows > 0 && <View style={styles.preview}>
       {wide && <View style={[styles.row, styles.columns, { borderColor: p.separator }]}>
         <Text style={[styles.small, { color: p.secondaryText }]}>{sideName[side]} · 第 {ply} 手</Text>
-        <Text style={[styles.small, { color: p.secondaryText }]}>{openBoard ? '局面分' : '期望分'}</Text>
+        <Text style={[styles.small, { color: p.secondaryText }]}>{simulation ? '访问次数 · 平均收益' : openBoard ? '局面分' : '期望分'}</Text>
       </View>}
-      {ranked(report).slice(0, rows).map((item, i) => {
+      {('simulations' in report ? report.candidates : ranked(report)).slice(0, rows).map((item, i) => {
         const chosen = item.from === reply?.best.from && item.to === reply.best.to;
         return <View key={`${item.from}-${item.to}`} testID={`jieqi-top-${i}`} style={[styles.row, wide && styles.wideRow,
           chosen && { backgroundColor: p.tint }]}>
-          <Line item={item} rank={i + 1} board={board} chosen={chosen} showDepth={wide && !report.complete && report.depth > 2} />
+          <Line item={item} rank={i + 1} board={board} chosen={chosen} showDepth={wide && 'complete' in report && !report.complete && report.depth > 2} />
         </View>;
       })}
     </View>}
   </Pressable>;
+}
+
+function SimulationDetails({ item, total, tactical }: { item: SimulationMove; total: number; tactical: boolean }) {
+  const p = useAppearance();
+  const share = total ? `${(100 * item.visits / total).toFixed(1)}%` : '—';
+  return <View testID="jieqi-simulation-detail" style={[styles.branches, { backgroundColor: p.bg }]}>
+    <Text style={[styles.small, { color: p.text }]}>访问占比 {share} · 平均收益 {mean(item)}</Text>
+    {item.provenWin || item.provenLoss ? <Text style={[styles.strong, { color: p.accent }]}>{item.provenWin ? '已证胜着' : '已证败着'}</Text>
+      : tactical && item.mateRisk !== undefined && <Text style={[styles.small, { color: p.secondaryText }]}>
+        一步败局风险 {(item.mateRisk * 100).toFixed(1)}%
+      </Text>}
+  </View>;
 }
 
 function Branches({ board, item, side, openBoard }: { board: Board; item: Candidate; side: Side; openBoard: boolean }) {
@@ -140,8 +167,9 @@ export function CandidateSheet({ board, side, ply, reply, close }: Pick<Props, '
   const report = reply.analysis;
   if (!report) return null;
   const openBoard = !board.some(piece => piece?.hidden);
-  const selective = !report.complete && report.depth > 2;
-  const deepCount = report.candidates.filter(c => c.depth === report.depth).length;
+  const simulation = 'simulations' in report;
+  const selective = !simulation && !report.complete && report.depth > 2;
+  const deepCount = selective ? report.candidates.filter(c => c.depth === report.depth).length : 0;
   return <Sheet visible onClose={close}>
     <View style={[styles.sheetHeader, { borderColor: p.separator }]}>
       <View style={styles.header}>
@@ -154,24 +182,30 @@ export function CandidateSheet({ board, side, ply, reply, close }: Pick<Props, '
       {selective && <Text testID="jieqi-coverage" style={[styles.small, { color: p.text }]}>
         {report.candidates.length} 着全搜至 {report.fullDepth} 层，前 {deepCount} 着选搜至 {report.depth} 层
       </Text>}
-      <Text style={[styles.small, { color: p.secondaryText }]}>{openBoard ? (selective ? '同层按局面分排序' : `${report.candidates.length} 种候选 · 按局面分排序`)
-        : selective ? '同层按期望分排序' : `${report.candidates.length} 种候选 · 按揭子概率加权`}，分数越高越有利于{sideName[side]}</Text>
+      {simulation ? <>
+        <Text testID="jieqi-simulations" style={[styles.small, { color: p.text }]}>JQ2 V{report.version} · {Math.round(report.elapsedMs)} ms · {report.nodes.toLocaleString('en-US')} 节点</Text>
+        <Text style={[styles.small, { color: p.secondaryText }]}>最深手数取自最长模拟。优先考虑已证胜负，再按访问次数排序。平均收益从 −1 到 +1，越高越有利于{sideName[side]}。</Text>
+      </> : <Text style={[styles.small, { color: p.secondaryText }]}>{openBoard ? (selective ? '同层按局面分排序' : `${report.candidates.length} 种候选 · 按局面分排序`)
+        : selective ? '同层按期望分排序' : `${report.candidates.length} 种候选 · 按揭子概率加权`}，分数越高越有利于{sideName[side]}</Text>}
     </View>
     <ScrollView ref={list} testID="jieqi-candidate-list" contentContainerStyle={styles.list}>
-      {ranked(report).map((item, i) => {
+      {(simulation ? report.candidates : ranked(report)).map((item, i) => {
         const chosen = item.from === reply.best.from && item.to === reply.best.to;
         const show = expanded === i;
+        const details = 'visits' in item ? `访问 ${item.visits} 次，平均收益 ${mean(item)}`
+          : `${selective ? `${item.depth} 层，` : ''}${openBoard ? '局面分' : '期望分'} ${points(item.score)}`;
         return <View key={`${item.from}-${item.to}`} onLayout={event => {
           if (show) list.current?.scrollTo({ y: Math.max(0, event.nativeEvent.layout.y - 8), animated: false });
         }}>
           <Pressable testID={`jieqi-candidate-${i}`} accessibilityRole="button" accessibilityState={{ expanded: show }} aria-expanded={show}
-            accessibilityLabel={`第 ${i + 1} 名，${notation(board, item)}${chosen ? '，实走' : ''}${selective ? `，${item.depth} 层` : ''}，${openBoard ? '局面分' : '期望分'} ${points(item.score)}`}
+            accessibilityLabel={`第 ${i + 1} 名，${notation(board, item)}${chosen ? '，实走' : ''}，${details}`}
             onPress={() => setExpanded(show ? -1 : i)} style={({ pressed }) => [styles.row, styles.sheetRow,
               (chosen || pressed) && { backgroundColor: p.tint }]}>
             <Line item={item} rank={i + 1} board={board} chosen={chosen} showDepth={selective} />
             <View style={show && styles.down}><AppIcon name="chevron" color={p.secondaryText} size={16} /></View>
           </Pressable>
-          {show && <Branches item={item} board={board} side={side} openBoard={openBoard} />}
+          {show && ('visits' in item ? simulation && <SimulationDetails item={item} total={report.simulations} tactical={report.profile === 'tactical'} />
+            : <Branches item={item} board={board} side={side} openBoard={openBoard} />)}
         </View>;
       })}
     </ScrollView>

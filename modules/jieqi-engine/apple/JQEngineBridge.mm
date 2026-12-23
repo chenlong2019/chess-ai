@@ -1,4 +1,5 @@
 #import "JQEngineBridge.h"
+#include "JQ2Core.hpp"
 #include "../cpp/Jieqi.hpp"
 #include <atomic>
 #include <exception>
@@ -22,6 +23,17 @@
         const auto response = jieqi::analyze(input.UTF8String, true, [generation, request] {
             return generation->load() != request;
         });
+        return [NSString stringWithUTF8String:response.c_str()];
+    } catch (const std::exception&) {
+        return @"null";
+    }
+}
+- (NSString *)searchV2:(NSString *)input profile:(NSString *)profile timeMs:(NSInteger)timeMs request:(NSInteger)request {
+    if (timeMs < 1 || timeMs > 1000) return @"null";
+    try {
+        const auto* generation = &_generation;
+        const auto response = jieqi::analyzeV2(input.UTF8String, profile.UTF8String, static_cast<int>(timeMs),
+            [generation, request] { return generation->load() != request; });
         return [NSString stringWithUTF8String:response.c_str()];
     } catch (const std::exception&) {
         return @"null";

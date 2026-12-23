@@ -21,6 +21,19 @@ const games = {
     inputs: ['src/xiangqi/engine', 'modules/xiangqi-engine/src', 'modules/xiangqi-engine/cli',
       'modules/xiangqi-engine/CMakeLists.txt', 'modules/xiangqi-engine/tests/eval_bench.cpp'],
   },
+  jieqiv2: {
+    releaseDir: 'modules/jieqi-engine/release/jieqiv2',
+    target: 'jieqiv2-ai', jsDir: 'modules/jieqiv2-engine', cppDir: 'modules/jieqiv2-engine',
+    exports: ['js/engine.ts'],
+    inputs: [
+      ...['include', 'src', 'cli', 'js', 'CMakeLists.txt'].map(name => `modules/jieqiv2-engine/${name}`),
+      'modules/jieqi-engine/rules.ts',
+      ...['evaluation', 'openEvaluation', 'limits', 'moveOrder', 'probability'].map(name => `modules/jieqi-engine/ai/${name}.ts`),
+      ...['Jieqi.hpp', 'Model.hpp', 'Search.hpp', 'Rules.cpp', 'Evaluation.cpp', 'OpenEvaluation.cpp',
+        'Search.cpp', 'DeepSearch.cpp']
+        .map(name => `modules/jieqi-engine/cpp/${name}`),
+    ],
+  },
   jieqi: {
     releaseDir: 'modules/jieqi-engine/release',
     target: 'jieqi-ai', jsDir: 'modules/jieqi-engine', cppDir: 'modules/jieqi-engine',
@@ -30,8 +43,8 @@ const games = {
   },
 };
 const usage = `npm run engine:release -- <命令>
-  list | verify | check | checkpoint  [xiangqi|jieqi]
-  save  <xiangqi|jieqi> <X.Y.Z> "变更说明" [--ref <Git 提交号>]`;
+  list | verify | check | checkpoint  [xiangqi|jieqi|jieqiv2]
+  save  <xiangqi|jieqi|jieqiv2> <X.Y.Z> "变更说明" [--ref <Git 提交号>]`;
 const hash = data => createHash('sha256').update(data).digest('hex');
 const isWindows = process.platform === 'win32';
 const execute = (file, args, options = {}) => execFileSync(file, args, {
@@ -117,6 +130,15 @@ async function smoke(game, folder, [js, cpp]) {
     assert.ok(legal(move.fx, move.fy, move.tx, move.ty), '象棋 JS 着法非法');
     const best = /^bestmove ([0-8])([0-9])([0-8])([0-9]) /.exec(native(['search', 'start', 'red', '2', '0', '1', '--fixed-depth']));
     assert.ok(best && legal(...best.slice(1).map(Number)), '象棋 C++ 着法非法');
+  } else if (game === 'jieqiv2') {
+    const view = engine.observe(engine.createPublicGame());
+    const jsResult = engine.analyze(view, { iterations: 128 });
+    const cppResult = JSON.parse(native(['--analyze', '--iterations', '128'], engine.nativeInput(view)));
+    for (const result of [jsResult, cppResult]) {
+      assert.equal(result.simulations, 128);
+      assert.equal(result.candidates.length, 44);
+      assert.ok(engine.legalTargets(view, result.best.from).includes(result.best.to), 'JQ2 开局搜索失败');
+    }
   } else {
     const position = engine.positionForAI(engine.createPublicGame());
     const options = { maxDepth: 2, timeMs: 10000 };
